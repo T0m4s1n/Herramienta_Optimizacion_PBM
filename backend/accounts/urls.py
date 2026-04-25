@@ -1,0 +1,30 @@
+from django.urls import path
+
+from .views import (
+    ChangePasswordView,
+    DeleteAccountView,
+    LoginView,
+    LogoutView,
+    MeView,
+    PreferencesView,
+    ProfileView,
+    RegisterView,
+    ResetConsumeView,
+    ResetRequestView,
+    ResetValidateView,
+)
+
+urlpatterns = [
+    path("auth/register", RegisterView.as_view()),
+    path("auth/login", LoginView.as_view()),
+    path("auth/me", MeView.as_view()),
+    path("auth/logout", LogoutView.as_view()),
+    path("auth/password/reset-request", ResetRequestView.as_view()),
+    path("auth/password/reset-validate", ResetValidateView.as_view()),
+    path("auth/password/reset-consume", ResetConsumeView.as_view()),
+    path("account/profile", ProfileView.as_view()),
+    path("account/password/change", ChangePasswordView.as_view()),
+    path("account/preferences", PreferencesView.as_view()),
+    path("account", DeleteAccountView.as_view()),
+]
+

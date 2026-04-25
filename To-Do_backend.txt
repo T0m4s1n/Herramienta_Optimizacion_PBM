@@ -1,0 +1,405 @@
+Wordy Backend API Points (to match current localhost behavior)
+
+Goal
+- Define the minimum backend endpoints and payloads so the app behaves the same as the current localStorage version.
+- Current frontend works with: accounts, session, password reset, profile, preferences, projects (with sections), and account deletion.
+
+
+================================================================
+1) CORE DATA MODELS (must match current frontend attributes)
+================================================================
+
+1.1 User
+- id: string (uuid)
+- email: string (unique, normalized lowercase)
+- name: string
+- passwordHash: string
+- phone: string | null
+- organization: string | null
+- avatarUrl: string | null
+- createdAt: string (ISO)
+- updatedAt: string (ISO)
+
+1.2 Session
+- token: string (JWT or opaque token)
+- userId: string
+- expiresAt: string (ISO)
+
+1.3 Project
+- id: string (uuid)
+- ownerEmail: string (normalized lowercase)   // currently used by frontend
+- name: string
+- template: 'blank' | 'report' | 'proposal' | 'wiki' | 'memo' | 'carta'
+- status: 'draft' | 'review' | 'ready'
+- content: string
+- sections: ProjectSection[]
+- createdAt: string (ISO)
+- updatedAt: string (ISO)
+
+1.4 ProjectSection
+- id: string
+- title: string
+- body: string
+
+1.5 Preferences
+- weeklyDigest: boolean
+
+1.6 PasswordResetToken
+- token: string
+- email: string
+- expiresAt: number (unix ms) OR ISO datetime
+
+
+================================================================
+2) AUTH + SESSION ENDPOINTS
+================================================================
+
+2.1 Register
+- POST /api/auth/register
+- body:
+  {
+    "email": "user@example.com",
+    "name": "User Name",
+    "password": "plainPassword"
+  }
+- success 201:
+  {
+    "user": {
+      "email": "...",
+      "name": "...",
+      "phone": null,
+      "organization": null,
+      "avatarUrl": null
+    },
+    "token": "session-token"
+  }
+- errors:
+  - 409 EMAIL_TAKEN
+  - 400 validation errors
+
+2.2 Login
+- POST /api/auth/login
+- body:
+  {
+    "email": "user@example.com",
+    "password": "plainPassword"
+  }
+- success 200:
+  {
+    "user": {
+      "email": "...",
+      "name": "...",
+      "phone": "...",
+      "organization": "...",
+      "avatarUrl": "..."
+    },
+    "token": "session-token"
+  }
+- errors:
+  - 401 INVALID_CREDENTIALS
+
+2.3 Current Session / Me
+- GET /api/auth/me
+- auth: Bearer token
+- success 200:
+  {
+    "user": {
+      "email": "...",
+      "name": "...",
+      "phone": "...",
+      "organization": "...",
+      "avatarUrl": "..."
+    }
+  }
+- errors:
+  - 401 UNAUTHORIZED
+
+2.4 Logout
+- POST /api/auth/logout
+- auth: Bearer token
+- success 200: { "ok": true }
+
+
+================================================================
+3) PROFILE ENDPOINTS
+================================================================
+
+3.1 Update profile (name/email/phone/org/avatar)
+- PATCH /api/account/profile
+- auth: Bearer token
+- body:
+  {
+    "email": "user@example.com",
+    "name": "User Name",
+    "phone": "+34 600 ...",
+    "organization": "Team",
+    "avatarUrl": "data:image/... or https://..."
+  }
+- success 200:
+  {
+    "user": {
+      "email": "...",
+      "name": "...",
+      "phone": "...",
+      "organization": "...",
+      "avatarUrl": "..."
+    }
+  }
+- notes:
+  - If email can be changed, backend must re-key ownership logic safely.
+  - If email change is disallowed now, return 400 and keep same shape.
+
+
+================================================================
+4) PASSWORD FLOWS
+================================================================
+
+4.1 Change password (known current password)
+- POST /api/account/password/change
+- auth: Bearer token
+- body:
+  {
+    "currentPassword": "old",
+    "newPassword": "new"
+  }
+- success 200: { "ok": true }
+- errors:
+  - 400 SAME_PASSWORD
+  - 401 BAD_CURRENT
+  - 404 NO_ACCOUNT
+
+4.2 Create reset request (forgot password)
+- POST /api/auth/password/reset-request
+- body:
+  {
+    "email": "user@example.com"
+  }
+- success 200 (frontend can stay generic):
+  {
+    "ok": true,
+    "token": "reset-token",          // optional in prod, useful now
+    "expiresAt": 1234567890000
+  }
+- errors:
+  - 404 NOT_FOUND (or return generic 200 for security in production)
+
+4.3 Validate reset token
+- GET /api/auth/password/reset-validate?token=...
+- success 200:
+  {
+    "ok": true,
+    "email": "user@example.com"
+  }
+- errors:
+  - 400 INVALID
+  - 410 EXPIRED
+
+4.4 Consume reset token (set new password)
+- POST /api/auth/password/reset-consume
+- body:
+  {
+    "token": "reset-token",
+    "newPassword": "new"
+  }
+- success 200: { "ok": true }
+- errors:
+  - 400 INVALID
+  - 410 EXPIRED
+  - 500 UPDATE_FAILED
+
+
+================================================================
+5) PROJECTS ENDPOINTS (HU012 compatible)
+================================================================
+
+5.1 List projects (of current user)
+- GET /api/projects
+- auth: Bearer token
+- success 200:
+  {
+    "items": [
+      {
+        "id": "uuid",
+        "ownerEmail": "user@example.com",
+        "name": "Project name",
+        "template": "report",
+        "status": "draft",
+        "content": "...",
+        "sections": [
+          { "id": "s1", "title": "Intro", "body": "<p>...</p>" }
+        ],
+        "createdAt": "ISO",
+        "updatedAt": "ISO"
+      }
+    ]
+  }
+- behavior:
+  - sorted by updatedAt desc
+
+5.2 Get single project
+- GET /api/projects/:id
+- auth: Bearer token
+- success 200: { "project": { ...Project } }
+- errors:
+  - 404 NOT_FOUND (or not owner)
+
+5.3 Create project
+- POST /api/projects
+- auth: Bearer token
+- body:
+  {
+    "name": "Project name",
+    "template": "blank|report|proposal|wiki|memo|carta"
+  }
+- success 201:
+  {
+    "project": { ...Project }
+  }
+- behavior:
+  - backend creates sections from template in defined order
+  - sets status='draft'
+
+5.4 Update project
+- PATCH /api/projects/:id
+- auth: Bearer token
+- body (partial):
+  {
+    "name": "...",
+    "template": "...",
+    "status": "draft|review|ready",
+    "content": "...",
+    "sections": [
+      { "id": "s1", "title": "...", "body": "..." }
+    ]
+  }
+- success 200:
+  {
+    "project": { ...Project }
+  }
+- behavior:
+  - if sections is provided, backend recalculates content from sections (current frontend expects consistency)
+  - update updatedAt
+
+5.5 Delete project
+- DELETE /api/projects/:id
+- auth: Bearer token
+- success 200: { "ok": true }
+- errors:
+  - 404 NOT_FOUND
+
+
+================================================================
+6) PREFERENCES ENDPOINTS
+================================================================
+
+6.1 Get preferences
+- GET /api/account/preferences
+- auth: Bearer token
+- success 200:
+  {
+    "weeklyDigest": false
+  }
+
+6.2 Update preferences
+- PATCH /api/account/preferences
+- auth: Bearer token
+- body:
+  {
+    "weeklyDigest": true
+  }
+- success 200:
+  {
+    "weeklyDigest": true
+  }
+
+
+================================================================
+7) ACCOUNT DELETION (HU007 already in frontend)
+================================================================
+
+7.1 Delete account + associated data
+- DELETE /api/account
+- auth: Bearer token
+- body optional:
+  {
+    "confirmText": "ELIMINAR"
+  }
+- success 200:
+  {
+    "ok": true,
+    "deletedProjects": 12
+  }
+- required behavior:
+  - delete user account
+  - delete all user projects
+  - delete password reset tokens for this email
+  - invalidate active sessions/tokens
+
+
+================================================================
+8) OPTIONAL BUT RECOMMENDED ENDPOINTS
+================================================================
+
+8.1 Templates catalog (if you want frontend dynamic)
+- GET /api/templates
+- success 200:
+  {
+    "items": [
+      {
+        "id": "report",
+        "name": "Reporte",
+        "structureTitles": ["Resumen", "Objetivo", "..."]
+      }
+    ]
+  }
+
+8.2 Health check
+- GET /api/health
+- success 200: { "ok": true }
+
+
+================================================================
+9) RESPONSE/ERROR CONVENTIONS
+================================================================
+
+Use a consistent error shape:
+- {
+    "error": {
+      "code": "EMAIL_TAKEN",
+      "message": "Human-readable message"
+    }
+  }
+
+Common codes needed by current frontend behavior:
+- EMAIL_TAKEN
+- INVALID_CREDENTIALS
+- UNAUTHORIZED
+- NO_ACCOUNT
+- BAD_CURRENT
+- SAME_PASSWORD
+- NOT_FOUND
+- INVALID
+- EXPIRED
+- UPDATE_FAILED
+- VALIDATION_ERROR
+
+
+================================================================
+10) SECURITY NOTES (minimum)
+================================================================
+
+- Never store plain passwords; use strong hash (Argon2id/Bcrypt).
+- Reset tokens must expire (currently 60 min).
+- Authorize every /projects/:id action by current authenticated user.
+- Rate-limit login and reset-request.
+- Prefer HttpOnly secure cookies for session tokens in production.
+
+
+================================================================
+11) MIGRATION NOTE FROM LOCALHOST
+================================================================
+
+- Current frontend uses ownerEmail to partition projects by user.
+- Backend can use userId internally, but API should still return fields needed by frontend.
+- If ownerEmail is removed in future API, frontend must be updated accordingly.
+
