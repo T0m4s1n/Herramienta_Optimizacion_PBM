@@ -1,0 +1,22 @@
+[run]
+branch = True
+source =
+    backend
+    accounts
+    projects
+
+[report]
+omit =
+    */migrations/*
+    */__init__.py
+    */admin.py
+    */apps.py
+    */asgi.py
+    */wsgi.py
+    */settings.py
+    */urls.py
+    */manage.py
+    */tests/*
+show_missing = True
+skip_covered = True
+
