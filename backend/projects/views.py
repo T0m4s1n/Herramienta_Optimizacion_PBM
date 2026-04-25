@@ -1,11 +1,21 @@
 from django.db import transaction
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Project, ProjectSection
-from .serializers import ProjectSerializer
+from .serializers import (
+    HealthResponseSerializer,
+    OkResponseSerializer,
+    ProjectCreateSerializer,
+    ProjectPatchSerializer,
+    ProjectResponseSerializer,
+    ProjectsListResponseSerializer,
+    ProjectSerializer,
+    TemplatesResponseSerializer,
+)
 from .templates import TEMPLATES, get_section_titles
 
 
@@ -20,6 +30,10 @@ def rebuild_content_from_sections(sections: list[ProjectSection]):
 class HealthView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        operation_id="health_get",
+        responses={200: HealthResponseSerializer},
+    )
     def get(self, request):
         return Response({"ok": True}, status=status.HTTP_200_OK)
 
@@ -27,6 +41,10 @@ class HealthView(APIView):
 class TemplatesView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        operation_id="templates_list",
+        responses={200: TemplatesResponseSerializer},
+    )
     def get(self, request):
         items = []
         for template_id, titles in TEMPLATES.items():
@@ -37,6 +55,10 @@ class TemplatesView(APIView):
 class ProjectsListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        operation_id="projects_list",
+        responses={200: ProjectsListResponseSerializer},
+    )
     def get(self, request):
         qs = (
             Project.objects.filter(owner=request.user)
@@ -46,6 +68,11 @@ class ProjectsListCreateView(APIView):
         items = [ProjectSerializer(p).data for p in qs]
         return Response({"items": items}, status=status.HTTP_200_OK)
 
+    @extend_schema(
+        operation_id="projects_create",
+        request=ProjectCreateSerializer,
+        responses={201: ProjectResponseSerializer},
+    )
     def post(self, request):
         name = request.data.get("name")
         template = request.data.get("template")
@@ -77,12 +104,21 @@ class ProjectDetailView(APIView):
         except Project.DoesNotExist:
             return None
 
+    @extend_schema(
+        operation_id="projects_get",
+        responses={200: ProjectResponseSerializer},
+    )
     def get(self, request, id):
         project = self.get_object(request, id)
         if not project:
             return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
         return Response({"project": ProjectSerializer(project).data}, status=status.HTTP_200_OK)
 
+    @extend_schema(
+        operation_id="projects_update",
+        request=ProjectPatchSerializer,
+        responses={200: ProjectResponseSerializer},
+    )
     def patch(self, request, id):
         project = self.get_object(request, id)
         if not project:
@@ -138,6 +174,10 @@ class ProjectDetailView(APIView):
         project = Project.objects.prefetch_related("sections").get(id=project.id)
         return Response({"project": ProjectSerializer(project).data}, status=status.HTTP_200_OK)
 
+    @extend_schema(
+        operation_id="projects_delete",
+        responses={200: OkResponseSerializer},
+    )
     def delete(self, request, id):
         project = self.get_object(request, id)
         if not project:

@@ -1,0 +1,107 @@
+import uuid
+
+from django.test import TestCase
+from rest_framework import status
+from rest_framework.test import APIClient
+
+
+class ProjectsApiTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.client = APIClient()
+
+        response = cls.client.post(
+            "/api/auth/register",
+            {"email": "user@example.com", "name": "User", "password": "Password123!"},
+            format="json",
+        )
+        cls.token = response.json()["token"]
+
+        cls.auth = APIClient()
+        cls.auth.credentials(HTTP_AUTHORIZATION=f"Bearer {cls.token}")
+
+    def test_health_ok(self):
+        response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["ok"], True)
+
+    def test_templates_ok(self):
+        response = self.client.get("/api/templates")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("items", response.json())
+        self.assertTrue(any(i["id"] == "report" for i in response.json()["items"]))
+
+    def test_list_projects_empty(self):
+        response = self.auth.get("/api/projects")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["items"], [])
+
+    def test_create_project_validation_error(self):
+        response = self.auth.post("/api/projects", {"name": "P1"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_create_project_invalid_template(self):
+        response = self.auth.post("/api/projects", {"name": "P1", "template": "nope"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_create_project_ok(self):
+        response = self.auth.post("/api/projects", {"name": "P1", "template": "report"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIn("project", response.json())
+        project = response.json()["project"]
+        self.assertEqual(project["name"], "P1")
+        self.assertEqual(project["template"], "report")
+        self.assertEqual(project["status"], "draft")
+        self.assertIsInstance(project["sections"], list)
+
+    def test_get_update_delete_project_flow(self):
+        created = self.auth.post("/api/projects", {"name": "P1", "template": "blank"}, format="json").json()["project"]
+        project_id = created["id"]
+
+        response = self.auth.get(f"/api/projects/{project_id}")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["project"]["id"], project_id)
+
+        new_section_id = str(uuid.uuid4())
+        patch_payload = {
+            "name": "P1 Updated",
+            "status": "review",
+            "sections": [
+                {"id": new_section_id, "title": "Intro", "body": "<p>Hola</p>"},
+            ],
+        }
+        response2 = self.auth.patch(f"/api/projects/{project_id}", patch_payload, format="json")
+        self.assertEqual(response2.status_code, status.HTTP_200_OK)
+        self.assertEqual(response2.json()["project"]["name"], "P1 Updated")
+        self.assertEqual(response2.json()["project"]["status"], "review")
+        self.assertEqual(len(response2.json()["project"]["sections"]), 1)
+        self.assertEqual(response2.json()["project"]["sections"][0]["id"], new_section_id)
+
+        response3 = self.auth.delete(f"/api/projects/{project_id}")
+        self.assertEqual(response3.status_code, status.HTTP_200_OK)
+        self.assertEqual(response3.json()["ok"], True)
+
+        response4 = self.auth.get(f"/api/projects/{project_id}")
+        self.assertEqual(response4.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response4.json()["error"]["code"], "NOT_FOUND")
+
+    def test_update_project_invalid_status(self):
+        created = self.auth.post("/api/projects", {"name": "P1", "template": "blank"}, format="json").json()["project"]
+        project_id = created["id"]
+        response = self.auth.patch(f"/api/projects/{project_id}", {"status": "nope"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_update_project_invalid_sections_payload(self):
+        created = self.auth.post("/api/projects", {"name": "P1", "template": "blank"}, format="json").json()["project"]
+        project_id = created["id"]
+        response = self.auth.patch(f"/api/projects/{project_id}", {"sections": "bad"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_projects_requires_auth(self):
+        response = self.client.get("/api/projects")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+

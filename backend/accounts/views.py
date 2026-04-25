@@ -3,13 +3,31 @@ from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import PasswordResetToken, Preferences, Session, User
-from .serializers import LoginSerializer, PreferencesSerializer, RegisterSerializer, UserPublicSerializer
+from .serializers import (
+    ChangePasswordSerializer,
+    DeleteAccountRequestSerializer,
+    DeleteAccountResponseSerializer,
+    LoginResponseSerializer,
+    LoginSerializer,
+    MeResponseSerializer,
+    OkResponseSerializer,
+    PreferencesSerializer,
+    ProfileUpdateSerializer,
+    RegisterResponseSerializer,
+    RegisterSerializer,
+    ResetConsumeSerializer,
+    ResetRequestResponseSerializer,
+    ResetRequestSerializer,
+    ResetValidateResponseSerializer,
+    UserPublicSerializer,
+)
 
 
 def error_response(code: str, message: str, http_status: int):
@@ -26,6 +44,11 @@ def new_session(user: User):
 class RegisterView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        operation_id="auth_register",
+        request=RegisterSerializer,
+        responses={201: RegisterResponseSerializer},
+    )
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         if not serializer.is_valid():
@@ -49,6 +72,11 @@ class RegisterView(APIView):
 class LoginView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        operation_id="auth_login",
+        request=LoginSerializer,
+        responses={200: LoginResponseSerializer},
+    )
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         if not serializer.is_valid():
@@ -72,6 +100,10 @@ class LoginView(APIView):
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        operation_id="auth_me",
+        responses={200: MeResponseSerializer},
+    )
     def get(self, request):
         return Response({"user": UserPublicSerializer(request.user).data}, status=status.HTTP_200_OK)
 
@@ -79,6 +111,10 @@ class MeView(APIView):
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        operation_id="auth_logout",
+        responses={200: OkResponseSerializer},
+    )
     def post(self, request):
         if request.auth:
             request.auth.delete()
@@ -88,6 +124,11 @@ class LogoutView(APIView):
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        operation_id="account_profile_update",
+        request=ProfileUpdateSerializer,
+        responses={200: MeResponseSerializer},
+    )
     def patch(self, request):
         user: User = request.user
 
@@ -128,6 +169,11 @@ class ProfileView(APIView):
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        operation_id="account_password_change",
+        request=ChangePasswordSerializer,
+        responses={200: OkResponseSerializer},
+    )
     def post(self, request):
         user: User = request.user
         current_password = request.data.get("currentPassword")
@@ -150,6 +196,11 @@ class ChangePasswordView(APIView):
 class ResetRequestView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        operation_id="auth_password_reset_request",
+        request=ResetRequestSerializer,
+        responses={200: ResetRequestResponseSerializer},
+    )
     def post(self, request):
         email = request.data.get("email")
         if not email:
@@ -180,6 +231,11 @@ class ResetRequestView(APIView):
 class ResetValidateView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        operation_id="auth_password_reset_validate",
+        parameters=[OpenApiParameter(name="token", required=True, type=str, location=OpenApiParameter.QUERY)],
+        responses={200: ResetValidateResponseSerializer},
+    )
     def get(self, request):
         token = request.query_params.get("token")
         if not token:
@@ -199,6 +255,11 @@ class ResetValidateView(APIView):
 class ResetConsumeView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        operation_id="auth_password_reset_consume",
+        request=ResetConsumeSerializer,
+        responses={200: OkResponseSerializer},
+    )
     def post(self, request):
         token = request.data.get("token")
         new_password = request.data.get("newPassword")
@@ -223,10 +284,19 @@ class ResetConsumeView(APIView):
 class PreferencesView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        operation_id="account_preferences_get",
+        responses={200: PreferencesSerializer},
+    )
     def get(self, request):
         prefs, _ = Preferences.objects.get_or_create(user=request.user)
         return Response(PreferencesSerializer(prefs).data, status=status.HTTP_200_OK)
 
+    @extend_schema(
+        operation_id="account_preferences_update",
+        request=PreferencesSerializer,
+        responses={200: PreferencesSerializer},
+    )
     def patch(self, request):
         prefs, _ = Preferences.objects.get_or_create(user=request.user)
         serializer = PreferencesSerializer(prefs, data=request.data, partial=True)
@@ -239,6 +309,11 @@ class PreferencesView(APIView):
 class DeleteAccountView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        operation_id="account_delete",
+        request=DeleteAccountRequestSerializer,
+        responses={200: DeleteAccountResponseSerializer},
+    )
     def delete(self, request):
         confirm_text = request.data.get("confirmText", None) if isinstance(request.data, dict) else None
         if confirm_text is not None and confirm_text != "ELIMINAR":
