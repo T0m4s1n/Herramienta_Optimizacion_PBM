@@ -3,36 +3,23 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronLeft, Loader2, Settings, Bell, Shield, KeyRound } from 'lucide-react'
+import { ChevronLeft, Loader2, Settings, Bell, Shield, KeyRound, AlertTriangle, Trash2 } from 'lucide-react'
 import { useAuth } from '@/lib/AuthContext'
 import { cn } from '@/lib/utils'
-
-const PREFS_KEY = 'wordy_prefs_v1'
+import { deleteStoredAccount } from '@/lib/authAccounts'
+import { pbmFetch } from '@/lib/pbmApi'
 
 type Prefs = {
   weeklyDigest: boolean
 }
 
-function loadPrefs(): Prefs {
-  if (typeof window === 'undefined') return { weeklyDigest: false }
-  try {
-    const raw = localStorage.getItem(PREFS_KEY)
-    if (!raw) return { weeklyDigest: false }
-    const o = JSON.parse(raw) as Record<string, unknown>
-    return { weeklyDigest: Boolean(o.weeklyDigest) }
-  } catch {
-    return { weeklyDigest: false }
-  }
-}
-
-function savePrefs(p: Prefs) {
-  localStorage.setItem(PREFS_KEY, JSON.stringify(p))
-}
-
 export default function AjustesPage() {
   const router = useRouter()
-  const { user, isAuthenticated, sessionReady } = useAuth()
+  const { user, isAuthenticated, sessionReady, logout } = useAuth()
   const [prefs, setPrefs] = useState<Prefs | null>(null)
+  const [confirmText, setConfirmText] = useState('')
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [deletedMsg, setDeletedMsg] = useState<string | null>(null)
 
   useEffect(() => {
     if (!sessionReady) return
@@ -40,13 +27,49 @@ export default function AjustesPage() {
   }, [sessionReady, isAuthenticated, router])
 
   useEffect(() => {
-    setPrefs(loadPrefs())
+    const load = async () => {
+      try {
+        const data = await pbmFetch<Prefs>('/api/account/preferences')
+        setPrefs({ weeklyDigest: !!data.weeklyDigest })
+      } catch {
+        setPrefs({ weeklyDigest: false })
+      }
+    }
+    void load()
   }, [])
 
   const setDigest = (weeklyDigest: boolean) => {
     const next = { weeklyDigest }
     setPrefs(next)
-    savePrefs(next)
+    void pbmFetch('/api/account/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(next),
+    })
+  }
+
+  const handleDeleteAccount = async () => {
+    if (!user || isDeleting) return
+    if (confirmText.trim().toUpperCase() !== 'ELIMINAR') return
+    const ok = confirm(
+      'Esta acción eliminará tu cuenta y todos tus proyectos en este dispositivo. ¿Deseas continuar?'
+    )
+    if (!ok) return
+
+    setIsDeleting(true)
+    const accountDeleted = await deleteStoredAccount()
+    await logout()
+    setDeletedMsg(
+      accountDeleted.ok
+        ? 'Cuenta eliminada correctamente. Redirigiendo al inicio de sesión...'
+        : 'No se pudo eliminar la cuenta. Inténtalo nuevamente.'
+    )
+    if (accountDeleted.ok) {
+      window.setTimeout(() => {
+        router.replace('/login?deleted=ok')
+      }, 700)
+    } else {
+      setIsDeleting(false)
+    }
   }
 
   if (!sessionReady || !user) {
@@ -147,6 +170,53 @@ export default function AjustesPage() {
           >
             Editar perfil y foto
           </Link>
+        </section>
+
+        <section className="overflow-hidden rounded-xl border border-red-300 bg-white shadow-sm">
+          <div className="border-b border-red-200 bg-red-50/70 px-4 py-3 sm:px-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-red-700">
+              <AlertTriangle className="h-4 w-4" />
+              Danger zone
+            </h2>
+          </div>
+
+          <div className="divide-y divide-red-100">
+            <div className="flex flex-col gap-4 px-4 py-4 sm:px-5 sm:py-5 md:flex-row md:items-start md:justify-between">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900">Delete account</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Delete your account and all associated local data, including your projects.
+                </p>
+                <p className="mt-2 text-xs text-slate-500">
+                  Type <strong>ELIMINAR</strong> to confirm this action.
+                </p>
+              </div>
+
+              <div className="w-full shrink-0 md:w-[270px]">
+                <input
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                  placeholder="ELIMINAR"
+                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 outline-none transition focus:border-red-400 focus:ring-2 focus:ring-red-100"
+                />
+                <button
+                  type="button"
+                  disabled={isDeleting || confirmText.trim().toUpperCase() !== 'ELIMINAR'}
+                  onClick={handleDeleteAccount}
+                  className="mt-2 inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-red-700 bg-red-700 px-3 text-xs font-bold text-white transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                  Delete this account
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {deletedMsg && (
+            <p className="border-t border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700 sm:px-5">
+              {deletedMsg}
+            </p>
+          )}
         </section>
       </div>
     </div>

@@ -50,7 +50,6 @@ export default function RegisterPage() {
 
   const onSubmit = async (data: RegisterValues) => {
     setIsLoading(true)
-    await new Promise((r) => setTimeout(r, 800))
     const displayName = `${data.firstName} ${data.lastName}`.trim()
     const saved = await registerStoredAccount({
       email: data.email,
@@ -59,17 +58,21 @@ export default function RegisterPage() {
     })
     setIsLoading(false)
     if (!saved.ok) {
-      setError('email', { message: 'Este correo ya está registrado. Inicia sesión o usa otro correo.' })
+      setError('email', {
+        message:
+          saved.reason === 'EMAIL_TAKEN'
+            ? 'Este correo ya está registrado. Inicia sesión o usa otro correo.'
+            : 'No se pudo crear la cuenta. Inténtalo nuevamente.',
+      })
       return
     }
-    login(data.email, displayName)
+    login(saved.user, saved.token)
     router.push('/proyectos/nuevo')
   }
 
   const devGoogleRegister = () => {
     if (!isDevHost) return
-    login('dev+google@localhost', 'Dev (Google)')
-    router.push('/proyectos/nuevo')
+    setError('root', { message: 'Registro con Google no disponible en esta versión.' })
   }
 
   const features = [

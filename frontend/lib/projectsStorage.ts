@@ -1,32 +1,6 @@
 import type { Project, ProjectTemplateId } from '@/lib/projectTypes'
 import { isProjectTemplateId, isProjectStatus, isValidSectionsList } from '@/lib/projectTypes'
-import { buildSectionsFromTemplate, sectionsToMarkdown } from '@/lib/documentStructure'
-
-const STORAGE_KEY = 'wordy_projects_v1'
-
-function nowIso() {
-  return new Date().toISOString()
-}
-
-function newId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  return `p_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
-}
-
-function readAll(): Project[] {
-  if (typeof window === 'undefined') return []
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(isValidProject)
-  } catch {
-    return []
-  }
-}
+import { pbmFetch } from '@/lib/pbmApi'
 
 function isValidProject(p: unknown): p is Project {
   if (!p || typeof p !== 'object') return false
@@ -42,6 +16,9 @@ function isValidProject(p: unknown): p is Project {
   ) {
     return false
   }
+  if (o.ownerEmail !== undefined && typeof o.ownerEmail !== 'string') {
+    return false
+  }
   if (o.status !== undefined && (typeof o.status !== 'string' || !isProjectStatus(o.status))) {
     return false
   }
@@ -51,97 +28,85 @@ function isValidProject(p: unknown): p is Project {
   return true
 }
 
-function writeAll(projects: Project[]) {
+function emitProjectsChanged() {
   if (typeof window === 'undefined') return
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(projects))
   window.dispatchEvent(new CustomEvent('wordy-projects-changed'))
 }
 
-export function listProjects(): Project[] {
-  return readAll().sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  )
+export async function listProjects(): Promise<Project[]> {
+  const data = await pbmFetch<{ items: Project[] }>('/api/projects')
+  return (data.items ?? []).filter(isValidProject)
 }
 
-export function getProject(id: string): Project | null {
-  return readAll().find((p) => p.id === id) ?? null
-}
-
-export function createProject(input: { name: string; template: string }): Project | null {
-  if (!isProjectTemplateId(input.template)) return null
-  const projects = readAll()
-  const t = nowIso()
-  const template = input.template as ProjectTemplateId
-  const sections = buildSectionsFromTemplate(template, input.name)
-  const content = sectionsToMarkdown(sections, input.name.trim() || 'Proyecto')
-  const project: Project = {
-    id: newId(),
-    name: input.name.trim(),
-    template,
-    content,
-    sections,
-    createdAt: t,
-    updatedAt: t,
-    status: 'draft',
+export async function getProject(id: string): Promise<Project | null> {
+  try {
+    const data = await pbmFetch<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`)
+    return isValidProject(data.project) ? data.project : null
+  } catch {
+    return null
   }
-  writeAll([project, ...projects])
-  return project
 }
 
-export function updateProject(
+export async function createProject(input: { name: string; template: string }): Promise<Project | null> {
+  if (!isProjectTemplateId(input.template)) return null
+  try {
+    const data = await pbmFetch<{ project: Project }>('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: input.name,
+        template: input.template as ProjectTemplateId,
+      }),
+    })
+    emitProjectsChanged()
+    return isValidProject(data.project) ? data.project : null
+  } catch {
+    return null
+  }
+}
+
+export async function updateProject(
   id: string,
   patch: Partial<Pick<Project, 'name' | 'template' | 'content' | 'status' | 'sections'>>
-): Project | null {
-  const projects = readAll()
-  const idx = projects.findIndex((p) => p.id === id)
-  if (idx === -1) return null
-
-  const current = projects[idx]
-  const next: Project = {
-    ...current,
-    name: current.name,
-    template: current.template,
-    content: current.content,
-    updatedAt: nowIso(),
-  }
-  if (patch.name !== undefined) {
-    const trimmed = patch.name.trim()
-    if (trimmed.length < 3) return null
-    next.name = trimmed
-  }
+): Promise<Project | null> {
+  const payload: Record<string, unknown> = {}
+  if (patch.name !== undefined) payload.name = patch.name.trim()
   if (patch.template !== undefined) {
     if (!isProjectTemplateId(patch.template)) return null
-    next.template = patch.template
+    payload.template = patch.template
   }
-  if (patch.content !== undefined) {
-    next.content = patch.content
-  }
+  if (patch.content !== undefined) payload.content = patch.content
   if (patch.status !== undefined) {
     if (!isProjectStatus(patch.status)) return null
-    next.status = patch.status
+    payload.status = patch.status
   }
   if (patch.sections !== undefined) {
     if (!isValidSectionsList(patch.sections)) return null
-    next.sections = patch.sections
-    next.content = sectionsToMarkdown(patch.sections, next.name)
-  } else if (patch.name !== undefined && next.sections && next.sections.length > 0) {
-    next.content = sectionsToMarkdown(next.sections, next.name)
+    payload.sections = patch.sections
   }
 
-  const copy = [...projects]
-  copy[idx] = next
-  writeAll(copy)
-  return next
+  try {
+    const data = await pbmFetch<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    emitProjectsChanged()
+    return isValidProject(data.project) ? data.project : null
+  } catch {
+    return null
+  }
 }
 
-export function projectExists(id: string): boolean {
-  return readAll().some((p) => p.id === id)
+export async function deleteProject(id: string): Promise<boolean> {
+  try {
+    await pbmFetch(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    emitProjectsChanged()
+    return true
+  } catch {
+    return false
+  }
 }
 
-export function deleteProject(id: string): boolean {
-  const projects = readAll()
-  const next = projects.filter((p) => p.id !== id)
-  if (next.length === projects.length) return false
-  writeAll(next)
-  return true
+export async function clearAllProjects() {
+  const projects = await listProjects()
+  await Promise.all(projects.map((p) => deleteProject(p.id)))
 }

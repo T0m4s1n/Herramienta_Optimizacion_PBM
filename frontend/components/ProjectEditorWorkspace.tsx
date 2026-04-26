@@ -45,10 +45,10 @@ import {
  Save,
  Scissors,
  Search,
- Sparkles,
  Strikethrough,
  Subscript,
  Superscript,
+ Send,
  Table,
  Text,
  TextCursorInput,
@@ -56,6 +56,7 @@ import {
  Type,
  Undo2,
  Underline,
+ Bot,
 } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
@@ -67,11 +68,7 @@ import {
 } from '@/lib/projectTypes'
 import { isProjectTemplateId } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
-import {
- applyTemplateStructure,
- ensureProjectSections,
- newSectionId,
-} from '@/lib/documentStructure'
+import { ensureProjectSections, newSectionId } from '@/lib/documentStructure'
 import { WordTemplatePicker, WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
 
 const STATUS_LABEL: Record<ProjectStatus, string> = {
@@ -81,9 +78,48 @@ const STATUS_LABEL: Record<ProjectStatus, string> = {
 }
 
 type SidebarTab = 'home' | 'templates' | 'sections' | 'ai'
+type ChatMessage = {
+ id: string
+ role: 'user' | 'system'
+ text: string
+ scopeLabel?: string
+ pending?: boolean
+ createdAt: string
+}
 
 /** Pausa tras la última edición antes de persistir en localStorage. */
 const AUTO_SAVE_DEBOUNCE_MS = 900
+const PAPER_SIZES = {
+ carta: {
+  label: 'Carta',
+  pageHeightPx: 980,
+  unitsPerPage: 56,
+ },
+ oficio: {
+  label: 'Oficio',
+  pageHeightPx: 1120,
+  unitsPerPage: 64,
+ },
+} as const
+type PaperSizeId = keyof typeof PAPER_SIZES
+
+function estimateDocumentUnitsFromHtml(html: string): number {
+ const paragraphCount = (html.match(/<(p|li|blockquote)\b/gi) ?? []).length
+ const headingCount = (html.match(/<h[1-6]\b/gi) ?? []).length
+ const lineBreakCount = (html.match(/<br\s*\/?>/gi) ?? []).length
+ const plain = html
+  .replace(/<[^>]*>/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim()
+ const charUnits = Math.ceil(plain.length / 90)
+ return Math.max(1, paragraphCount + headingCount * 2 + lineBreakCount + charUnits)
+}
+
+function estimatePageCountFromHtml(html: string, paperSize: PaperSizeId): number {
+ const units = estimateDocumentUnitsFromHtml(html)
+ const perPage = PAPER_SIZES[paperSize].unitsPerPage
+ return Math.max(1, Math.ceil(units / perPage))
+}
 
 function escapeHtml(input: string): string {
  return input
@@ -156,14 +192,18 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  const [mobileSidebar, setMobileSidebar] = useState(false)
  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
  const [dirty, setDirty] = useState(false)
+ const [paperSize, setPaperSize] = useState<PaperSizeId>('carta')
+ const [aiInput, setAiInput] = useState('')
+ const [aiMessages, setAiMessages] = useState<ChatMessage[]>([])
+ const [selectionBubble, setSelectionBubble] = useState<{ text: string; x: number; y: number } | null>(null)
 
- const load = useCallback(() => {
+ const load = useCallback(async () => {
   if (!projectId) {
    setLoadError(true)
    setProject(null)
    return
   }
-  const p = getProject(projectId)
+  const p = await getProject(projectId)
   if (!p || !isProjectTemplateId(p.template)) {
    setLoadError(true)
    setProject(null)
@@ -188,7 +228,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  }, [])
 
  useEffect(() => {
-  load()
+  void load()
  }, [load])
 
  const selected = useMemo(
@@ -200,6 +240,10 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   const t = WORD_TEMPLATE_CARDS.find((c) => c.id === template)
   return t?.structure ?? ''
  }, [template])
+ const estimatedPageCount = useMemo(
+  () => estimatePageCountFromHtml(selected?.body ?? '', paperSize),
+  [selected?.body, paperSize]
+ )
 
  useEffect(() => {
   if (!areaRef.current || !selected) return
@@ -211,14 +255,8 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   markDirty()
  }
 
- const applyPendingTemplate = (preserveBodies: boolean) => {
-  const next = applyTemplateStructure(pendingTemplate, name, {
-   preserveBodies,
-   previous: sections,
-  })
+ const applyPendingTemplate = () => {
   setTemplate(pendingTemplate)
-  setSections(next)
-  setSelectedId(next[0]?.id ?? null)
   markDirty()
  }
 
@@ -280,13 +318,13 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  const applyFontName = (name: string) => exec('fontName', name)
  const applyFontSize = (size: string) => exec('fontSize', size)
 
- const persistToStorage = useCallback((): boolean => {
+ const persistToStorage = useCallback(async (): Promise<boolean> => {
   if (!projectId) return false
   const n = name.trim()
   if (n.length < 3 || !sections.length) return false
   const genAtStart = dirtyGenerationRef.current
   setSaveState('saving')
-  const updated = updateProject(projectId, {
+  const updated = await updateProject(projectId, {
    name: n,
    template,
    status,
@@ -306,13 +344,16 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   return true
  }, [projectId, name, template, status, sections])
 
- persistRef.current = persistToStorage
+ persistRef.current = () => {
+  void persistToStorage()
+  return true
+ }
 
  useEffect(() => {
   if (!dirty) return
   if (!projectId || name.trim().length < 3 || !sections.length) return
   const t = window.setTimeout(() => {
-   persistRef.current()
+   void persistToStorage()
   }, AUTO_SAVE_DEBOUNCE_MS)
   return () => window.clearTimeout(t)
  }, [dirty, projectId, name, template, status, sections])
@@ -330,7 +371,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
    if (!dirtyRef.current) return
    const n = nameRef.current.trim()
    if (n.length < 3 || !sectionsRef.current.length) return
-   persistRef.current()
+   void persistToStorage()
   }
   const onVis = () => {
    if (document.visibilityState === 'hidden') flush()
@@ -360,6 +401,80 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
    document.removeEventListener('keydown', onKey)
   }
  }, [openMenu])
+
+ useEffect(() => {
+  const onSelectionChange = () => {
+   const selection = window.getSelection()
+   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    setSelectionBubble(null)
+    return
+   }
+
+   const selectedText = selection.toString().trim()
+   if (!selectedText || !areaRef.current) {
+    setSelectionBubble(null)
+    return
+   }
+
+   const range = selection.getRangeAt(0)
+   const container = range.commonAncestorContainer
+   const parent = container.nodeType === Node.TEXT_NODE ? container.parentElement : (container as Element | null)
+   if (!parent || !areaRef.current.contains(parent)) {
+    setSelectionBubble(null)
+    return
+   }
+
+   const rect = range.getBoundingClientRect()
+   if (rect.width < 2 && rect.height < 2) {
+    setSelectionBubble(null)
+    return
+   }
+   setSelectionBubble({
+    text: selectedText,
+    x: rect.left + rect.width / 2,
+    y: Math.max(72, rect.top - 10),
+   })
+  }
+
+  const onPointerDown = () => setSelectionBubble(null)
+  document.addEventListener('selectionchange', onSelectionChange)
+  document.addEventListener('mousedown', onPointerDown)
+  return () => {
+   document.removeEventListener('selectionchange', onSelectionChange)
+   document.removeEventListener('mousedown', onPointerDown)
+  }
+ }, [])
+
+ const queueAiRequest = (prompt: string, selectedText?: string) => {
+  const value = prompt.trim()
+  if (!value) return
+
+  const id = `ai_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  const scope = selectedText?.trim()
+
+  setAiMessages((prev) => [
+   ...prev,
+   {
+    id,
+    role: 'user',
+    text: value,
+   scopeLabel: scope ? `Selección: "${scope.slice(0, 120)}${scope.length > 120 ? '…' : ''}"` : 'Documento completo',
+   createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+   },
+   {
+    id: `${id}_pending`,
+    role: 'system',
+   text: 'Entendido. Estoy procesando tu solicitud y en breve te mostraré la respuesta.',
+   pending: true,
+   createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+   },
+  ])
+
+  setAiInput('')
+  setSelectionBubble(null)
+  setSidebarTab('ai')
+  setMobileSidebar(true)
+ }
 
  if (loadError || project === null) {
   return (
@@ -413,7 +528,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  ]
 
  return (
-  <div className="flex min-h-screen flex-col bg-[#E7E6E6] font-poppins text-[#323130]">
+ <div className="flex h-screen flex-col overflow-hidden bg-[#E7E6E6] font-poppins text-[#323130]">
    {/* Barra título */}
    <header className="sticky top-0 z-40 flex h-11 shrink-0 items-center gap-2 border-b border-[#D1D1D1] bg-[#F3F3F3] px-2 sm:h-12 sm:px-3">
     <Link href="/proyectos" className="rounded p-1.5 text-[#605E5C] hover:bg-black/[0.05]">
@@ -483,6 +598,18 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
       </option>
      ))}
     </select>
+    <select
+     value={paperSize}
+     onChange={(e) => setPaperSize(e.target.value as PaperSizeId)}
+     className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
+     title="Tamaño de página"
+    >
+     {Object.entries(PAPER_SIZES).map(([id, cfg]) => (
+      <option key={id} value={id}>
+       {cfg.label}
+      </option>
+     ))}
+    </select>
     <div
      className="flex shrink-0 items-center gap-1.5 rounded border border-[#E1DFDD] bg-white/90 px-2 py-1 text-[10px] font-semibold text-[#605E5C] sm:gap-2 sm:px-3 sm:text-xs"
      title="El documento se guarda solo en este dispositivo"
@@ -526,9 +653,10 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
    </header>
 
   {/* Cinta tipo Word */}
-  <div className="z-30 border-b border-[#D1D1D1] bg-[#FAFAFA] shadow-sm">
-   <div className="px-2 py-1.5 sm:px-4">
-    <div className="mx-auto flex max-w-[1600px] flex-wrap items-start gap-2 sm:gap-3">
+  <div className="sticky top-11 z-30 border-b border-[#D1D1D1] bg-[#FAFAFA] shadow-sm sm:top-12">
+   <div className="px-2 py-2 sm:px-4">
+    <div className="mx-auto max-w-[1600px] overflow-x-auto overflow-y-hidden pb-1 [scrollbar-color:#CBD5E1_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#CBD5E1] [&::-webkit-scrollbar-track]:bg-transparent">
+     <div className="flex min-w-max items-start gap-2 sm:gap-3">
      <div className="flex items-start gap-1 border-r border-[#E1DFDD] pr-2 sm:pr-3">
       <button type="button" className={ribbonBtn} title="Deshacer" onClick={() => exec('undo')}><Undo2 className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Rehacer" onClick={() => exec('redo')}><Redo2 className="h-4 w-4" /></button>
@@ -590,6 +718,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
       <button type="button" className={ribbonBtn} title="Reemplazar"><Replace className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Seleccionar todo" onClick={() => exec('selectAll')}><FileSearch className="h-4 w-4" /></button>
      </div>
+     </div>
     </div>
     {sidebarTab === 'home' && (
      <p className="mt-1 w-full border-t border-[#F3F2F1] pt-1.5 text-[10px] text-[#605E5C] sm:text-[11px]">
@@ -599,7 +728,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
    </div>
   </div>
 
-   <div className="relative flex min-h-0 flex-1">
+   <div className="relative flex min-h-0 flex-1 overflow-hidden">
     {/* Overlay móvil */}
     <button
      type="button"
@@ -622,12 +751,12 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
     {/* Panel lateral */}
     <aside
      className={cn(
-      'z-40 flex w-[min(100%,300px)] shrink-0 flex-col border-r border-[#D1D1D1] bg-white max-md:fixed max-md:inset-y-0 max-md:left-[52px] max-md:z-40 max-md:shadow-xl max-md:transition-transform md:relative md:translate-x-0',
+      'z-40 flex w-[min(100%,360px)] shrink-0 flex-col border-r border-[#D1D1D1] bg-white max-md:fixed max-md:inset-y-0 max-md:left-[52px] max-md:z-40 max-md:shadow-xl max-md:transition-transform md:relative md:translate-x-0',
       sidebarTab === 'home' ? 'hidden' : '',
       mobileSidebar ? 'max-md:translate-x-0' : 'max-md:-translate-x-full'
      )}
     >
-     <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+     <div className={cn('flex-1 p-3 sm:p-4', sidebarTab === 'ai' ? 'overflow-hidden' : 'overflow-y-auto')}>
       <AnimatePresence mode="wait" initial={false}>
        {sidebarTab === 'templates' && (
         <motion.div
@@ -641,7 +770,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
         <div>
          <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">Plantillas </p>
          <p className="mt-1 text-xs text-[#605E5C]">
-          Elige una plantilla y genera los apartados en el orden definido .
+          La plantilla funciona como guía de formato para IA. No regenera apartados automáticamente.
          </p>
         </div>
         <WordTemplatePicker
@@ -652,7 +781,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
          onSelect={(id) => setPendingTemplate(id)}
         />
         <div className="rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-3 text-xs text-[#605E5C]">
-         <p className="font-semibold text-[#323130]">Estructura actual del proyecto</p>
+         <p className="font-semibold text-[#323130]">Apartados actuales (se mantienen)</p>
          <ol className="mt-2 list-decimal space-y-1 pl-4">
           {sections.map((s, i) => (
            <li key={s.id}>
@@ -665,20 +794,9 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
          <button
           type="button"
           className="rounded-md bg-[#185ABD] px-3 py-2 text-xs font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#124a9c]"
-          onClick={() => {
-           const hasBodies = sections.some((s) => s.body.trim().length > 0)
-           if (hasBodies && pendingTemplate !== template) {
-            if (!confirm('Se regenerarán los apartados según la plantilla. ¿Continuar?')) return
-            const preserve = confirm(
-             '¿Conservar el texto de los apartados cuando el título coincida con la nueva plantilla? (Cancelar = apartados nuevos vacíos)'
-            )
-            applyPendingTemplate(preserve)
-            return
-           }
-           applyPendingTemplate(false)
-          }}
+          onClick={() => applyPendingTemplate()}
          >
-          Aplicar plantilla y regenerar apartados
+          Aplicar plantilla como guía IA
          </button>
          <p className="text-[10px] text-[#605E5C]">
           Plantilla guardada en el proyecto: <strong>{template}</strong>. Pendiente:{' '}
@@ -762,17 +880,68 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
          animate={{ opacity: 1, y: 0 }}
          exit={{ opacity: 0, y: -6 }}
          transition={{ duration: 0.2, ease: 'easeOut' }}
-         className="flex flex-col items-center justify-center gap-3 py-8 text-center"
+         className="flex h-full min-h-0 flex-col"
         >
-        <Sparkles className="h-10 w-10 text-primary/60" />
-        <p className="text-sm font-semibold text-[#323130]">Asistente con IA</p>
-        <p className="text-xs text-[#605E5C]">
-         Próximamente podrás chatear con un asistente para resumir, reformular o generar ideas sobre este
-         documento.
-        </p>
-        <div className="w-full rounded-md border border-dashed border-[#C8C6C4] bg-[#FAFAFA] px-3 py-6 text-xs text-[#605E5C]">
-         Placeholder: sin conexión a modelo en esta versión local.
-        </div>
+         <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+          {aiMessages.length > 0 &&
+           aiMessages.map((message) => (
+            <div
+             key={message.id}
+             className={cn(
+              'rounded-xl px-3 py-2 text-xs',
+              message.role === 'user'
+               ? 'ml-7 bg-[#EEF4FF] text-[#1f2937]'
+               : 'mr-7 bg-[#F8FAFC] text-[#475569]'
+             )}
+            >
+             <p className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-semibold text-[#334155]">
+               {message.role === 'user' ? <MessageSquare className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
+               {message.role === 'user' ? 'prompt' : 'agent'}
+              </span>
+              <span className="text-[10px] text-[#94A3B8]">{message.createdAt}</span>
+             </p>
+             {message.scopeLabel && (
+              <p className="mt-1 inline-flex rounded bg-white/80 px-1.5 py-0.5 text-[10px] text-[#64748B]">
+               {message.scopeLabel}
+              </p>
+             )}
+             <p className="mt-1.5 whitespace-pre-wrap text-[11px] leading-relaxed">{message.text}</p>
+             {message.pending && (
+              <p className="mt-2 inline-flex items-center gap-1 rounded bg-[#EAF2FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8]">
+               <Loader2 className="h-3 w-3 animate-spin" />
+               running
+              </p>
+             )}
+            </div>
+           ))}
+         </div>
+
+         <form
+          className="mt-1 border-t border-[#E5E7EB] pt-1.5"
+          onSubmit={(e) => {
+           e.preventDefault()
+           queueAiRequest(aiInput)
+          }}
+         >
+          <div className="flex items-end gap-2">
+           <textarea
+            value={aiInput}
+            onChange={(e) => setAiInput(e.target.value)}
+            rows={1}
+            placeholder="Escribe instrucción para el agente..."
+           className="min-h-[46px] flex-1 resize-none rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs outline-none transition focus:border-[#C8D7F2]"
+           />
+           <button
+            type="submit"
+            disabled={!aiInput.trim()}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[#185ABD] text-white transition hover:bg-[#124a9c] disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label="Enviar mensaje"
+           >
+            <Send className="h-4 w-4" />
+           </button>
+          </div>
+         </form>
         </motion.div>
        )}
       </AnimatePresence>
@@ -802,17 +971,43 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
           Plantilla del proyecto: <strong>{template}</strong> · {structurePreview.slice(0, 120)}
           {structurePreview.length > 120 ? '…' : ''}
          </p>
-         <div
-          ref={areaRef}
-          contentEditable
-          suppressContentEditableWarning
-          onInput={() => syncEditorToState()}
-          onBlur={() => syncEditorToState()}
-          className="min-h-[55vh] w-full border-0 bg-transparent font-serif text-[15px] leading-[1.75] text-[#201F1E] outline-none [&_h2]:mt-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:text-xl [&_h3]:font-semibold [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-1"
-          spellCheck
-          role="textbox"
-          aria-label="Contenido del apartado"
-         />
+         <div className="relative">
+          <div
+           ref={areaRef}
+           contentEditable
+           suppressContentEditableWarning
+           onInput={() => syncEditorToState()}
+           onBlur={() => syncEditorToState()}
+           className="w-full border-0 bg-transparent font-serif text-[15px] leading-[1.75] text-[#201F1E] outline-none [&_h2]:mt-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:text-xl [&_h3]:font-semibold [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-1"
+           style={{
+            minHeight: `${Math.max(
+             55 * 16,
+             estimatedPageCount * PAPER_SIZES[paperSize].pageHeightPx
+            )}px`,
+           }}
+           spellCheck
+           role="textbox"
+           aria-label="Contenido del apartado"
+          />
+          {estimatedPageCount > 1 &&
+           Array.from({ length: estimatedPageCount - 1 }).map((_, idx) => {
+            const y = (idx + 1) * PAPER_SIZES[paperSize].pageHeightPx
+            return (
+             <div
+              key={`page-break-${idx}`}
+              className="pointer-events-none absolute inset-x-0"
+              style={{ top: `${y}px` }}
+              aria-hidden
+             >
+              <div className="relative border-t border-dashed border-[#D1D1D1]">
+               <span className="absolute -top-2 right-0 rounded bg-white px-1.5 text-[10px] font-semibold tracking-wide text-[#8A8886]">
+                Página {idx + 2} · {PAPER_SIZES[paperSize].label}
+               </span>
+              </div>
+             </div>
+            )
+           })}
+         </div>
         </>
        )}
       </div>
@@ -831,6 +1026,32 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
      </div>
     </div>
    </div>
+  {selectionBubble && (
+   <div
+    className="fixed z-[120] -translate-x-1/2 -translate-y-full rounded-xl border border-primary/20 bg-white/95 p-1.5 shadow-[0_10px_25px_rgba(0,0,0,0.14)] backdrop-blur"
+    style={{ left: selectionBubble.x, top: selectionBubble.y }}
+    onMouseDown={(e) => e.preventDefault()}
+   >
+    <button
+     type="button"
+     className="block w-full rounded-lg border border-transparent bg-primary/5 px-2.5 py-2 text-left text-[11px] font-semibold text-primary transition hover:-translate-y-0.5 hover:border-primary/20 hover:bg-primary/10"
+     onClick={() =>
+      queueAiRequest('Genera sugerencias para mejorar claridad y estilo de este fragmento.', selectionBubble.text)
+     }
+    >
+     Ver mejora IA de esta selección
+    </button>
+    <button
+     type="button"
+     className="mt-1 block w-full rounded-lg border border-transparent px-2.5 py-2 text-left text-[11px] font-semibold text-[#475569] transition hover:border-[#D1D1D1] hover:bg-[#F8FAFC]"
+     onClick={() =>
+      queueAiRequest('Reescribe este fragmento con mejor redacción manteniendo intención.', selectionBubble.text)
+     }
+    >
+     Reescribir selección
+    </button>
+   </div>
+  )}
   </div>
  )
 }

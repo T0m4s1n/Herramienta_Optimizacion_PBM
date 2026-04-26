@@ -44,16 +44,19 @@ function ResetPasswordForm() {
   })
 
   useEffect(() => {
-    if (!token) {
-      setTokenState('invalid')
-      return
+    const run = async () => {
+      if (!token) {
+        setTokenState('invalid')
+        return
+      }
+      const v = await validatePasswordResetToken(token)
+      if (!v.ok) {
+        setTokenState(v.reason === 'EXPIRED' ? 'expired' : 'invalid')
+        return
+      }
+      setTokenState('valid')
     }
-    const v = validatePasswordResetToken(token)
-    if (!v.ok) {
-      setTokenState(v.reason === 'EXPIRED' ? 'expired' : 'invalid')
-      return
-    }
-    setTokenState('valid')
+    void run()
   }, [token])
 
   const onSubmit = async (data: ResetValues) => {

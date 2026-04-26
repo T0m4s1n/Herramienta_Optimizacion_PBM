@@ -1,0 +1,84 @@
+const DEFAULT_API_BASE = 'https://impartial-cooperation-production-3e2b.up.railway.app'
+const TOKEN_KEY = 'wordy_api_token_v1'
+
+export type ApiErrorCode =
+  | 'EMAIL_TAKEN'
+  | 'INVALID_CREDENTIALS'
+  | 'UNAUTHORIZED'
+  | 'NO_ACCOUNT'
+  | 'BAD_CURRENT'
+  | 'SAME_PASSWORD'
+  | 'NOT_FOUND'
+  | 'INVALID'
+  | 'EXPIRED'
+  | 'UPDATE_FAILED'
+  | 'VALIDATION_ERROR'
+  | 'UNKNOWN'
+
+export class ApiError extends Error {
+  code: ApiErrorCode
+  status: number
+
+  constructor(message: string, code: ApiErrorCode = 'UNKNOWN', status = 500) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+    this.status = status
+  }
+}
+
+function getBaseUrl() {
+  const env = process.env.NEXT_PUBLIC_PBM_API_BASE?.trim()
+  return env ? env.replace(/\/+$/, '') : DEFAULT_API_BASE
+}
+
+export function getStoredToken(): string | null {
+  if (typeof window === 'undefined') return null
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+export function setStoredToken(token: string | null) {
+  if (typeof window === 'undefined') return
+  if (!token) {
+    localStorage.removeItem(TOKEN_KEY)
+    return
+  }
+  localStorage.setItem(TOKEN_KEY, token)
+}
+
+export async function pbmFetch<T>(
+  path: string,
+  init?: RequestInit & { auth?: boolean }
+): Promise<T> {
+  const url = `${getBaseUrl()}${path}`
+  const headers = new Headers(init?.headers ?? {})
+  headers.set('Accept', 'application/json')
+  if (init?.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  if (init?.auth !== false) {
+    const token = getStoredToken()
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`)
+    }
+  }
+
+  const res = await fetch(url, {
+    ...init,
+    headers,
+  })
+
+  const text = await res.text()
+  const data = text ? (JSON.parse(text) as unknown) : null
+  if (!res.ok) {
+    const errorObj =
+      data && typeof data === 'object' && 'error' in data
+        ? (data as { error?: { code?: string; message?: string } }).error
+        : undefined
+    const code = (errorObj?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
+    const message = errorObj?.message ?? `Request failed (${res.status})`
+    throw new ApiError(message, code, res.status)
+  }
+  return data as T
+}

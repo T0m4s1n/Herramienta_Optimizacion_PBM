@@ -7,7 +7,6 @@ import * as z from 'zod'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Plus,
-  CheckCircle2,
   ArrowRight,
   Rocket,
   Loader2,
@@ -20,8 +19,9 @@ import { cn } from '@/lib/utils'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createProject } from '@/lib/projectsStorage'
-import { isProjectTemplateId } from '@/lib/projectTypes'
+import { isProjectTemplateId, type ProjectTemplateId } from '@/lib/projectTypes'
 import { WordTemplatePicker, WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
+import { listAvailableTemplateIds } from '@/lib/templatesApi'
 
 const projectSchema = z.object({
   name: z.string().min(3, 'El nombre del proyecto debe tener al menos 3 caracteres'),
@@ -38,19 +38,25 @@ const NAME_SUGGESTIONS = [
 ]
 
 const NAME_CYCLE_MS = 3200
+const CREATING_HINTS = [
+  'Creando proyecto en backend...',
+  'Preparando estructura base...',
+  'Sincronizando datos iniciales...',
+]
 
 export default function NewProjectPage() {
   const [isLoading, setIsLoading] = useState(false)
-  const [isSuccess, setIsSuccess] = useState(false)
+  const [isCreating, setIsCreating] = useState(false)
+  const [creatingHintIndex, setCreatingHintIndex] = useState(0)
   const [selectedTemplate, setSelectedTemplate] = useState('')
   const [nameFocused, setNameFocused] = useState(false)
   const [suggestionIndex, setSuggestionIndex] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
   const [templateSearch, setTemplateSearch] = useState('')
+  const [allowedTemplates, setAllowedTemplates] = useState<ProjectTemplateId[] | null>(null)
   const nameFieldId = useId()
   const searchFieldId = useId()
   const router = useRouter()
-
   const {
     register,
     handleSubmit,
@@ -76,38 +82,52 @@ export default function NewProjectPage() {
     return () => clearInterval(t)
   }, [nameValue, nameFocused])
 
+  useEffect(() => {
+    if (!isCreating) return
+    const timer = window.setInterval(() => {
+      setCreatingHintIndex((i) => (i + 1) % CREATING_HINTS.length)
+    }, 1200)
+    return () => window.clearInterval(timer)
+  }, [isCreating])
+
   const filteredTemplates = useMemo(() => {
+    const source = allowedTemplates
+      ? WORD_TEMPLATE_CARDS.filter((tpl) => allowedTemplates.includes(tpl.id))
+      : WORD_TEMPLATE_CARDS
     const q = templateSearch.trim().toLowerCase()
-    if (!q) return WORD_TEMPLATE_CARDS
-    return WORD_TEMPLATE_CARDS.filter(
+    if (!q) return source
+    return source.filter(
       (t) => t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q)
     )
-  }, [templateSearch])
+  }, [templateSearch, allowedTemplates])
 
   const showNameGhost = !nameValue.trim() && !nameFocused
 
   const onSubmit = async (data: ProjectValues) => {
     setIsLoading(true)
-    await new Promise((r) => setTimeout(r, 1200))
+    setIsCreating(true)
     if (!isProjectTemplateId(data.template)) {
       setIsLoading(false)
+      setIsCreating(false)
       return
     }
-    const created = createProject({ name: data.name, template: data.template })
+    const created = await createProject({ name: data.name, template: data.template })
     setIsLoading(false)
     if (!created) {
+      setIsCreating(false)
       return
     }
-    setIsSuccess(true)
-    setTimeout(() => {
-      router.push(`/proyectos/${created.id}/editar`)
-    }, 1400)
+    router.replace(`/proyectos/${created.id}/requisitos`)
   }
 
   const handleTemplateSelect = (id: string) => {
     setSelectedTemplate(id)
     setValue('template', id, { shouldValidate: true })
   }
+
+  useEffect(() => {
+    void listAvailableTemplateIds().then((ids) => setAllowedTemplates(ids))
+  }, [])
 
   useEffect(() => {
     const applyHash = () => {
@@ -122,30 +142,32 @@ export default function NewProjectPage() {
     return () => window.removeEventListener('hashchange', applyHash)
   }, [setValue])
 
-  if (isSuccess) {
+  if (isCreating) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center p-6 relative overflow-hidden">
-        {/* Success Background */}
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,#42b88315,transparent_60%)]" />
-        <div className="absolute inset-0 bg-noise opacity-[0.02] mix-blend-overlay" />
-        
-        <motion.div 
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          className="text-center space-y-6 max-w-md relative z-10"
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-white p-6">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,#42b88314,transparent_55%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_70%,#185abd10,transparent_55%)]" />
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="relative z-10 w-full max-w-md rounded-xl border border-[#E1DFDD] bg-white/95 px-6 py-8 text-center shadow-sm"
         >
-          <div className="mx-auto w-24 h-24 bg-primary/10 rounded-full flex items-center justify-center">
-            <CheckCircle2 className="h-12 w-12 text-primary" />
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>
-          <div className="space-y-2">
-            <h2 className="text-4xl font-bold text-slate-900 tracking-tight">¡Proyecto Creado!</h2>
-            <p className="text-slate-500 font-medium text-lg">
-              Estamos preparando tu espacio de trabajo. Serás redirigido al editor en unos instantes.
-            </p>
-          </div>
-          <div className="flex justify-center">
-            <Loader2 className="h-8 w-8 text-primary animate-spin" />
-          </div>
+          <h2 className="mt-4 text-2xl font-bold text-slate-900">Creando tu proyecto</h2>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={creatingHintIndex}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2 }}
+              className="mt-2 text-sm font-medium text-slate-500"
+            >
+              {CREATING_HINTS[creatingHintIndex]}
+            </motion.p>
+          </AnimatePresence>
         </motion.div>
       </div>
     )
@@ -298,7 +320,7 @@ export default function NewProjectPage() {
                   Elige una plantilla
                 </h2>
                 <p className="text-sm text-[#605E5C]">
-                  Mismas miniaturas que en inicio: vista previa tipo Word y estructura sugerida.
+                  Selecciona el formato guía que usará la IA para construir el documento.
                 </p>
               </div>
               <div className="w-full shrink-0 lg:max-w-xs">
@@ -404,7 +426,7 @@ export default function NewProjectPage() {
           <div className="flex flex-col items-center justify-between gap-6 border-t border-[#E1DFDD] pt-8 sm:flex-row">
             <div className="flex items-center gap-2 text-sm font-medium text-[#605E5C]">
               <Plus className="h-4 w-4 shrink-0 text-primary" />
-              Podrás ajustar el contenido en el editor al crear el proyecto.
+              Después de crear, te pediremos requisitos previos antes de abrir el editor.
             </div>
             <motion.button
               type="submit"

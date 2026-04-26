@@ -1,13 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { Clock, Trash2 } from 'lucide-react'
+import { Search, Trash2 } from 'lucide-react'
 import { deleteProject, listProjects } from '@/lib/projectsStorage'
-import type { Project, ProjectStatus } from '@/lib/projectTypes'
+import type { Project } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
 import { WordTemplatePicker } from '@/components/WordTemplatePicker'
+import { getProjectDashboardState, projectPrimaryRoute } from '@/lib/projectBrief'
+import { isProjectArchived, setProjectArchived } from '@/lib/projectArchive'
+import { hasProjectRequirements } from '@/lib/projectRequirementsLocal'
 
 const templateLabel: Record<Project['template'], string> = {
   blank: 'En blanco',
@@ -18,14 +22,18 @@ const templateLabel: Record<Project['template'], string> = {
   carta: 'Carta (prueba)',
 }
 
-const STATUS_LABEL: Record<ProjectStatus, string> = {
+const STATUS_LABEL: Record<ReturnType<typeof getProjectDashboardState>, string> = {
+  requirements_pending: 'Requisitos',
   draft: 'Borrador',
   review: 'En revisión',
   ready: 'Listo',
 }
+type DashboardState = ReturnType<typeof getProjectDashboardState>
 
-function statusStyles(s?: ProjectStatus) {
-  switch (s ?? 'draft') {
+function statusStyles(s: ReturnType<typeof getProjectDashboardState>) {
+  switch (s) {
+    case 'requirements_pending':
+      return 'border-indigo-200 bg-indigo-50 text-indigo-900'
     case 'ready':
       return 'border-emerald-200 bg-emerald-50 text-emerald-800'
     case 'review':
@@ -59,17 +67,13 @@ function WordDocPreview({ project }: { project: Project }) {
         )}
       >
         <div className="border-b border-slate-100 px-2 py-1.5 sm:px-3 sm:py-2">
-          <p className="font-serif text-[10px] font-semibold leading-snug text-slate-800 line-clamp-2 sm:text-[11px]">
+          <p className="line-clamp-2 font-serif text-[10px] font-semibold leading-snug text-slate-800 sm:text-[11px]">
             {title}
           </p>
         </div>
         <div className="flex flex-1 flex-col gap-1 px-2 py-2 sm:gap-1.5 sm:px-3 sm:py-3">
           {[72, 88, 64, 92, 56].map((w, i) => (
-            <div
-              key={i}
-              className="h-0.5 rounded-full bg-slate-100"
-              style={{ width: `${w}%` }}
-            />
+            <div key={i} className="h-0.5 rounded-full bg-slate-100" style={{ width: `${w}%` }} />
           ))}
         </div>
       </div>
@@ -77,11 +81,95 @@ function WordDocPreview({ project }: { project: Project }) {
   )
 }
 
+function ProjectGridCard({
+  project,
+  status,
+  suppressTapProjectId,
+  setSuppressTapProjectId,
+  startLongPress,
+  clearLongPressTimer,
+  setCtxMenu,
+  onDelete,
+}: {
+  project: Project
+  status: DashboardState
+  suppressTapProjectId: string | null
+  setSuppressTapProjectId: (id: string | null) => void
+  startLongPress: (project: Project, x: number, y: number) => void
+  clearLongPressTimer: () => void
+  setCtxMenu: (value: { x: number; y: number; project: Project } | null) => void
+  onDelete: (e: React.MouseEvent, p: Project) => void
+}) {
+  const hasLocalReq = hasProjectRequirements(project.id)
+  return (
+    <li className="group relative">
+      <button
+        type="button"
+        title="Eliminar proyecto"
+        className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-md border border-[#E1DFDD] bg-white/95 text-[#605E5C] opacity-0 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+        onClick={(e) => onDelete(e, project)}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+      <Link
+        href={projectPrimaryRoute(project, hasLocalReq)}
+        onClick={(e) => {
+          if (suppressTapProjectId === project.id) {
+            e.preventDefault()
+            e.stopPropagation()
+            setSuppressTapProjectId(null)
+          }
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setCtxMenu({
+            x: e.clientX,
+            y: e.clientY,
+            project,
+          })
+        }}
+        onTouchStart={(e) => {
+          const t = e.touches[0]
+          if (!t) return
+          startLongPress(project, t.clientX, t.clientY)
+        }}
+        onTouchEnd={clearLongPressTimer}
+        onTouchCancel={clearLongPressTimer}
+        onTouchMove={clearLongPressTimer}
+        className="flex h-full flex-col overflow-hidden rounded-lg border border-[#E1DFDD] bg-white shadow-sm transition hover:border-primary/35 hover:shadow-md"
+      >
+        <WordDocPreview project={project} />
+        <div className="flex h-[92px] flex-col justify-between border-t border-[#F3F2F1] px-2.5 py-2 sm:px-3">
+          <div className="flex items-start justify-between gap-2">
+            <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[#323130]">{project.name}</p>
+            <span className={cn('shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', statusStyles(status))}>
+              {STATUS_LABEL[status]}
+            </span>
+          </div>
+          <div className="mt-1 flex min-h-[16px] items-center gap-x-1.5 text-[11px] text-[#605E5C]">
+            <span>{relativeUpdated(project.updatedAt)}</span>
+            <span className="truncate text-[10px] opacity-90">· {templateLabel[project.template]}</span>
+          </div>
+        </div>
+      </Link>
+    </li>
+  )
+}
+
 export default function ProyectosPage() {
   const [items, setItems] = useState<Project[] | null>(null)
+  const [listSearch, setListSearch] = useState('')
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number
+    y: number
+    project: Project
+  } | null>(null)
+  const [suppressTapProjectId, setSuppressTapProjectId] = useState<string | null>(null)
+  const longPressTimerRef = useRef<number | null>(null)
+  const router = useRouter()
 
   const refresh = useCallback(() => {
-    setItems(listProjects())
+    void listProjects().then(setItems).catch(() => setItems([]))
   }, [])
 
   useEffect(() => {
@@ -96,16 +184,52 @@ export default function ProyectosPage() {
       if (document.visibilityState === 'visible') refresh()
     }
     window.addEventListener('wordy-projects-changed', refresh)
+    window.addEventListener('wordy-project-archive-changed', refresh)
+    window.addEventListener('wordy-project-requirements-changed', refresh)
     window.addEventListener('storage', onStorage)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.removeEventListener('wordy-projects-changed', refresh)
+      window.removeEventListener('wordy-project-archive-changed', refresh)
+      window.removeEventListener('wordy-project-requirements-changed', refresh)
       window.removeEventListener('storage', onStorage)
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [refresh])
 
-  const handleDelete = (e: React.MouseEvent, p: Project) => {
+  useEffect(() => {
+    if (!ctxMenu) return
+    const close = () => setCtxMenu(null)
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('contextmenu', close)
+    window.addEventListener('keydown', onEsc)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('contextmenu', close)
+      window.removeEventListener('keydown', onEsc)
+    }
+  }, [ctxMenu])
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+  }
+
+  const startLongPress = (project: Project, x: number, y: number) => {
+    clearLongPressTimer()
+    longPressTimerRef.current = window.setTimeout(() => {
+      setCtxMenu({ x, y, project })
+      setSuppressTapProjectId(project.id)
+      longPressTimerRef.current = null
+    }, 450)
+  }
+
+  const handleDelete = async (e: React.MouseEvent, p: Project) => {
     e.preventDefault()
     e.stopPropagation()
     if (
@@ -115,25 +239,48 @@ export default function ProyectosPage() {
     ) {
       return
     }
-    deleteProject(p.id)
+    await deleteProject(p.id)
     refresh()
   }
 
+  const { activeItems, archivedItems } = useMemo(() => {
+    if (!items) return { activeItems: null as Project[] | null, archivedItems: [] as Project[] }
+    const archived: Project[] = []
+    const active: Project[] = []
+    for (const p of items) {
+      if (isProjectArchived(p.id)) archived.push(p)
+      else active.push(p)
+    }
+    return { activeItems: active, archivedItems: archived }
+  }, [items])
+
+  const filteredListItems = useMemo(() => {
+    if (!activeItems) return null
+    const q = listSearch.trim().toLowerCase()
+    if (!q) return activeItems
+    return activeItems.filter((p) => {
+      const status = getProjectDashboardState(p, hasProjectRequirements(p.id))
+      return (
+        p.name.toLowerCase().includes(q) ||
+        templateLabel[p.template].toLowerCase().includes(q) ||
+        STATUS_LABEL[status].toLowerCase().includes(q)
+      )
+    })
+  }, [activeItems, listSearch])
+
   return (
     <div className="min-h-full bg-[#FAFAFA]">
-      <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-8 sm:py-10 lg:px-10">
+      <div className="mx-auto max-w-[1280px] px-4 py-5 sm:px-8 sm:py-6 lg:px-10">
         <motion.header
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, ease: 'easeOut' }}
-          className="mb-8 sm:mb-10"
+          className="mb-5 sm:mb-6"
         >
           <h1 className="text-2xl font-semibold tracking-tight text-[#323130] sm:text-[28px]">
             Inicio
           </h1>
-          <p className="mt-1 text-sm text-[#605E5C] sm:text-[15px]">
-            Crea un proyecto o continúa donde lo dejaste. La lista se actualiza al guardar, crear o eliminar.
-          </p>
+          <p className="mt-1 text-sm text-[#605E5C] sm:text-[15px]">Abre, organiza y continúa tus documentos.</p>
         </motion.header>
 
         <motion.section
@@ -141,9 +288,9 @@ export default function ProyectosPage() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.06, duration: 0.3, ease: 'easeOut' }}
-          className="mb-10 sm:mb-12"
+          className="mb-6 sm:mb-7"
         >
-          <h2 id="tpl-heading" className="mb-4 text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">
+          <h2 id="tpl-heading" className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">
             Nuevo
           </h2>
           <motion.div whileHover={{ y: -1 }} transition={{ type: 'spring', stiffness: 320, damping: 24 }}>
@@ -157,31 +304,36 @@ export default function ProyectosPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.12, duration: 0.34, ease: 'easeOut' }}
         >
-          <div className="mb-4 flex items-end justify-between gap-3">
+          <div className="mb-3 flex items-end justify-between gap-3">
             <h2 id="recent-heading" className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">
               Mis proyectos
             </h2>
           </div>
 
           {items === null && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-              {[1, 2, 3, 4].map((k) => (
-                <div key={k} className="overflow-hidden rounded-lg border border-[#E1DFDD] bg-white shadow-sm">
-                  <div className="aspect-[4/3] animate-pulse bg-[#EDEBE9]" />
-                  <div className="space-y-2 p-3">
-                    <div className="h-3 w-3/4 animate-pulse rounded bg-slate-100" />
-                    <div className="h-2 w-1/2 animate-pulse rounded bg-slate-100" />
-                  </div>
+            <div className="overflow-hidden rounded-lg border border-[#D1D1D1] bg-white">
+              <div className="grid grid-cols-[1.8fr_0.9fr_0.8fr_0.7fr] border-b border-[#ECECEC] bg-[#F6F6F7] px-3 py-2 text-[11px] font-semibold text-[#605E5C]">
+                <span>Nombre</span>
+                <span>Plantilla</span>
+                <span>Estado</span>
+                <span>Actualizado</span>
+              </div>
+              {[1, 2, 3, 4, 5].map((k) => (
+                <div key={k} className="grid animate-pulse grid-cols-[1.8fr_0.9fr_0.8fr_0.7fr] items-center border-b border-[#F3F2F1] px-3 py-2.5">
+                  <div className="h-3 w-10/12 rounded bg-slate-100" />
+                  <div className="h-3 w-8/12 rounded bg-slate-100" />
+                  <div className="h-3 w-7/12 rounded bg-slate-100" />
+                  <div className="h-3 w-6/12 rounded bg-slate-100" />
                 </div>
               ))}
             </div>
           )}
 
-          {items && items.length === 0 && (
-            <div className="rounded-lg border border-dashed border-[#C8C6C4] bg-white/80 px-6 py-14 text-center shadow-sm">
+          {activeItems && activeItems.length === 0 && (
+            <div className="rounded-lg border border-dashed border-[#C8C6C4] bg-white/80 px-6 py-10 text-center shadow-sm">
               <p className="text-base font-semibold text-[#323130]">No hay documentos recientes</p>
               <p className="mx-auto mt-2 max-w-md text-sm text-[#605E5C]">
-                Elige una plantilla arriba para crear tu primer proyecto. Aparecerá aquí como en el inicio de Word.
+                Crea un proyecto desde “Nuevo” y aparecerá aquí.
               </p>
               <Link
                 href="/proyectos/nuevo#blank"
@@ -192,64 +344,204 @@ export default function ProyectosPage() {
             </div>
           )}
 
-          {items && items.length > 0 && (
-            <ul className="grid auto-rows-fr grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-              {items.map((p, i) => {
-                const st = p.status ?? 'draft'
+          {activeItems && activeItems.length > 0 && (
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {activeItems.map((p) => (
+                <ProjectGridCard
+                  key={p.id}
+                  project={p}
+                  status={getProjectDashboardState(p, hasProjectRequirements(p.id))}
+                  suppressTapProjectId={suppressTapProjectId}
+                  setSuppressTapProjectId={setSuppressTapProjectId}
+                  startLongPress={startLongPress}
+                  clearLongPressTimer={clearLongPressTimer}
+                  setCtxMenu={setCtxMenu}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </ul>
+          )}
+
+          {activeItems && activeItems.length > 0 && (
+            <div className="mt-4">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#605E5C]">
+                  Listado
+                </h3>
+                <label className="relative">
+                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8A8886]" />
+                  <input
+                    value={listSearch}
+                    onChange={(e) => setListSearch(e.target.value)}
+                    placeholder="Buscar en listado..."
+                    className="h-8 w-[210px] rounded-md border border-[#D1D1D1] bg-white pl-7 pr-2 text-xs text-[#323130] outline-none focus:border-primary"
+                  />
+                </label>
+              </div>
+            <ul className="overflow-hidden rounded-lg border border-[#D1D1D1] bg-white">
+              <li className="grid grid-cols-[minmax(220px,1.8fr)_minmax(110px,0.9fr)_minmax(120px,0.8fr)_minmax(90px,0.7fr)_36px] items-center border-b border-[#E1DFDD] bg-[#F3F3F3] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">
+                <span>Nombre</span>
+                <span className="hidden sm:block">Plantilla</span>
+                <span>Estado</span>
+                <span className="hidden md:block">Actualizado</span>
+                <span />
+              </li>
+              {filteredListItems?.map((p, i) => {
+                const hasLocalReq = hasProjectRequirements(p.id)
+                const st = getProjectDashboardState(p, hasLocalReq)
                 return (
                   <motion.li
                     key={p.id}
-                    initial={{ opacity: 0, y: 8 }}
+                    initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: Math.min(i * 0.04, 0.35) }}
-                    whileHover={{ y: -3 }}
-                    className="group relative h-full"
+                    transition={{ delay: Math.min(i * 0.025, 0.2) }}
+                    className={cn(
+                      'group relative border-b border-[#F3F2F1] last:border-b-0',
+                      i % 2 === 0 ? 'bg-white' : 'bg-[#FCFCFC]'
+                    )}
                   >
-                    <button
-                      type="button"
-                      title="Eliminar proyecto"
-                      className="absolute right-2 top-2 z-20 flex h-8 w-8 items-center justify-center rounded-md border border-[#E1DFDD] bg-white/95 text-[#605E5C] opacity-0 shadow-sm transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
-                      onClick={(e) => handleDelete(e, p)}
+                    <div
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setCtxMenu({
+                          x: e.clientX,
+                          y: e.clientY,
+                          project: p,
+                        })
+                      }}
+                      onTouchStart={(e) => {
+                        const t = e.touches[0]
+                        if (!t) return
+                        startLongPress(p, t.clientX, t.clientY)
+                      }}
+                      onTouchEnd={clearLongPressTimer}
+                      onTouchCancel={clearLongPressTimer}
+                      onTouchMove={clearLongPressTimer}
+                      className="grid grid-cols-[minmax(220px,1.8fr)_minmax(110px,0.9fr)_minmax(120px,0.8fr)_minmax(90px,0.7fr)_36px] items-center gap-2 px-3 py-2 transition-colors hover:bg-[#F7FAFF]"
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                    <Link
-                      href={`/proyectos/${p.id}/editar`}
-                      className={cn(
-                        'group/link flex flex-col overflow-hidden rounded-lg border border-[#E1DFDD] bg-white shadow-sm',
-                        'h-full',
-                        'transition-all duration-200 hover:border-primary/35 hover:shadow-md'
-                      )}
-                    >
-                      <WordDocPreview project={p} />
-                      <div className="flex h-[92px] flex-col justify-between border-t border-[#F3F2F1] px-2.5 py-2 sm:px-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[#323130] group-hover/link:text-primary">
+                      <Link
+                        href={projectPrimaryRoute(p, hasLocalReq)}
+                        onClick={(e) => {
+                          if (suppressTapProjectId === p.id) {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setSuppressTapProjectId(null)
+                          }
+                        }}
+                        className="min-w-0"
+                      >
+                        <p className="min-w-0 truncate text-[13px] font-semibold text-[#323130] transition-colors group-hover:text-primary">
                             {p.name}
-                          </p>
-                          <span
-                            className={cn(
-                              'shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide',
-                              statusStyles(st)
-                            )}
-                          >
-                            {STATUS_LABEL[st]}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex min-h-[16px] items-center gap-x-1.5 text-[11px] text-[#605E5C]">
-                          <Clock className="h-3 w-3 shrink-0 opacity-80" />
-                          <span>{relativeUpdated(p.updatedAt)}</span>
-                          <span className="truncate text-[10px] opacity-90">· {templateLabel[p.template]}</span>
-                        </div>
-                      </div>
-                    </Link>
+                        </p>
+                      </Link>
+                      <p className="hidden truncate text-xs text-[#605E5C] sm:block">{templateLabel[p.template]}</p>
+                      <span
+                        className={cn(
+                          'w-fit rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide',
+                          statusStyles(st)
+                        )}
+                      >
+                        {STATUS_LABEL[st]}
+                      </span>
+                      <p className="hidden text-xs text-[#605E5C] md:block">{relativeUpdated(p.updatedAt)}</p>
+                      <button
+                        type="button"
+                        title="Eliminar proyecto"
+                        className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-[#8A8886] opacity-0 transition hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+                        onClick={(e) => handleDelete(e, p)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </motion.li>
                 )
               })}
             </ul>
+            {filteredListItems && filteredListItems.length === 0 && (
+              <div className="rounded-b-lg border-x border-b border-[#D1D1D1] bg-white px-3 py-6 text-center text-sm text-[#605E5C]">
+                No hay coincidencias en el listado.
+              </div>
+            )}
+            </div>
+          )}
+
+          {archivedItems.length > 0 && (
+            <div className="mt-8">
+              <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-[#8A8886]">Archivados</h3>
+              <ul className="space-y-2">
+                {archivedItems.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between rounded-md border border-[#E1DFDD] bg-white px-3 py-2">
+                    <Link href={projectPrimaryRoute(p, hasProjectRequirements(p.id))} className="min-w-0 truncate text-sm font-medium text-[#323130]">
+                      {p.name}
+                    </Link>
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-primary hover:underline"
+                      onClick={() => setProjectArchived(p.id, false)}
+                    >
+                      Desarchivar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </motion.section>
       </div>
+      {ctxMenu && (
+        <div
+          className="fixed z-[120] min-w-[190px] overflow-hidden rounded-md border border-[#E1DFDD] bg-white p-1 shadow-xl"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
+            onClick={() => {
+              router.push(
+                projectPrimaryRoute(
+                  ctxMenu.project,
+                  hasProjectRequirements(ctxMenu.project.id)
+                )
+              )
+              setCtxMenu(null)
+            }}
+          >
+            Abrir
+          </button>
+          <button
+            type="button"
+            className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
+            onClick={() => {
+              router.push(`/proyectos/${ctxMenu.project.id}/requisitos`)
+              setCtxMenu(null)
+            }}
+          >
+            Editar requisitos
+          </button>
+          <button
+            type="button"
+            className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
+            onClick={() => {
+              setProjectArchived(ctxMenu.project.id, !isProjectArchived(ctxMenu.project.id))
+              setCtxMenu(null)
+            }}
+          >
+            {isProjectArchived(ctxMenu.project.id) ? 'Desarchivar' : 'Archivar'}
+          </button>
+          <button
+            type="button"
+            className="block w-full rounded px-2 py-2 text-left text-sm text-red-600 hover:bg-red-50"
+            onClick={async () => {
+              await deleteProject(ctxMenu.project.id)
+              setCtxMenu(null)
+              refresh()
+            }}
+          >
+            Eliminar
+          </button>
+        </div>
+      )}
     </div>
   )
 }

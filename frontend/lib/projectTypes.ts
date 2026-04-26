@@ -25,6 +25,8 @@ export interface ProjectSection {
 export interface Project {
  id: string
  name: string
+ /** propietario del proyecto (correo normalizado en minúsculas). */
+ ownerEmail?: string
  template: ProjectTemplateId
  content: string
  createdAt: string
