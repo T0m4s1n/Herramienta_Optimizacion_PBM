@@ -5,6 +5,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .api_utils import error_response
 from .models import Project, ProjectSection
 from .serializers import (
     HealthResponseSerializer,
@@ -17,10 +18,6 @@ from .serializers import (
     TemplatesResponseSerializer,
 )
 from .templates import TEMPLATES, get_section_titles
-
-
-def error_response(code: str, message: str, http_status: int):
-    return Response({"error": {"code": code, "message": message}}, status=http_status)
 
 
 def rebuild_content_from_sections(sections: list[ProjectSection]):

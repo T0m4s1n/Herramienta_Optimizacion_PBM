@@ -1,0 +1,124 @@
+import threading
+import time
+
+from django.db import close_old_connections, transaction
+from django.utils import timezone
+
+from .ai_provider import AIProviderError, chat_completion
+from .models import PrepareJob, Project, ProjectSection
+
+
+def _set_job_state(
+    *,
+    job_id,
+    status: str | None = None,
+    phase: str | None = None,
+    progress: int | None = None,
+    message: str | None = None,
+    error_code: str | None = None,
+    started_at=None,
+    finished_at=None,
+):
+    updates: dict = {}
+    if status is not None:
+        updates["status"] = status
+    if phase is not None:
+        updates["phase"] = phase
+    if progress is not None:
+        updates["progress"] = max(0, min(100, int(progress)))
+    if message is not None:
+        updates["message"] = message
+    if error_code is not None:
+        updates["error_code"] = error_code
+    if started_at is not None:
+        updates["started_at"] = started_at
+    if finished_at is not None:
+        updates["finished_at"] = finished_at
+    if updates:
+        PrepareJob.objects.filter(id=job_id).update(**updates)
+
+
+def _system_prompt_for_prepare(project: Project) -> str:
+    return (
+        "Eres un asistente que ayuda a preparar un proyecto de redacción.\n"
+        "Devuelve un borrador inicial en texto plano, claro y estructurado."
+    )
+
+
+def _user_prompt_for_prepare(project: Project) -> str:
+    req = getattr(project, "requirements", None)
+    attachments = []
+    if req is not None:
+        attachments = list(req.attachments.all())
+
+    parts = [
+        f"Proyecto: {project.name}",
+        f"Template: {project.template}",
+        "Requisitos:",
+        f"- objetivo: {getattr(req, 'objetivo', '')}",
+        f"- contexto: {getattr(req, 'contexto', '')}",
+        f"- historias: {getattr(req, 'historias', '')}",
+        f"- documentos: {getattr(req, 'documentos', '')}",
+        f"- ideas: {getattr(req, 'ideas', '')}",
+        f"- audiencia: {getattr(req, 'audiencia', '')}",
+        f"- tono: {getattr(req, 'tono', '')}",
+    ]
+    if attachments:
+        parts.append("Adjuntos:")
+        for a in attachments:
+            parts.append(f"- {a.filename} ({a.mime_type}, {a.size_bytes} bytes)")
+    return "\n".join(parts).strip()
+
+
+def _apply_draft_to_project(project: Project, draft: str):
+    sections = list(ProjectSection.objects.filter(project=project).order_by("id"))
+    if not sections:
+        return
+    sections[0].body = draft
+    for s in sections[1:]:
+        if not s.body:
+            s.body = ""
+    ProjectSection.objects.bulk_update(sections, ["body"])
+    project.content = "\n\n".join([s.body for s in sections if s.body])
+    project.status = Project.STATUS_READY
+    project.save(update_fields=["content", "status", "updated_at"])
+
+
+def run_prepare_job(job_id):
+    close_old_connections()
+    now = timezone.now()
+    _set_job_state(job_id=job_id, status=PrepareJob.STATUS_RUNNING, phase=PrepareJob.PHASE_RECEIVE, progress=0, message="Iniciando", started_at=now)
+    time.sleep(0.05)
+
+    try:
+        job = PrepareJob.objects.select_related("project").get(id=job_id)
+    except PrepareJob.DoesNotExist:
+        return
+
+    try:
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DOCS, progress=35, message="Leyendo anexos")
+        time.sleep(0.05)
+
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_SECTIONS, progress=60, message="Definiendo estructura")
+        time.sleep(0.05)
+
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DRAFT, progress=80, message="Generando borrador")
+        result = chat_completion(system=_system_prompt_for_prepare(job.project), user=_user_prompt_for_prepare(job.project))
+
+        with transaction.atomic():
+            project = Project.objects.select_for_update().get(id=job.project_id)
+            _apply_draft_to_project(project, result.text)
+
+        finished = timezone.now()
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_DONE, phase=PrepareJob.PHASE_DRAFT, progress=100, message="Listo para editar", finished_at=finished, error_code=None)
+    except AIProviderError as e:
+        finished = timezone.now()
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, progress=80, message="Error en procesamiento", finished_at=finished, error_code=e.code)
+    except Exception:
+        finished = timezone.now()
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, progress=80, message="Error en procesamiento", finished_at=finished, error_code="PROCESSING_FAILED")
+
+
+def enqueue_prepare_job(job_id):
+    t = threading.Thread(target=run_prepare_job, args=(job_id,), daemon=True)
+    t.start()

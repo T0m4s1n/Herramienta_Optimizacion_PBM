@@ -1,0 +1,478 @@
+import json
+import time
+from datetime import UTC, datetime
+
+from django.http import StreamingHttpResponse
+from django.utils import timezone
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from backend.ai_config import get_ai_config
+
+from .ai_messages import enqueue_ai_message, run_ai_message
+from .api_utils import error_response, get_project_for_user
+from .models import (
+    AIMessage,
+    PrepareJob,
+    ProjectRequirements,
+    RequirementAttachment,
+)
+from .prepare_jobs import enqueue_prepare_job
+from .rate_limit import check_rate_limit
+
+
+def _iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if timezone.is_naive(dt):
+        dt = timezone.make_aware(dt, UTC)
+    return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _serialize_attachment(attachment: RequirementAttachment, request) -> dict:
+    url = attachment.file.url
+    if request is not None:
+        url = request.build_absolute_uri(url)
+    return {
+        "id": str(attachment.id),
+        "filename": attachment.filename,
+        "mimeType": attachment.mime_type,
+        "sizeBytes": int(attachment.size_bytes),
+        "url": url,
+        "uploadedAt": _iso(attachment.uploaded_at),
+    }
+
+
+def _serialize_requirements(req: ProjectRequirements, request) -> dict:
+    return {
+        "projectId": str(req.project_id),
+        "contexto": req.contexto,
+        "historias": req.historias,
+        "documentos": req.documentos,
+        "ideas": req.ideas,
+        "objetivo": req.objetivo,
+        "audiencia": req.audiencia,
+        "tono": req.tono,
+        "attachments": [_serialize_attachment(a, request) for a in req.attachments.order_by("-uploaded_at").all()],
+        "updatedAt": _iso(req.updated_at),
+    }
+
+
+def _requirements_status(req: ProjectRequirements | None) -> dict:
+    missing: list[str] = []
+    objetivo = (getattr(req, "objetivo", "") or "").strip()
+    contexto = (getattr(req, "contexto", "") or "").strip()
+    historias = (getattr(req, "historias", "") or "").strip()
+    documentos = (getattr(req, "documentos", "") or "").strip()
+    ideas = (getattr(req, "ideas", "") or "").strip()
+
+    if not objetivo:
+        missing.append("objetivo")
+
+    if not (contexto or historias or documentos or ideas):
+        missing.extend(["contexto", "historias", "documentos", "ideas"])
+
+    return {"hasRequirements": len(missing) == 0, "missingFields": missing}
+
+
+def _serialize_job(job: PrepareJob) -> dict:
+    return {
+        "id": str(job.id),
+        "projectId": str(job.project_id),
+        "status": job.status,
+        "phase": job.phase,
+        "progress": int(job.progress),
+        "message": job.message,
+        "startedAt": _iso(job.started_at),
+        "updatedAt": _iso(job.updated_at),
+        "finishedAt": _iso(job.finished_at),
+        "errorCode": job.error_code,
+    }
+
+
+def _serialize_message(message: AIMessage) -> dict:
+    return {
+        "id": str(message.id),
+        "projectId": str(message.project_id),
+        "role": message.role,
+        "prompt": message.prompt,
+        "response": message.response,
+        "scope": {
+            "mode": message.scope_mode,
+            "selectedText": message.selected_text or None,
+        },
+        "status": message.status,
+        "createdAt": _iso(message.created_at),
+        "updatedAt": _iso(message.updated_at),
+        "errorCode": message.error_code,
+    }
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+class ProjectRequirementsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_requirements_get")
+    def get(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        req = ProjectRequirements.objects.filter(project=project).first()
+        if not req:
+            return error_response("REQUIREMENTS_NOT_FOUND", "Requirements not found", status.HTTP_404_NOT_FOUND)
+        return Response({"requirements": _serialize_requirements(req, request)}, status=status.HTTP_200_OK)
+
+    @extend_schema(operation_id="projects_requirements_put")
+    def put(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        fields = {
+            "contexto": payload.get("contexto", ""),
+            "historias": payload.get("historias", ""),
+            "documentos": payload.get("documentos", ""),
+            "ideas": payload.get("ideas", ""),
+            "objetivo": payload.get("objetivo", ""),
+            "audiencia": payload.get("audiencia", ""),
+            "tono": payload.get("tono", ""),
+        }
+
+        req, _ = ProjectRequirements.objects.update_or_create(project=project, defaults=fields)
+        return Response({"requirements": _serialize_requirements(req, request)}, status=status.HTTP_200_OK)
+
+
+class ProjectRequirementsStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_requirements_status_get")
+    def get(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        req = ProjectRequirements.objects.filter(project=project).first()
+        return Response(_requirements_status(req), status=status.HTTP_200_OK)
+
+
+class ProjectRequirementsAttachmentsView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(operation_id="projects_requirements_attachments_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        req, _ = ProjectRequirements.objects.get_or_create(project=project)
+
+        uploaded = request.FILES.get("file") or next(iter(request.FILES.values()), None)
+        if uploaded is None:
+            return error_response("VALIDATION_ERROR", "Missing file", status.HTTP_400_BAD_REQUEST)
+
+        max_bytes = 10 * 1024 * 1024
+        if int(getattr(uploaded, "size", 0)) > max_bytes:
+            return error_response("FILE_TOO_LARGE", "File too large", status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+
+        mime = (getattr(uploaded, "content_type", "") or "").lower()
+        allowed = {
+            "application/pdf",
+            "text/plain",
+            "text/markdown",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }
+        if mime not in allowed:
+            return error_response("UNSUPPORTED_MEDIA", "Unsupported media type", status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
+
+        attachment = RequirementAttachment.objects.create(
+            requirements=req,
+            file=uploaded,
+            filename=getattr(uploaded, "name", "file"),
+            mime_type=mime,
+            size_bytes=int(getattr(uploaded, "size", 0)),
+        )
+        return Response({"attachment": _serialize_attachment(attachment, request)}, status=status.HTTP_201_CREATED)
+
+
+class ProjectRequirementsAttachmentDeleteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_requirements_attachments_delete")
+    def delete(self, request, id, attachmentId):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        attachment = (
+            RequirementAttachment.objects.select_related("requirements")
+            .filter(id=attachmentId, requirements__project=project)
+            .first()
+        )
+        if not attachment:
+            return error_response("NOT_FOUND", "Attachment not found", status.HTTP_404_NOT_FOUND)
+
+        attachment.file.delete(save=False)
+        attachment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ProjectPrepareView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_prepare_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        req = ProjectRequirements.objects.filter(project=project).first()
+        status_info = _requirements_status(req)
+        if not status_info["hasRequirements"]:
+            return error_response(
+                "REQUIREMENTS_REQUIRED",
+                "Completa requisitos antes de iniciar la preparacion IA.",
+                status.HTTP_400_BAD_REQUEST,
+                details=status_info,
+            )
+
+        cfg = get_ai_config()
+        ok = check_rate_limit(key=f"{request.user.id}:prepare", limit_per_minute=cfg.rate_limit_per_min)
+        if not ok:
+            return error_response("RATE_LIMITED", "Rate limit exceeded", status.HTTP_429_TOO_MANY_REQUESTS)
+
+        existing = (
+            PrepareJob.objects.filter(project=project, status__in=[PrepareJob.STATUS_QUEUED, PrepareJob.STATUS_RUNNING])
+            .order_by("-updated_at")
+            .first()
+        )
+        if existing:
+            return Response({"job": _serialize_job(existing)}, status=status.HTTP_202_ACCEPTED)
+
+        job = PrepareJob.objects.create(
+            project=project,
+            status=PrepareJob.STATUS_QUEUED,
+            phase=PrepareJob.PHASE_RECEIVE,
+            progress=0,
+            message="En cola",
+        )
+        enqueue_prepare_job(job.id)
+        return Response({"job": _serialize_job(job)}, status=status.HTTP_202_ACCEPTED)
+
+
+class ProjectPrepareStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_prepare_status_get")
+    def get(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        job = PrepareJob.objects.filter(project=project).order_by("-updated_at").first()
+        if not job:
+            return error_response("PROCESSING_NOT_FOUND", "Prepare job not found", status.HTTP_404_NOT_FOUND)
+        return Response({"job": _serialize_job(job)}, status=status.HTTP_200_OK)
+
+
+class ProjectPrepareEventsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_prepare_events_sse_get")
+    def get(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        job = PrepareJob.objects.filter(project=project).order_by("-updated_at").first()
+        if not job:
+            return error_response("PROCESSING_NOT_FOUND", "Prepare job not found", status.HTTP_404_NOT_FOUND)
+
+        def stream():
+            last_updated = job.updated_at
+            last_phase = job.phase
+            last_status = job.status
+            last_progress = int(job.progress)
+            last_ping = time.time()
+
+            yield _snapshot_event(job)
+
+            if job.status in [PrepareJob.STATUS_DONE, PrepareJob.STATUS_FAILED, PrepareJob.STATUS_CANCELLED]:
+                return
+
+            while True:
+                refreshed = PrepareJob.objects.filter(id=job.id).first()
+                if refreshed is None:
+                    return
+
+                if refreshed.updated_at != last_updated:
+                    if refreshed.status != last_status:
+                        last_status = refreshed.status
+                    if refreshed.phase != last_phase:
+                        last_phase = refreshed.phase
+                        yield _sse("phase_changed", _event_job_payload(refreshed))
+                    elif int(refreshed.progress) != last_progress:
+                        last_progress = int(refreshed.progress)
+                        yield _sse("progress", _event_job_payload(refreshed))
+                    else:
+                        yield _sse("progress", _event_job_payload(refreshed))
+                    last_updated = refreshed.updated_at
+
+                if refreshed.status == PrepareJob.STATUS_DONE:
+                    yield _sse("completed", _event_job_payload(refreshed))
+                    return
+                if refreshed.status in [PrepareJob.STATUS_FAILED, PrepareJob.STATUS_CANCELLED]:
+                    yield _sse("failed", _event_job_payload(refreshed))
+                    return
+
+                now_ts = time.time()
+                if now_ts - last_ping >= 20:
+                    last_ping = now_ts
+                    yield _sse("ping", {"ts": _iso(timezone.now())})
+
+                time.sleep(0.5)
+
+        resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
+        resp["Cache-Control"] = "no-cache"
+        resp["Connection"] = "keep-alive"
+        resp["X-Accel-Buffering"] = "no"
+        return resp
+
+
+def _event_job_payload(job: PrepareJob) -> dict:
+    payload = {
+        "jobId": str(job.id),
+        "status": job.status,
+        "phase": job.phase,
+        "progress": int(job.progress),
+        "message": job.message,
+    }
+    if job.error_code:
+        payload["errorCode"] = job.error_code
+    return payload
+
+
+def _snapshot_event(job: PrepareJob) -> str:
+    if job.status == PrepareJob.STATUS_RUNNING and job.phase == PrepareJob.PHASE_RECEIVE and int(job.progress) == 0:
+        return _sse("job_started", _event_job_payload(job))
+    if job.status == PrepareJob.STATUS_DONE:
+        return _sse("completed", _event_job_payload(job))
+    if job.status in [PrepareJob.STATUS_FAILED, PrepareJob.STATUS_CANCELLED]:
+        return _sse("failed", _event_job_payload(job))
+    return _sse("progress", _event_job_payload(job))
+
+
+class ProjectAIMessageListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_ai_messages_list")
+    def get(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        qs = AIMessage.objects.filter(project=project).order_by("created_at")
+        return Response({"messages": [_serialize_message(m) for m in qs]}, status=status.HTTP_200_OK)
+
+    @extend_schema(operation_id="projects_ai_messages_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        prompt = (payload.get("prompt", "") or "").strip()
+        if not prompt:
+            return error_response("VALIDATION_ERROR", "Missing prompt", status.HTTP_400_BAD_REQUEST)
+
+        scope = payload.get("scope") or {}
+        mode = (scope.get("mode") or AIMessage.SCOPE_DOCUMENT).strip()
+        selected_text = (scope.get("selectedText") or "").strip()
+        if mode not in (AIMessage.SCOPE_DOCUMENT, AIMessage.SCOPE_SELECTION):
+            return error_response("AI_MESSAGE_INVALID_SCOPE", "Invalid scope", status.HTTP_400_BAD_REQUEST)
+        if mode == AIMessage.SCOPE_SELECTION and not selected_text:
+            return error_response("AI_MESSAGE_INVALID_SCOPE", "selectedText is required for selection scope", status.HTTP_400_BAD_REQUEST)
+
+        cfg = get_ai_config()
+        ok = check_rate_limit(key=f"{request.user.id}:ai_messages", limit_per_minute=cfg.rate_limit_per_min)
+        if not ok:
+            return error_response("RATE_LIMITED", "Rate limit exceeded", status.HTTP_429_TOO_MANY_REQUESTS)
+
+        message = AIMessage.objects.create(
+            project=project,
+            role=AIMessage.ROLE_USER,
+            prompt=prompt,
+            scope_mode=mode,
+            selected_text=selected_text,
+            status=AIMessage.STATUS_QUEUED,
+        )
+
+        async_mode = (request.query_params.get("async") or "").lower() in ("1", "true", "yes")
+        if async_mode:
+            enqueue_ai_message(message.id)
+            message = AIMessage.objects.get(id=message.id)
+            return Response({"message": _serialize_message(message)}, status=status.HTTP_202_ACCEPTED)
+
+        run_ai_message(message.id)
+        message = AIMessage.objects.get(id=message.id)
+        return Response({"message": _serialize_message(message)}, status=status.HTTP_200_OK)
+
+
+class ProjectAIMessageEventsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_ai_messages_events_sse_get")
+    def get(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        def stream():
+            yield _sse("ping", {"ts": _iso(timezone.now())})
+            last_ping = time.time()
+            last_seen: dict[str, str] = {}
+            while True:
+                qs = AIMessage.objects.filter(project=project).order_by("created_at")
+                for m in qs:
+                    prev = last_seen.get(str(m.id))
+                    cur = f"{m.status}:{_iso(m.updated_at)}"
+                    if prev is None:
+                        last_seen[str(m.id)] = cur
+                        if m.status == AIMessage.STATUS_RUNNING:
+                            yield _sse("message_started", {"messageId": str(m.id)})
+                        elif m.status == AIMessage.STATUS_DONE:
+                            yield _sse("message_completed", {"messageId": str(m.id)})
+                        elif m.status == AIMessage.STATUS_FAILED:
+                            yield _sse("message_failed", {"messageId": str(m.id), "errorCode": m.error_code})
+                        continue
+                    if prev != cur:
+                        last_seen[str(m.id)] = cur
+                        if m.status == AIMessage.STATUS_RUNNING:
+                            yield _sse("message_started", {"messageId": str(m.id)})
+                        elif m.status == AIMessage.STATUS_DONE:
+                            yield _sse("message_completed", {"messageId": str(m.id)})
+                        elif m.status == AIMessage.STATUS_FAILED:
+                            yield _sse("message_failed", {"messageId": str(m.id), "errorCode": m.error_code})
+
+                now_ts = time.time()
+                if now_ts - last_ping >= 20:
+                    last_ping = now_ts
+                    yield _sse("ping", {"ts": _iso(timezone.now())})
+
+                time.sleep(1.0)
+
+        resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
+        resp["Cache-Control"] = "no-cache"
+        resp["Connection"] = "keep-alive"
+        resp["X-Accel-Buffering"] = "no"
+        return resp

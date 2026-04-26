@@ -3,6 +3,8 @@ import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .ai_config import get_ai_config
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -14,6 +16,16 @@ SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-dev-key")
 
 DJANGO_ENV = os.getenv("DJANGO_ENV", "development").lower()
 DEBUG = os.getenv("DJANGO_DEBUG", "1" if DJANGO_ENV != "production" else "0").lower() in ("1", "true", "yes")
+
+os.environ.setdefault("ENVIRONMENT", DJANGO_ENV)
+if "test" in sys.argv:
+    os.environ.setdefault("AI_API_KEY", "test_dummy_key")
+    os.environ.setdefault("AI_API_URL", "https://example.com/v1")
+    os.environ.setdefault("AI_MODEL_NAME", "test-model")
+    os.environ.setdefault("AI_TIMEOUT", "1000")
+    os.environ.setdefault("AI_RATE_LIMIT", "100000")
+    os.environ.setdefault("AI_MAX_TOKENS", "128")
+    os.environ.setdefault("AI_TEMPERATURE", "0.2")
 
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,.railway.app").split(",") if h.strip()]
 
@@ -150,6 +162,9 @@ STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field
 
@@ -177,3 +192,5 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
+
+AI_CONFIG = get_ai_config(auto_reload=False)

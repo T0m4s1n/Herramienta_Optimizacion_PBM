@@ -56,3 +56,123 @@ class ProjectSection(models.Model):
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True)
 
+
+class ProjectRequirements(models.Model):
+    TONE_FORMAL = "formal"
+    TONE_NEUTRAL = "neutral"
+    TONE_CASUAL = "casual"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="requirements")
+    contexto = models.TextField(blank=True)
+    historias = models.TextField(blank=True)
+    documentos = models.TextField(blank=True)
+    ideas = models.TextField(blank=True)
+    objetivo = models.TextField(blank=True)
+    audiencia = models.TextField(blank=True)
+    tono = models.CharField(max_length=40, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+def _requirements_attachment_upload_to(instance: "RequirementAttachment", filename: str) -> str:
+    project_id = str(instance.requirements.project_id)
+    attachment_id = str(instance.id)
+    return f"projects/{project_id}/requirements/{attachment_id}/{filename}"
+
+
+class RequirementAttachment(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    requirements = models.ForeignKey(
+        ProjectRequirements,
+        on_delete=models.CASCADE,
+        related_name="attachments",
+    )
+    file = models.FileField(upload_to=_requirements_attachment_upload_to)
+    filename = models.CharField(max_length=255)
+    mime_type = models.CharField(max_length=120)
+    size_bytes = models.BigIntegerField()
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+
+class PrepareJob(models.Model):
+    STATUS_QUEUED = "queued"
+    STATUS_RUNNING = "running"
+    STATUS_DONE = "done"
+    STATUS_FAILED = "failed"
+    STATUS_CANCELLED = "cancelled"
+
+    PHASE_RECEIVE = "receive"
+    PHASE_DOCS = "docs"
+    PHASE_SECTIONS = "sections"
+    PHASE_DRAFT = "draft"
+
+    STATUS_CHOICES = [
+        (STATUS_QUEUED, "queued"),
+        (STATUS_RUNNING, "running"),
+        (STATUS_DONE, "done"),
+        (STATUS_FAILED, "failed"),
+        (STATUS_CANCELLED, "cancelled"),
+    ]
+
+    PHASE_CHOICES = [
+        (PHASE_RECEIVE, "receive"),
+        (PHASE_DOCS, "docs"),
+        (PHASE_SECTIONS, "sections"),
+        (PHASE_DRAFT, "draft"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="prepare_jobs")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_QUEUED)
+    phase = models.CharField(max_length=20, choices=PHASE_CHOICES, default=PHASE_RECEIVE)
+    progress = models.PositiveIntegerField(default=0)
+    message = models.CharField(max_length=200, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    error_code = models.CharField(max_length=80, null=True, blank=True)
+
+
+class AIMessage(models.Model):
+    ROLE_USER = "user"
+    ROLE_ASSISTANT = "assistant"
+    ROLE_SYSTEM = "system"
+
+    STATUS_QUEUED = "queued"
+    STATUS_RUNNING = "running"
+    STATUS_DONE = "done"
+    STATUS_FAILED = "failed"
+
+    SCOPE_DOCUMENT = "document"
+    SCOPE_SELECTION = "selection"
+
+    ROLE_CHOICES = [
+        (ROLE_USER, "user"),
+        (ROLE_ASSISTANT, "assistant"),
+        (ROLE_SYSTEM, "system"),
+    ]
+
+    STATUS_CHOICES = [
+        (STATUS_QUEUED, "queued"),
+        (STATUS_RUNNING, "running"),
+        (STATUS_DONE, "done"),
+        (STATUS_FAILED, "failed"),
+    ]
+
+    SCOPE_CHOICES = [
+        (SCOPE_DOCUMENT, "document"),
+        (SCOPE_SELECTION, "selection"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="ai_messages")
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default=ROLE_USER)
+    prompt = models.TextField(blank=True)
+    response = models.TextField(blank=True)
+    scope_mode = models.CharField(max_length=20, choices=SCOPE_CHOICES, default=SCOPE_DOCUMENT)
+    selected_text = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_QUEUED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    error_code = models.CharField(max_length=80, null=True, blank=True)
+

@@ -7,6 +7,7 @@ drf-spectacular==0.28.0
 gunicorn==23.0.0
 psycopg[binary]==3.2.13
 PyJWT==2.10.1
+python-dotenv==1.0.1
 sqlparse==0.5.3
 tzdata==2025.1
 whitenoise==6.9.0
