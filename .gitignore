@@ -5,6 +5,7 @@ __pycache__/
 example_test_managers.py
 .venv/
 
+
 # dependencies
 /node_modules
 /frontend/node_modules
