@@ -49,9 +49,7 @@ export default function ForgotPasswordPage() {
   const onSubmit = async (data: ForgotPasswordValues) => {
     clearErrors('root')
     setIsLoading(true)
-    await new Promise((r) => setTimeout(r, 900))
-
-    const req = createPasswordResetRequest(data.email)
+    const req = await createPasswordResetRequest(data.email)
 
     if (!req.ok) {
       setIsLoading(false)
@@ -62,9 +60,9 @@ export default function ForgotPasswordPage() {
       return
     }
 
-    const url = resetLinkFromToken(req.token)
+    const url = req.token ? resetLinkFromToken(req.token) : null
     setRecoveryUrl(devHost ? url : null)
-    if (typeof window !== 'undefined' && !devHost) {
+    if (typeof window !== 'undefined' && !devHost && url) {
       // Simulación de envío: en producción aquí iría la llamada al backend / servicio de correo
       console.info('[Wordy] Enlace de recuperación generado (mock sin correo real):', url)
     }

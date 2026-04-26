@@ -1,16 +1,15 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState } from 'react'
-
-const SESSION_KEY = 'wordy_session'
+import { pbmFetch, setStoredToken, getStoredToken } from '@/lib/pbmApi'
 
 export interface User {
   email: string
   name: string
-  phone?: string
-  organization?: string
+  phone?: string | null
+  organization?: string | null
   /** Data URL de imagen (sesión local); no usar en producción sin optimizar. */
-  avatarUrl?: string
+  avatarUrl?: string | null
 }
 
 function normalizeUser(raw: unknown): User | null {
@@ -31,29 +30,13 @@ function normalizeUser(raw: unknown): User | null {
   }
 }
 
-function loadSession(): User | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    return normalizeUser(JSON.parse(raw))
-  } catch {
-    return null
-  }
-}
-
-function persistUser(u: User) {
-  if (typeof window === 'undefined') return
-  localStorage.setItem(SESSION_KEY, JSON.stringify(u))
-}
-
 interface AuthContextType {
   user: User | null
   /** `false` hasta leer `localStorage` en el cliente; evita redirigir a login antes de hidratar la sesión. */
   sessionReady: boolean
-  login: (email: string, name?: string) => void
-  logout: () => void
-  updateProfile: (data: User) => void
+  login: (user: User, token: string) => void
+  logout: () => Promise<void>
+  updateProfile: (data: User) => Promise<boolean>
   isAuthenticated: boolean
 }
 
@@ -65,28 +48,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [sessionReady, setSessionReady] = useState(false)
 
   useEffect(() => {
-    setUser(loadSession())
-    setSessionReady(true)
+    const bootstrap = async () => {
+      const token = getStoredToken()
+      if (!token) {
+        setUser(null)
+        setSessionReady(true)
+        return
+      }
+      try {
+        const data = await pbmFetch<{ user: User }>('/api/auth/me')
+        setUser(normalizeUser(data.user))
+      } catch {
+        setStoredToken(null)
+        setUser(null)
+      } finally {
+        setSessionReady(true)
+      }
+    }
+    void bootstrap()
   }, [])
 
-  const login = (email: string, name?: string) => {
-    const display = name?.trim() || email.split('@')[0] || 'Usuario'
-    const newUser: User = { email, name: display }
+  const login = (inputUser: User, token: string) => {
+    const newUser = normalizeUser(inputUser)
+    if (!newUser) return
     setUser(newUser)
-    persistUser(newUser)
+    setStoredToken(token)
   }
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      await pbmFetch('/api/auth/logout', { method: 'POST' })
+    } catch {
+      // ignore logout errors and clear local session anyway
+    }
     setUser(null)
     setSessionReady(true)
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(SESSION_KEY)
-    }
+    setStoredToken(null)
   }
 
-  const updateProfile = (data: User) => {
-    setUser(data)
-    persistUser(data)
+  const updateProfile = async (data: User) => {
+    try {
+      const payload = {
+        email: data.email,
+        name: data.name,
+        phone: data.phone ?? null,
+        organization: data.organization ?? null,
+        avatarUrl: data.avatarUrl ?? null,
+      }
+      const res = await pbmFetch<{ user: User }>('/api/account/profile', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      })
+      const normalized = normalizeUser(res.user)
+      if (!normalized) return false
+      setUser(normalized)
+      return true
+    } catch {
+      return false
+    }
   }
 
   return (

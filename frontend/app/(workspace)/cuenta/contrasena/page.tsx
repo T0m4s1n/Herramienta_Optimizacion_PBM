@@ -10,7 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronLeft, Loader2, KeyRound, CheckCircle2, Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '@/lib/AuthContext'
 import { cn } from '@/lib/utils'
-import { emailHasStoredAccount, changeStoredPasswordWithCurrent } from '@/lib/authAccounts'
+import { changeStoredPasswordWithCurrent } from '@/lib/authAccounts'
 import { securePasswordSchema } from '@/lib/passwordPolicy'
 
 const changePasswordSchema = z
@@ -29,7 +29,7 @@ type ChangePasswordForm = z.infer<typeof changePasswordSchema>
 export default function CambiarContrasenaPage() {
  const router = useRouter()
  const { user, isAuthenticated, sessionReady } = useAuth()
- const [hasLocalPassword, setHasLocalPassword] = useState(false)
+ const [hasLocalPassword] = useState(true)
  const [pwdSaved, setPwdSaved] = useState(false)
  const [showCurrent, setShowCurrent] = useState(false)
  const [showNew, setShowNew] = useState(false)
@@ -49,14 +49,9 @@ export default function CambiarContrasenaPage() {
   if (!isAuthenticated) router.replace('/login')
  }, [sessionReady, isAuthenticated, router])
 
- useEffect(() => {
-  if (user?.email) setHasLocalPassword(emailHasStoredAccount(user.email))
- }, [user?.email])
-
  const onChangePassword = async (data: ChangePasswordForm) => {
   if (!user?.email) return
   const res = await changeStoredPasswordWithCurrent({
-   email: user.email,
    currentPlain: data.currentPassword,
    newPlain: data.newPassword,
   })

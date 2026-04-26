@@ -114,7 +114,7 @@ export default function CuentaPerfilPage() {
     setAvatarError(null)
   }
 
-  const onSubmit = (data: ProfileForm) => {
+  const onSubmit = async (data: ProfileForm) => {
     if (!user) return
     const org = data.organization.trim()
     const next: User = {
@@ -124,7 +124,8 @@ export default function CuentaPerfilPage() {
       organization: org || undefined,
     }
     if (avatarPreview) next.avatarUrl = avatarPreview
-    updateProfile(next)
+    const ok = await updateProfile(next)
+    if (!ok) return
     setSaved(true)
     window.setTimeout(() => setSaved(false), 4000)
   }
@@ -140,21 +141,21 @@ export default function CuentaPerfilPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-100 to-[var(--background)] font-poppins">
-      <div className="border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-3xl items-center gap-3 px-4 sm:h-16 sm:px-6">
+    <div className="min-h-screen bg-[#F7F7F8] font-poppins">
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
+        <div className="mb-6 flex items-center gap-2 text-sm">
           <Link
             href="/proyectos"
-            className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100"
+            className="inline-flex items-center gap-1.5 font-semibold text-slate-500 transition hover:text-slate-800"
             aria-label="Volver a proyectos"
           >
-            <ChevronLeft className="h-5 w-5" />
+            <ChevronLeft className="h-4 w-4" />
+            Volver
           </Link>
+          <span className="text-slate-300">/</span>
           <h1 className="text-base font-bold text-slate-900 sm:text-lg">Editar perfil</h1>
         </div>
-      </div>
 
-      <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
         <AnimatePresence>
           {saved && (
             <motion.div
@@ -169,16 +170,12 @@ export default function CuentaPerfilPage() {
           )}
         </AnimatePresence>
 
-        <form
-          onSubmit={handleSubmit(onSubmit)}
-          className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-[0_20px_50px_-24px_rgba(15,23,42,0.12)]"
-        >
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-7">
           {/* Hero: foto + nombre */}
-          <div className="relative border-b border-slate-100 bg-gradient-to-br from-primary/[0.07] via-white to-slate-50/80 px-6 py-8 sm:px-10 sm:py-10">
-            <div className="pointer-events-none absolute right-0 top-0 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
+          <div className="relative border-b border-[#D1D1D1] px-4 py-6 sm:px-0 sm:py-7">
             <div className="relative flex flex-col items-center text-center sm:flex-row sm:items-center sm:text-left sm:gap-8">
               <div className="relative shrink-0">
-                <div className="relative h-28 w-28 overflow-hidden rounded-full border-4 border-white bg-gradient-to-br from-primary to-emerald-600 shadow-lg ring-1 ring-slate-200/80 sm:h-32 sm:w-32">
+                <div className="relative h-28 w-28 overflow-hidden rounded-full border-2 border-white bg-gradient-to-br from-primary to-emerald-600 shadow-lg ring-1 ring-slate-200/80 sm:h-32 sm:w-32">
                   {avatarPreview ? (
                     <img
                       src={avatarPreview}
@@ -211,7 +208,7 @@ export default function CuentaPerfilPage() {
                   <button
                     type="button"
                     onClick={onPickFile}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-primary/30 hover:bg-primary/5 hover:text-primary"
+                    className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 shadow-sm transition hover:border-primary/30 hover:bg-primary/5 hover:text-primary"
                   >
                     <Camera className="h-4 w-4" />
                     Subir imagen
@@ -220,7 +217,7 @@ export default function CuentaPerfilPage() {
                     <button
                       type="button"
                       onClick={clearAvatar}
-                      className="inline-flex items-center gap-2 rounded-xl border border-transparent px-4 py-2.5 text-sm font-semibold text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+                      className="inline-flex items-center gap-2 rounded-md border border-transparent px-4 py-2.5 text-sm font-semibold text-slate-500 transition hover:bg-red-50 hover:text-red-600"
                     >
                       <Trash2 className="h-4 w-4" />
                       Quitar foto
@@ -238,44 +235,56 @@ export default function CuentaPerfilPage() {
           </div>
 
           {/* Formulario */}
-          <div className="space-y-6 px-6 py-8 sm:space-y-8 sm:px-10 sm:py-10">
-            <h3 className="flex items-center gap-2 border-b border-slate-100 pb-3 text-xs font-bold uppercase tracking-widest text-slate-400">
+          <div className="space-y-7 px-4 py-5 sm:space-y-8 sm:px-0 sm:py-6">
+            <h3 className="flex items-center gap-2 border-b border-[#D1D1D1] pb-3 text-xs font-bold uppercase tracking-widest text-slate-500">
               <UserIcon className="h-4 w-4 text-primary" />
               Datos personales
             </h3>
 
             <div className="grid gap-6 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
-                <label htmlFor="name" className="text-sm font-bold text-slate-800">
-                  Nombre completo
-                </label>
-                <input
-                  id="name"
-                  className={cn(
-                    'w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-slate-900 transition',
-                    'hover:border-slate-300 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary/10',
-                    errors.name && 'border-red-400 ring-2 ring-red-100'
-                  )}
-                  {...register('name')}
-                />
+                <div className="relative pt-4">
+                  <input
+                    id="name"
+                    placeholder=" "
+                    className={cn(
+                      'peer w-full border-0 border-b-2 border-[#D1D1D1] bg-transparent px-0 pb-2 pt-2.5 text-slate-900 transition',
+                      'focus:border-primary focus:outline-none',
+                      errors.name && 'border-red-400'
+                    )}
+                    {...register('name')}
+                  />
+                  <label
+                    htmlFor="name"
+                    className="pointer-events-none absolute left-0 top-0 text-sm font-semibold text-slate-500 transition-all duration-150 peer-placeholder-shown:top-[1.2rem] peer-placeholder-shown:text-base peer-placeholder-shown:font-normal peer-placeholder-shown:text-slate-400 peer-focus:top-0 peer-focus:text-sm peer-focus:font-semibold peer-focus:text-primary"
+                  >
+                    Nombre completo
+                  </label>
+                </div>
                 {errors.name && <p className="text-sm font-medium text-red-600">{errors.name.message}</p>}
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <label htmlFor="email" className="text-sm font-bold text-slate-800">
-                  Correo electrónico
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  className={cn(
-                    'w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-slate-900 transition',
-                    'hover:border-slate-300 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary/10',
-                    errors.email && 'border-red-400 ring-2 ring-red-100'
-                  )}
-                  {...register('email')}
-                />
+                <div className="relative pt-4">
+                  <input
+                    id="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder=" "
+                    className={cn(
+                      'peer w-full border-0 border-b-2 border-[#D1D1D1] bg-transparent px-0 pb-2 pt-2.5 text-slate-900 transition',
+                      'focus:border-primary focus:outline-none',
+                      errors.email && 'border-red-400'
+                    )}
+                    {...register('email')}
+                  />
+                  <label
+                    htmlFor="email"
+                    className="pointer-events-none absolute left-0 top-0 text-sm font-semibold text-slate-500 transition-all duration-150 peer-placeholder-shown:top-[1.2rem] peer-placeholder-shown:text-base peer-placeholder-shown:font-normal peer-placeholder-shown:text-slate-400 peer-focus:top-0 peer-focus:text-sm peer-focus:font-semibold peer-focus:text-primary"
+                  >
+                    Correo electrónico
+                  </label>
+                </div>
                 {errors.email && <p className="text-sm font-medium text-red-600">{errors.email.message}</p>}
                 <p className="text-xs text-slate-500">
                   Con este correo inicias sesión en Wordy (modo local).
@@ -283,56 +292,66 @@ export default function CuentaPerfilPage() {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="phone" className="text-sm font-bold text-slate-800">
-                  Teléfono <span className="font-normal text-slate-400">(opcional)</span>
-                </label>
-                <input
-                  id="phone"
-                  type="tel"
-                  autoComplete="tel"
-                  placeholder="+34 600 000 000"
-                  className={cn(
-                    'w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-slate-900 placeholder:text-slate-400 transition',
-                    'hover:border-slate-300 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary/10',
-                    errors.phone && 'border-red-400 ring-2 ring-red-100'
-                  )}
-                  {...register('phone')}
-                />
+                <div className="relative pt-4">
+                  <input
+                    id="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    placeholder=" "
+                    className={cn(
+                      'peer w-full border-0 border-b-2 border-[#D1D1D1] bg-transparent px-0 pb-2 pt-2.5 text-slate-900 transition',
+                      'focus:border-primary focus:outline-none',
+                      errors.phone && 'border-red-400'
+                    )}
+                    {...register('phone')}
+                  />
+                  <label
+                    htmlFor="phone"
+                    className="pointer-events-none absolute left-0 top-0 text-sm font-semibold text-slate-500 transition-all duration-150 peer-placeholder-shown:top-[1.2rem] peer-placeholder-shown:text-base peer-placeholder-shown:font-normal peer-placeholder-shown:text-slate-400 peer-focus:top-0 peer-focus:text-sm peer-focus:font-semibold peer-focus:text-primary"
+                  >
+                    Teléfono <span className="font-normal text-slate-400">(opcional)</span>
+                  </label>
+                </div>
                 {errors.phone && <p className="text-sm font-medium text-red-600">{errors.phone.message}</p>}
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="organization" className="text-sm font-bold text-slate-800">
-                  Organización <span className="font-normal text-slate-400">(opcional)</span>
-                </label>
-                <input
-                  id="organization"
-                  autoComplete="organization"
-                  placeholder="Empresa, universidad, equipo…"
-                  className={cn(
-                    'w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-slate-900 placeholder:text-slate-400 transition',
-                    'hover:border-slate-300 hover:bg-white focus:border-primary focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary/10',
-                    errors.organization && 'border-red-400 ring-2 ring-red-100'
-                  )}
-                  {...register('organization')}
-                />
+                <div className="relative pt-4">
+                  <input
+                    id="organization"
+                    autoComplete="organization"
+                    placeholder=" "
+                    className={cn(
+                      'peer w-full border-0 border-b-2 border-[#D1D1D1] bg-transparent px-0 pb-2 pt-2.5 text-slate-900 transition',
+                      'focus:border-primary focus:outline-none',
+                      errors.organization && 'border-red-400'
+                    )}
+                    {...register('organization')}
+                  />
+                  <label
+                    htmlFor="organization"
+                    className="pointer-events-none absolute left-0 top-0 text-sm font-semibold text-slate-500 transition-all duration-150 peer-placeholder-shown:top-[1.2rem] peer-placeholder-shown:text-base peer-placeholder-shown:font-normal peer-placeholder-shown:text-slate-400 peer-focus:top-0 peer-focus:text-sm peer-focus:font-semibold peer-focus:text-primary"
+                  >
+                    Organización <span className="font-normal text-slate-400">(opcional)</span>
+                  </label>
+                </div>
                 {errors.organization && (
                   <p className="text-sm font-medium text-red-600">{errors.organization.message}</p>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-col gap-3 border-t border-slate-100 pt-6 sm:flex-row sm:justify-end">
+            <div className="flex flex-col gap-3 border-t border-[#D1D1D1] pt-6 sm:flex-row sm:justify-end">
               <Link
                 href="/proyectos"
-                className="inline-flex h-12 items-center justify-center rounded-2xl border border-slate-200 bg-white px-6 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+                className="inline-flex h-12 items-center justify-center rounded-md border border-slate-300 bg-white px-6 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
               >
                 Cancelar
               </Link>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="inline-flex h-12 min-w-[180px] items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 text-sm font-bold text-white shadow-lg transition hover:bg-slate-800 disabled:opacity-50"
+                className="inline-flex h-12 min-w-[180px] items-center justify-center gap-2 rounded-md bg-[#185ABD] px-6 text-sm font-bold text-white shadow-lg transition hover:bg-[#124a9c] disabled:opacity-50"
               >
                 {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 Guardar cambios

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { LogOut, Plus, Settings, CreditCard, LayoutGrid, Pencil, User } from 'lucide-react'
+import { LogOut, Plus, Settings, LayoutGrid, Pencil, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/lib/AuthContext'
 import { cn } from '@/lib/utils'
@@ -21,25 +21,25 @@ const triggerClosed = (variant: Variant, fullWidth: boolean) =>
     fullWidth ? triggerWidthFull : triggerWidthDefault,
     variant === 'landing'
       ? 'border-slate-200/90 bg-white/95 shadow-sm hover:border-slate-300 hover:shadow'
-      : 'border-slate-200/80 bg-white/90 shadow-sm hover:border-slate-300/90 hover:bg-white'
+      : 'border-transparent bg-transparent shadow-none hover:border-transparent hover:bg-transparent'
   )
 
 const triggerOpen = (fullWidth: boolean) =>
   cn(
     triggerBase,
     fullWidth ? triggerWidthFull : triggerWidthDefault,
-    'border-slate-300 bg-white shadow-md ring-1 ring-slate-200/60'
+    'border-transparent bg-transparent shadow-none ring-0'
   )
 
 const menuPanel =
-  'w-64 overflow-hidden rounded-lg border border-slate-200/90 bg-white py-1 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.12),0_4px_12px_-4px_rgba(15,23,42,0.08)]'
+  'w-72 overflow-hidden rounded-xl border-2 border-[#D8DCE3] bg-white/98 py-1 shadow-[0_16px_40px_-14px_rgba(15,23,42,0.24),0_4px_14px_-8px_rgba(15,23,42,0.14)] backdrop-blur'
 
 const itemClass =
-  'group flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13px] font-normal leading-tight text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900'
+  'group flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[14px] font-medium leading-tight text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900'
 
-const itemIconClass = 'h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-500'
+const itemIconClass = 'h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-500'
 
-const dividerClass = 'my-0 border-0 border-t border-slate-100'
+const dividerClass = 'my-1 border-0 border-t border-[#E7EAF0]'
 
 export function UserProfileMenu({
   variant = 'app',
@@ -47,6 +47,7 @@ export function UserProfileMenu({
   fullWidthTrigger = false,
   menuAbove = false,
   avatarOnly = false,
+  hideAvatar = false,
 }: {
   variant?: Variant
   onItemSelect?: () => void
@@ -56,6 +57,8 @@ export function UserProfileMenu({
   menuAbove?: boolean
   /** Botón compacto circular solo con avatar. */
   avatarOnly?: boolean
+  /** Oculta la foto/avatar en el trigger. */
+  hideAvatar?: boolean
 }) {
   const router = useRouter()
   const { user, logout, sessionReady } = useAuth()
@@ -65,10 +68,10 @@ export function UserProfileMenu({
   const colorSeed = fallbackInitial.charCodeAt(0) || 85
   const hue = (colorSeed * 17) % 360
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setOpen(false)
     onItemSelect?.()
-    logout()
+    await logout()
     router.push('/login')
   }
 
@@ -112,54 +115,56 @@ export function UserProfileMenu({
         className={
           avatarOnly
             ? cn(
-                'flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-slate-200/90 bg-white shadow-sm transition-all duration-200 hover:scale-[1.03] hover:border-slate-300',
-                open && 'border-slate-300 ring-1 ring-slate-200/80'
+                'flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.12)] transition-all duration-200 hover:border-slate-300',
+                open && 'border-slate-300 ring-1 ring-slate-200/70'
               )
             : open
               ? triggerOpen(fullWidthTrigger)
               : triggerClosed(variant, fullWidthTrigger)
         }
       >
-        <div className={cn('flex min-w-0 flex-1 items-center gap-2.5 pl-1.5 pr-2 py-1 sm:pl-2 sm:pr-1', avatarOnly && 'flex-none p-0')}>
-          <div
-            className={cn(
-              'relative h-8 w-8 shrink-0 overflow-hidden ring-1 ring-black/5',
-              avatarOnly ? 'rounded-full' : 'rounded-md'
-            )}
-            style={
-              user?.avatarUrl
-                ? undefined
-                : {
-                    backgroundColor: `hsl(${hue} 85% 90%)`,
-                    color: `hsl(${hue} 55% 30%)`,
-                  }
-            }
-          >
-            {!sessionReady || !user ? (
-              <span className="flex h-full w-full items-center justify-center text-white/95" aria-hidden>
-                <User className="h-4 w-4" strokeWidth={2} />
-              </span>
-            ) : user.avatarUrl ? (
-              <img
-                src={user.avatarUrl}
-                alt=""
-                className="h-full w-full object-cover"
-                width={32}
-                height={32}
-              />
-            ) : (
-              <span className="flex h-full w-full items-center justify-center text-xs font-bold uppercase">
-                {fallbackInitial}
-              </span>
-            )}
-          </div>
+        <div className={cn('flex min-w-0 flex-1 items-center gap-2.5 py-1 pl-0 pr-0', avatarOnly && 'flex-none p-0')}>
+          {!hideAvatar && (
+            <div
+              className={cn(
+                'relative h-[30px] w-[30px] shrink-0 overflow-hidden ring-1 ring-black/5',
+                'rounded-full'
+              )}
+              style={
+                user?.avatarUrl
+                  ? undefined
+                  : {
+                      backgroundColor: `hsl(${hue} 85% 90%)`,
+                      color: `hsl(${hue} 55% 30%)`,
+                    }
+              }
+            >
+              {!sessionReady || !user ? (
+                <span className="flex h-full w-full items-center justify-center text-white/95" aria-hidden>
+                  <User className="h-4 w-4" strokeWidth={2} />
+                </span>
+              ) : user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                  width={32}
+                  height={32}
+                />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center text-xs font-bold uppercase">
+                  {fallbackInitial}
+                </span>
+              )}
+            </div>
+          )}
           <div
             className={cn(
               'min-w-0 flex-1',
               avatarOnly ? 'hidden' : fullWidthTrigger ? 'block' : 'hidden sm:block'
             )}
           >
-            <p className="truncate text-left text-sm font-semibold text-slate-800">
+            <p className="truncate border-0 border-b border-transparent text-left text-sm font-semibold text-slate-800 transition-colors group-hover:text-primary">
               {!sessionReady ? 'Cuenta' : user?.name || 'Tu cuenta'}
             </p>
             <p className="truncate text-left text-[11px] text-slate-500">
@@ -170,8 +175,8 @@ export function UserProfileMenu({
         {!avatarOnly && (
           <div
             className={cn(
-              'flex w-10 shrink-0 items-center justify-center border-l border-slate-200/80 bg-slate-50/80 text-slate-500 transition group-hover:bg-slate-100/80 group-hover:text-slate-800',
-              open && 'bg-slate-100 text-primary'
+              'flex w-8 shrink-0 items-center justify-center border-l-0 bg-transparent text-slate-500 transition group-hover:text-primary',
+              open && 'text-primary'
             )}
           >
             <Settings className="h-4 w-4" strokeWidth={1.75} />
@@ -201,15 +206,39 @@ export function UserProfileMenu({
               menuPanel
             )}
           >
-            <p className="px-3 py-2 text-[11px] text-slate-500">
-              <span className="block truncate font-medium text-slate-700" title={user?.email ?? undefined}>
-                {user?.email}
-              </span>
-            </p>
+            <div className="border-b border-[#E7EAF0] bg-[#F8FAFC] px-3 py-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-black/5"
+                  style={
+                    user?.avatarUrl
+                      ? undefined
+                      : {
+                          backgroundColor: `hsl(${hue} 85% 90%)`,
+                          color: `hsl(${hue} 55% 30%)`,
+                        }
+                  }
+                >
+                  {user?.avatarUrl ? (
+                    <img src={user.avatarUrl} alt="" className="h-full w-full object-cover" width={36} height={36} />
+                  ) : (
+                    <span className="text-xs font-bold uppercase">{fallbackInitial}</span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-800">
+                    {user?.name?.trim() || 'Tu cuenta'}
+                  </p>
+                  <p className="truncate text-xs text-slate-500" title={user?.email ?? undefined}>
+                    {user?.email}
+                  </p>
+                </div>
+              </div>
+            </div>
 
             <div className={dividerClass} />
 
-            <div className="py-0.5">
+            <div className="px-1 py-0.5">
               <Link
                 href="/cuenta"
                 role="menuitem"
@@ -241,16 +270,7 @@ export function UserProfileMenu({
 
             <div className={dividerClass} />
 
-            <div className="py-0.5">
-              <Link
-                href="/cuenta/facturacion"
-                role="menuitem"
-                onClick={afterSelect}
-                className={itemClass}
-              >
-                <CreditCard className={itemIconClass} />
-                Facturación
-              </Link>
+            <div className="px-1 py-0.5">
               <Link
                 href="/cuenta/ajustes"
                 role="menuitem"
@@ -264,7 +284,7 @@ export function UserProfileMenu({
 
             <div className={dividerClass} />
 
-            <div className="py-0.5">
+            <div className="px-1 py-0.5">
               <button
                 type="button"
                 role="menuitem"
@@ -281,11 +301,11 @@ export function UserProfileMenu({
 
             <div className={dividerClass} />
 
-            <div className="px-1 pb-1 pt-0.5">
+            <div className="px-2 pb-2 pt-1">
               <button
                 type="button"
                 onClick={closeOnly}
-                className="w-full rounded-md py-2 text-center text-[13px] text-slate-500 transition hover:bg-slate-50 hover:text-slate-700"
+                className="w-full rounded-md border border-[#E1E6EF] bg-white py-2 text-center text-[13px] font-medium text-slate-500 transition hover:bg-slate-50 hover:text-slate-700"
               >
                 Cerrar
               </button>

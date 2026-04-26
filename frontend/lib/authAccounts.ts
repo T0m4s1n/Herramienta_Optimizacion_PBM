@@ -1,193 +1,138 @@
-/**
- * Cuentas y recuperación de contraseña en localStorage (demo local).
- * En producción sustituir por API + correo real.
- */
+import { ApiError, pbmFetch } from '@/lib/pbmApi'
 
-const ACCOUNTS_KEY = 'wordy_accounts_v1'
-const RESET_TOKENS_KEY = 'wordy_password_reset_v1'
+export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000
 
-/** Duración del enlace de recuperación . */
-export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000 // 60 minutos
-
-const RESET_TTL_MS = PASSWORD_RESET_TTL_MS
-
-export type StoredAccount = {
- email: string
- name: string
- passwordHash: string
-}
-
-export type ResetTokenRecord = {
- token: string
- email: string
- expiresAt: number
-}
-
-function normEmail(email: string) {
- return email.trim().toLowerCase()
-}
-
-export async function hashPassword(plain: string): Promise<string> {
- const enc = new TextEncoder().encode(plain)
- const buf = await crypto.subtle.digest('SHA-256', enc)
- return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-function readAccounts(): StoredAccount[] {
- if (typeof window === 'undefined') return []
- try {
-  const raw = localStorage.getItem(ACCOUNTS_KEY)
-  if (!raw) return []
-  const parsed = JSON.parse(raw) as unknown
-  if (!Array.isArray(parsed)) return []
-  return parsed.filter(
-   (x): x is StoredAccount =>
-    !!x &&
-    typeof x === 'object' &&
-    typeof (x as StoredAccount).email === 'string' &&
-    typeof (x as StoredAccount).name === 'string' &&
-    typeof (x as StoredAccount).passwordHash === 'string'
-  )
- } catch {
-  return []
- }
-}
-
-function writeAccounts(list: StoredAccount[]) {
- localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list))
-}
-
-function readResetTokens(): ResetTokenRecord[] {
- if (typeof window === 'undefined') return []
- try {
-  const raw = localStorage.getItem(RESET_TOKENS_KEY)
-  if (!raw) return []
-  const parsed = JSON.parse(raw) as unknown
-  if (!Array.isArray(parsed)) return []
-  return parsed.filter(
-   (x): x is ResetTokenRecord =>
-    !!x &&
-    typeof x === 'object' &&
-    typeof (x as ResetTokenRecord).token === 'string' &&
-    typeof (x as ResetTokenRecord).email === 'string' &&
-    typeof (x as ResetTokenRecord).expiresAt === 'number'
-  )
- } catch {
-  return []
- }
-}
-
-function writeResetTokens(list: ResetTokenRecord[]) {
- localStorage.setItem(RESET_TOKENS_KEY, JSON.stringify(list))
-}
-
-export function getStoredAccountByEmail(email: string): StoredAccount | null {
- const e = normEmail(email)
- return readAccounts().find((a) => normEmail(a.email) === e) ?? null
-}
-
-export function emailHasStoredAccount(email: string): boolean {
- return getStoredAccountByEmail(email) !== null
+export type PublicUser = {
+  email: string
+  name: string
+  phone?: string | null
+  organization?: string | null
+  avatarUrl?: string | null
 }
 
 export async function registerStoredAccount(input: {
- email: string
- name: string
- password: string
-}): Promise<{ ok: true } | { ok: false; reason: 'EMAIL_TAKEN' }> {
- const email = normEmail(input.email)
- if (getStoredAccountByEmail(email)) return { ok: false, reason: 'EMAIL_TAKEN' }
- const passwordHash = await hashPassword(input.password)
- const list = readAccounts()
- list.push({ email: input.email.trim(), name: input.name.trim(), passwordHash })
- writeAccounts(list)
- return { ok: true }
+  email: string
+  name: string
+  password: string
+}): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; reason: 'EMAIL_TAKEN' | 'UNKNOWN' }> {
+  try {
+    const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/register', {
+      method: 'POST',
+      auth: false,
+      body: JSON.stringify(input),
+    })
+    return { ok: true, user: data.user, token: data.token }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'EMAIL_TAKEN') return { ok: false, reason: 'EMAIL_TAKEN' }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
 }
 
-export async function verifyStoredPassword(email: string, plain: string): Promise<boolean> {
- const acc = getStoredAccountByEmail(email)
- if (!acc) return false
- const h = await hashPassword(plain)
- return h === acc.passwordHash
+export async function loginWithPassword(input: {
+  email: string
+  password: string
+}): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; reason: 'INVALID_CREDENTIALS' | 'UNKNOWN' }> {
+  try {
+    const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/login', {
+      method: 'POST',
+      auth: false,
+      body: JSON.stringify(input),
+    })
+    return { ok: true, user: data.user, token: data.token }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'INVALID_CREDENTIALS') {
+      return { ok: false, reason: 'INVALID_CREDENTIALS' }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
 }
 
-export async function updateStoredAccountPassword(email: string, newPlain: string): Promise<boolean> {
- const e = normEmail(email)
- const list = readAccounts()
- const i = list.findIndex((a) => normEmail(a.email) === e)
- if (i < 0) return false
- list[i] = { ...list[i], passwordHash: await hashPassword(newPlain) }
- writeAccounts(list)
- /** cualquier cambio de contraseña invalida tokens de recuperación pendientes. */
- writeResetTokens(readResetTokens().filter((t) => normEmail(t.email) !== e))
- return true
-}
-
-/**
- * Cambio de contraseña desde perfil/ajustes: exige contraseña actual.
- */
 export async function changeStoredPasswordWithCurrent(opts: {
- email: string
- currentPlain: string
- newPlain: string
-}): Promise<{ ok: true } | { ok: false; reason: 'NO_ACCOUNT' | 'BAD_CURRENT' | 'SAME_PASSWORD' }> {
- const acc = getStoredAccountByEmail(opts.email)
- if (!acc) return { ok: false, reason: 'NO_ACCOUNT' }
- if (!(await verifyStoredPassword(opts.email, opts.currentPlain))) {
-  return { ok: false, reason: 'BAD_CURRENT' }
- }
- if (opts.currentPlain === opts.newPlain) return { ok: false, reason: 'SAME_PASSWORD' }
- const ok = await updateStoredAccountPassword(opts.email, opts.newPlain)
- return ok ? { ok: true } : { ok: false, reason: 'NO_ACCOUNT' }
+  currentPlain: string
+  newPlain: string
+}): Promise<{ ok: true } | { ok: false; reason: 'NO_ACCOUNT' | 'BAD_CURRENT' | 'SAME_PASSWORD' | 'UNKNOWN' }> {
+  try {
+    await pbmFetch('/api/account/password/change', {
+      method: 'POST',
+      body: JSON.stringify({
+        currentPassword: opts.currentPlain,
+        newPassword: opts.newPlain,
+      }),
+    })
+    return { ok: true }
+  } catch (err) {
+    if (err instanceof ApiError && ['NO_ACCOUNT', 'BAD_CURRENT', 'SAME_PASSWORD'].includes(err.code)) {
+      return { ok: false, reason: err.code as 'NO_ACCOUNT' | 'BAD_CURRENT' | 'SAME_PASSWORD' }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
 }
 
-/** Crea token único y lo guarda. Devuelve NOT_FOUND si el correo no está registrado. */
-export function createPasswordResetRequest(email: string):
- | { ok: true; token: string; expiresAt: number }
- | { ok: false; reason: 'NOT_FOUND' } {
- const acc = getStoredAccountByEmail(email)
- if (!acc) return { ok: false, reason: 'NOT_FOUND' }
-
- const token =
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-   ? crypto.randomUUID()
-   : `rt_${Date.now()}_${Math.random().toString(36).slice(2, 16)}`
-
- const expiresAt = Date.now() + RESET_TTL_MS
- const others = readResetTokens().filter((t) => normEmail(t.email) !== normEmail(email))
- others.push({ token, email: acc.email, expiresAt })
- writeResetTokens(others)
- return { ok: true, token, expiresAt }
+export async function createPasswordResetRequest(
+  email: string
+): Promise<{ ok: true; token?: string; expiresAt?: number } | { ok: false; reason: 'NOT_FOUND' | 'UNKNOWN' }> {
+  try {
+    const data = await pbmFetch<{ token?: string; expiresAt?: number }>('/api/auth/password/reset-request', {
+      method: 'POST',
+      auth: false,
+      body: JSON.stringify({ email }),
+    })
+    return { ok: true, token: data.token, expiresAt: data.expiresAt }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'NOT_FOUND') return { ok: false, reason: 'NOT_FOUND' }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
 }
 
-export function validatePasswordResetToken(token: string):
- | { ok: true; email: string }
- | { ok: false; reason: 'INVALID' | 'EXPIRED' } {
- const t = token.trim()
- if (!t) return { ok: false, reason: 'INVALID' }
- const now = Date.now()
- const list = readResetTokens()
- const rec = list.find((x) => x.token === t)
- if (!rec) return { ok: false, reason: 'INVALID' }
- if (rec.expiresAt <= now) return { ok: false, reason: 'EXPIRED' }
- return { ok: true, email: rec.email }
+export async function validatePasswordResetToken(
+  token: string
+): Promise<{ ok: true; email: string } | { ok: false; reason: 'INVALID' | 'EXPIRED' | 'UNKNOWN' }> {
+  try {
+    const data = await pbmFetch<{ email: string }>(
+      `/api/auth/password/reset-validate?token=${encodeURIComponent(token)}`,
+      { auth: false }
+    )
+    return { ok: true, email: data.email }
+  } catch (err) {
+    if (err instanceof ApiError && (err.code === 'INVALID' || err.code === 'EXPIRED')) {
+      return { ok: false, reason: err.code }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
 }
 
 export async function consumePasswordResetToken(
- token: string,
- newPlain: string
-): Promise<{ ok: true } | { ok: false; reason: 'INVALID' | 'EXPIRED' | 'UPDATE_FAILED' }> {
- const v = validatePasswordResetToken(token)
- if (!v.ok) return v
- const ok = await updateStoredAccountPassword(v.email, newPlain)
- if (!ok) return { ok: false, reason: 'UPDATE_FAILED' }
- const list = readResetTokens().filter((x) => x.token !== token.trim())
- writeResetTokens(list)
- return { ok: true }
+  token: string,
+  newPlain: string
+): Promise<{ ok: true } | { ok: false; reason: 'INVALID' | 'EXPIRED' | 'UPDATE_FAILED' | 'UNKNOWN' }> {
+  try {
+    await pbmFetch('/api/auth/password/reset-consume', {
+      method: 'POST',
+      auth: false,
+      body: JSON.stringify({ token, newPassword: newPlain }),
+    })
+    return { ok: true }
+  } catch (err) {
+    if (err instanceof ApiError && ['INVALID', 'EXPIRED', 'UPDATE_FAILED'].includes(err.code)) {
+      return { ok: false, reason: err.code as 'INVALID' | 'EXPIRED' | 'UPDATE_FAILED' }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
 }
 
 export function resetLinkFromToken(token: string): string {
- if (typeof window === 'undefined') return `/reset-password?token=${encodeURIComponent(token)}`
- const origin = window.location.origin
- return `${origin}/reset-password?token=${encodeURIComponent(token)}`
+  if (typeof window === 'undefined') return `/reset-password?token=${encodeURIComponent(token)}`
+  return `${window.location.origin}/reset-password?token=${encodeURIComponent(token)}`
+}
+
+export async function deleteStoredAccount(): Promise<{ ok: true; deletedProjects: number } | { ok: false }> {
+  try {
+    const data = await pbmFetch<{ ok: boolean; deletedProjects?: number }>('/api/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ confirmText: 'ELIMINAR' }),
+    })
+    return { ok: !!data.ok, deletedProjects: data.deletedProjects ?? 0 }
+  } catch {
+    return { ok: false }
+  }
 }

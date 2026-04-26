@@ -10,7 +10,7 @@ export const WORD_TEMPLATE_CARDS: {
  id: ProjectTemplateId
  name: string
  desc: string
- /** descripción de la estructura del documento. */
+  /** guía de formato para generar con IA. */
  structure: string
  icon: typeof FileText
  accent: string
@@ -27,7 +27,7 @@ export const WORD_TEMPLATE_CARDS: {
  {
   id: 'report',
   name: 'Informe',
-  desc: 'Estructura de reporte',
+  desc: 'Formato IA de reporte',
   structure:
    'Título, resumen ejecutivo, introducción, análisis o desarrollo por apartados y conclusiones. Pensado para informes técnicos o de investigación.',
   icon: Layout,
@@ -36,7 +36,7 @@ export const WORD_TEMPLATE_CARDS: {
  {
   id: 'proposal',
   name: 'Propuesta',
-  desc: 'Comercial',
+  desc: 'Formato IA comercial',
   structure:
    'Contexto del problema, propuesta de valor, alcance y entregables, inversión o presupuesto y cierre. Orientado a propuestas comerciales o de proyecto.',
   icon: Zap,
@@ -45,7 +45,7 @@ export const WORD_TEMPLATE_CARDS: {
  {
   id: 'wiki',
   name: 'Wiki',
-  desc: 'Documentación',
+  desc: 'Formato IA documental',
   structure:
    'Título, bloque de cita o resumen, índice navegable y artículos por secciones. Ideal para manuales internos o bases de conocimiento.',
   icon: Globe,
@@ -54,7 +54,7 @@ export const WORD_TEMPLATE_CARDS: {
  {
   id: 'memo',
   name: 'Acta (prueba)',
-  desc: 'Temporal · reuniones',
+  desc: 'Guía IA · reuniones',
   structure:
    'Apartados fijos: asistentes, orden del día, acuerdos y próximos pasos. Plantilla de demostración; se puede retirar cuando integres backend.',
   icon: ClipboardList,
@@ -63,7 +63,7 @@ export const WORD_TEMPLATE_CARDS: {
  {
   id: 'carta',
   name: 'Carta (prueba)',
-  desc: 'Temporal · formal',
+  desc: 'Guía IA · formal',
   structure:
    'Encabezado, destinatario y fecha, cuerpo del mensaje y cierre con firma. Plantilla de demostración para cartas breves.',
   icon: Mail,

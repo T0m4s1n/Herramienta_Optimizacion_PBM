@@ -18,7 +18,7 @@ import { useRouter } from 'next/navigation'
 import { cn, isLocalhost } from '@/lib/utils'
 import Link from 'next/link'
 import GranularBackground from '@/components/GranularBackground'
-import { getStoredAccountByEmail, verifyStoredPassword } from '@/lib/authAccounts'
+import { loginWithPassword } from '@/lib/authAccounts'
 
 const loginSchema = z.object({
   email: z.string().email('Correo electrónico inválido'),
@@ -33,6 +33,7 @@ export default function LoginPage() {
   const [emailValue, setEmailValue] = useState('')
   const [isDevHost, setIsDevHost] = useState(false)
   const [resetOkBanner, setResetOkBanner] = useState(false)
+  const [deletedOkBanner, setDeletedOkBanner] = useState(false)
   const { login } = useAuth()
   const router = useRouter()
 
@@ -45,6 +46,11 @@ export default function LoginPage() {
     const sp = new URLSearchParams(window.location.search)
     if (sp.get('reset') === 'ok') {
       setResetOkBanner(true)
+      window.history.replaceState({}, '', '/login')
+      return
+    }
+    if (sp.get('deleted') === 'ok') {
+      setDeletedOkBanner(true)
       window.history.replaceState({}, '', '/login')
     }
   }, [])
@@ -63,32 +69,25 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginValues) => {
     clearErrors('root')
     setIsLoading(true)
-    await new Promise((r) => setTimeout(r, 900))
-
-    const stored = getStoredAccountByEmail(data.email)
-    if (stored) {
-      const ok = await verifyStoredPassword(data.email, data.password)
-      if (!ok) {
-        setIsLoading(false)
-        setError('root', { message: 'Correo o contraseña incorrectos.' })
-        return
-      }
-      login(data.email, stored.name)
-    } else {
-      login(data.email)
+    const result = await loginWithPassword({ email: data.email, password: data.password })
+    if (!result.ok) {
+      setIsLoading(false)
+      setError('root', { message: 'Correo o contraseña incorrectos.' })
+      return
     }
+    login(result.user, result.token)
 
     setIsLoading(false)
-    router.push('/proyectos/nuevo')
+    const nextAfterLogin =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('next') || '/proyectos/nuevo'
+        : '/proyectos/nuevo'
+    router.push(nextAfterLogin)
   }
 
   const devSocialLogin = (provider: 'google' | 'github') => {
     if (!isDevHost) return
-    login(
-      provider === 'google' ? 'dev+google@localhost' : 'dev+github@localhost',
-      provider === 'google' ? 'Dev (Google)' : 'Dev (GitHub)'
-    )
-    router.push('/proyectos/nuevo')
+    setError('root', { message: `Login con ${provider} no disponible en esta versión.` })
   }
 
   return (
@@ -149,6 +148,11 @@ export default function LoginPage() {
             {resetOkBanner && (
               <p className="rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-center text-xs font-bold text-primary">
                 Contraseña actualizada. Inicia sesión con tu nueva contraseña.
+              </p>
+            )}
+            {deletedOkBanner && (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-bold text-emerald-700">
+                Cuenta eliminada correctamente.
               </p>
             )}
             {errors.root && (
