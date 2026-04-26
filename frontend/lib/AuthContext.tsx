@@ -6,10 +6,10 @@ import { pbmFetch, setStoredToken, getStoredToken } from '@/lib/pbmApi'
 export interface User {
   email: string
   name: string
-  phone?: string
-  organization?: string
+  phone?: string | null
+  organization?: string | null
   /** Data URL de imagen (sesión local); no usar en producción sin optimizar. */
-  avatarUrl?: string
+  avatarUrl?: string | null
 }
 
 function normalizeUser(raw: unknown): User | null {
