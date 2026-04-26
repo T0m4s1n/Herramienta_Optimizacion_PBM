@@ -109,7 +109,7 @@ class ProjectAIEndpointsTestCase(TestCase):
             job_id = r1.json()["job"]["id"]
 
         PrepareJob.objects.filter(id=job_id).update(status=PrepareJob.STATUS_DONE, progress=100, message="Listo para editar")
-        sse = self.auth.get(f"/api/projects/{pid}/prepare/events")
+        sse = self.auth.get(f"/api/projects/{pid}/prepare/events", HTTP_ACCEPT="text/event-stream")
         self.assertEqual(sse.status_code, status.HTTP_200_OK)
         first = next(iter(sse.streaming_content)).decode("utf-8")
         self.assertIn("event: completed", first)

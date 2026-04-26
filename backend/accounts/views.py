@@ -88,7 +88,7 @@ class LoginView(APIView):
         try:
             user = User.objects.get(email=email)
         except User.DoesNotExist:
-            return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
+            return error_response("INVALID_CREDENTIALsS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
 
         if not user.check_password(password):
             return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)

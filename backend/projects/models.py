@@ -1,4 +1,5 @@
 import uuid
+from pathlib import PurePosixPath
 
 from django.conf import settings
 from django.db import models
@@ -77,7 +78,9 @@ class ProjectRequirements(models.Model):
 def _requirements_attachment_upload_to(instance: "RequirementAttachment", filename: str) -> str:
     project_id = str(instance.requirements.project_id)
     attachment_id = str(instance.id)
-    return f"projects/{project_id}/requirements/{attachment_id}/{filename}"
+    # Normalize user-provided filenames to avoid Windows separators breaking storage paths.
+    safe_name = PurePosixPath((filename or "file").replace("\\", "/")).name or "file"
+    return f"projects/{project_id}/requirements/{attachment_id}/{safe_name}"
 
 
 class RequirementAttachment(models.Model):
@@ -87,7 +90,7 @@ class RequirementAttachment(models.Model):
         on_delete=models.CASCADE,
         related_name="attachments",
     )
-    file = models.FileField(upload_to=_requirements_attachment_upload_to)
+    file = models.FileField(upload_to=_requirements_attachment_upload_to, max_length=255)
     filename = models.CharField(max_length=255)
     mime_type = models.CharField(max_length=120)
     size_bytes = models.BigIntegerField()

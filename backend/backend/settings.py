@@ -3,10 +3,36 @@ import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from dotenv import dotenv_values
+
 from .ai_config import get_ai_config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_env_files() -> None:
+    """
+    Load .env files without overriding already exported system variables.
+    Priority:
+    1) Existing OS environment
+    2) .env.local
+    3) .env
+    """
+    env_path = BASE_DIR / ".env"
+    env_local_path = BASE_DIR / ".env.local"
+
+    merged: dict[str, str] = {}
+    if env_path.exists():
+        merged.update({k: v for k, v in dotenv_values(env_path).items() if isinstance(k, str) and isinstance(v, str)})
+    if env_local_path.exists():
+        merged.update({k: v for k, v in dotenv_values(env_local_path).items() if isinstance(k, str) and isinstance(v, str)})
+
+    for key, value in merged.items():
+        os.environ.setdefault(key, value)
+
+
+_load_env_files()
 
 
 # Quick-start development settings - unsuitable for production
@@ -19,13 +45,13 @@ DEBUG = os.getenv("DJANGO_DEBUG", "1" if DJANGO_ENV != "production" else "0").lo
 
 os.environ.setdefault("ENVIRONMENT", DJANGO_ENV)
 if "test" in sys.argv:
-    os.environ.setdefault("AI_API_KEY", "test_dummy_key")
-    os.environ.setdefault("AI_API_URL", "https://example.com/v1")
-    os.environ.setdefault("AI_MODEL_NAME", "test-model")
-    os.environ.setdefault("AI_TIMEOUT", "1000")
-    os.environ.setdefault("AI_RATE_LIMIT", "100000")
-    os.environ.setdefault("AI_MAX_TOKENS", "128")
-    os.environ.setdefault("AI_TEMPERATURE", "0.2")
+    os.environ["AI_API_KEY"] = "test_dummy_key"
+    os.environ["AI_API_URL"] = "https://example.com/v1"
+    os.environ["AI_MODEL_NAME"] = "test-model"
+    os.environ["AI_TIMEOUT"] = "1000"
+    os.environ["AI_RATE_LIMIT"] = "60000"
+    os.environ["AI_MAX_TOKENS"] = "128"
+    os.environ["AI_TEMPERATURE"] = "0.2"
 
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,.railway.app").split(",") if h.strip()]
 

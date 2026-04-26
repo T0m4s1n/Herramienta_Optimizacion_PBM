@@ -131,7 +131,7 @@ def load_ai_config(
     )
 
 
-_lock = threading.Lock()
+_lock = threading.RLock()
 _cached: AIConfig | None = None
 _cached_mtimes: tuple[float | None, float | None] | None = None
 

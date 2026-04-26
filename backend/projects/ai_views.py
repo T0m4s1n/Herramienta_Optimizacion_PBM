@@ -2,6 +2,7 @@ import json
 import time
 from datetime import UTC, datetime
 
+from django.db import DatabaseError
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -23,6 +24,7 @@ from .models import (
 )
 from .prepare_jobs import enqueue_prepare_job
 from .rate_limit import check_rate_limit
+from .renderers import EventStreamRenderer
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -287,6 +289,7 @@ class ProjectPrepareStatusView(APIView):
 
 class ProjectPrepareEventsView(APIView):
     permission_classes = [IsAuthenticated]
+    renderer_classes = [EventStreamRenderer]
 
     @extend_schema(operation_id="projects_prepare_events_sse_get")
     def get(self, request, id):
@@ -294,7 +297,14 @@ class ProjectPrepareEventsView(APIView):
         if not project:
             return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
 
-        job = PrepareJob.objects.filter(project=project).order_by("-updated_at").first()
+        try:
+            job = PrepareJob.objects.filter(project=project).order_by("-updated_at").first()
+        except DatabaseError:
+            return error_response(
+                "DB_UNAVAILABLE",
+                "Database unavailable while loading prepare stream",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         if not job:
             return error_response("PROCESSING_NOT_FOUND", "Prepare job not found", status.HTTP_404_NOT_FOUND)
 
@@ -311,7 +321,21 @@ class ProjectPrepareEventsView(APIView):
                 return
 
             while True:
-                refreshed = PrepareJob.objects.filter(id=job.id).first()
+                try:
+                    refreshed = PrepareJob.objects.filter(id=job.id).first()
+                except DatabaseError:
+                    yield _sse(
+                        "failed",
+                        {
+                            "jobId": str(job.id),
+                            "status": PrepareJob.STATUS_FAILED,
+                            "phase": last_phase,
+                            "progress": last_progress,
+                            "message": "Database unavailable during prepare stream",
+                            "errorCode": "DB_UNAVAILABLE",
+                        },
+                    )
+                    return
                 if refreshed is None:
                     return
 
@@ -344,7 +368,6 @@ class ProjectPrepareEventsView(APIView):
 
         resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
         resp["Cache-Control"] = "no-cache"
-        resp["Connection"] = "keep-alive"
         resp["X-Accel-Buffering"] = "no"
         return resp
 
@@ -430,6 +453,7 @@ class ProjectAIMessageListCreateView(APIView):
 
 class ProjectAIMessageEventsView(APIView):
     permission_classes = [IsAuthenticated]
+    renderer_classes = [EventStreamRenderer]
 
     @extend_schema(operation_id="projects_ai_messages_events_sse_get")
     def get(self, request, id):
@@ -473,6 +497,5 @@ class ProjectAIMessageEventsView(APIView):
 
         resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
         resp["Cache-Control"] = "no-cache"
-        resp["Connection"] = "keep-alive"
         resp["X-Accel-Buffering"] = "no"
         return resp
