@@ -23,7 +23,6 @@ example_test_managers.py
 /frontend/.next/
 /out/
 /frontend/out/
-
 # production
 /build
 
