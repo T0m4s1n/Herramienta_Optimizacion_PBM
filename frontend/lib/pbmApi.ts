@@ -5,6 +5,8 @@ export type ApiErrorCode =
   | 'EMAIL_TAKEN'
   | 'INVALID_CREDENTIALS'
   | 'UNAUTHORIZED'
+  | 'REQUIREMENTS_REQUIRED'
+  | 'REQUIREMENTS_NOT_FOUND'
   | 'NO_ACCOUNT'
   | 'BAD_CURRENT'
   | 'SAME_PASSWORD'
@@ -13,6 +15,9 @@ export type ApiErrorCode =
   | 'EXPIRED'
   | 'UPDATE_FAILED'
   | 'VALIDATION_ERROR'
+  | 'AI_PROVIDER_TIMEOUT'
+  | 'AI_PROVIDER_ERROR'
+  | 'NETWORK'
   | 'TIMEOUT'
   | 'UNKNOWN'
 
@@ -79,7 +84,16 @@ export async function pbmFetch<T>(
     if (controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError') {
       throw new ApiError('La solicitud tardó demasiado en responder.', 'TIMEOUT', 408)
     }
-    throw error
+    if (error instanceof TypeError) {
+      throw new ApiError(
+        'No se pudo conectar con el servidor. Verifica red/CORS o disponibilidad del backend.',
+        'NETWORK',
+        0
+      )
+    }
+    throw error instanceof ApiError
+      ? error
+      : new ApiError(error instanceof Error ? error.message : 'Error de red inesperado.', 'UNKNOWN', 0)
   } finally {
     globalThis.clearTimeout(timeout)
   }
