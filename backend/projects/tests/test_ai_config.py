@@ -68,3 +68,25 @@ class AIConfigTestCase(TestCase):
             }
             cfg = load_ai_config(base_dir=base_dir, environ=env)
             self.assertEqual(cfg.api_key, "test_dummy_key")
+
+    def test_load_uses_extended_defaults_for_rate_and_tokens(self):
+        with tempfile.TemporaryDirectory() as td:
+            base_dir = Path(td)
+            env = {
+                EnvVar.ENVIRONMENT: "development",
+                EnvVar.AI_API_KEY: "k",
+                EnvVar.AI_API_URL: "https://example.com/v1",
+                EnvVar.AI_MODEL_NAME: "m",
+            }
+            cfg = load_ai_config(
+                base_dir=base_dir,
+                environ=env,
+                defaults={
+                    EnvVar.AI_TIMEOUT: "60000",
+                    EnvVar.AI_RATE_LIMIT: "120",
+                    EnvVar.AI_MAX_TOKENS: "4096",
+                    EnvVar.AI_TEMPERATURE: "0.2",
+                },
+            )
+            self.assertEqual(cfg.rate_limit_per_min, 120)
+            self.assertEqual(cfg.max_tokens, 4096)

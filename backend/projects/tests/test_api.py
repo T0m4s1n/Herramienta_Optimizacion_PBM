@@ -30,6 +30,7 @@ class ProjectsApiTestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("items", response.json())
         self.assertTrue(any(i["id"] == "report" for i in response.json()["items"]))
+        self.assertTrue(any(i["id"] == "thesis" for i in response.json()["items"]))
 
     def test_list_projects_empty(self):
         response = self.auth.get("/api/projects")
@@ -55,6 +56,26 @@ class ProjectsApiTestCase(TestCase):
         self.assertEqual(project["template"], "report")
         self.assertEqual(project["status"], "draft")
         self.assertIsInstance(project["sections"], list)
+
+    def test_create_project_thesis_creates_expected_sections(self):
+        response = self.auth.post("/api/projects", {"name": "Tesis", "template": "thesis"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        project = response.json()["project"]
+        self.assertEqual(project["template"], "thesis")
+
+        expected_titles = [
+            "PORTADA",
+            "INTRODUCCION",
+            "TABLA DE CONTENIDO",
+            "PLANTEAMIENTO DE PROBLEMA",
+            "JUSTIFICACION",
+            "OBJETIVOS",
+            "METODOLOGIA",
+            "CONCLUSIONES",
+            "BIBLIOGRAFIA",
+        ]
+        actual_titles = [section["title"] for section in project["sections"]]
+        self.assertEqual(actual_titles, expected_titles)
 
     def test_get_update_delete_project_flow(self):
         created = self.auth.post("/api/projects", {"name": "P1", "template": "blank"}, format="json").json()["project"]

@@ -10,6 +10,7 @@ class Project(models.Model):
     TEMPLATE_REPORT = "report"
     TEMPLATE_PROPOSAL = "proposal"
     TEMPLATE_WIKI = "wiki"
+    TEMPLATE_THESIS = "thesis"
     TEMPLATE_MEMO = "memo"
     TEMPLATE_CARTA = "carta"
 
@@ -22,6 +23,7 @@ class Project(models.Model):
         (TEMPLATE_REPORT, "report"),
         (TEMPLATE_PROPOSAL, "proposal"),
         (TEMPLATE_WIKI, "wiki"),
+        (TEMPLATE_THESIS, "thesis"),
         (TEMPLATE_MEMO, "memo"),
         (TEMPLATE_CARTA, "carta"),
     ]

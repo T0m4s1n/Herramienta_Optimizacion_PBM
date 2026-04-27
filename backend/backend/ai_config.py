@@ -153,8 +153,8 @@ def reload_ai_config() -> AIConfig:
             base_dir=base_dir,
             defaults={
                 EnvVar.AI_TIMEOUT: "60000",
-                EnvVar.AI_RATE_LIMIT: "60",
-                EnvVar.AI_MAX_TOKENS: "1024",
+                EnvVar.AI_RATE_LIMIT: "120",
+                EnvVar.AI_MAX_TOKENS: "4096",
                 EnvVar.AI_TEMPERATURE: "0.2",
             },
         )

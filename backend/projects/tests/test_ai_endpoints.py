@@ -114,6 +114,27 @@ class ProjectAIEndpointsTestCase(TestCase):
         first = next(iter(sse.streaming_content)).decode("utf-8")
         self.assertIn("event: completed", first)
 
+    def test_prepare_events_snapshot_job_started(self):
+        project = self.create_project()
+        pid = project["id"]
+        self.auth.put(f"/api/projects/{pid}/requirements", {"objetivo": "O", "contexto": "C"}, format="json")
+
+        with patch("projects.ai_views.enqueue_prepare_job") as enqueue:
+            enqueue.return_value = None
+            r1 = self.auth.post(f"/api/projects/{pid}/prepare", format="json")
+            job_id = r1.json()["job"]["id"]
+
+        PrepareJob.objects.filter(id=job_id).update(
+            status=PrepareJob.STATUS_RUNNING,
+            phase=PrepareJob.PHASE_RECEIVE,
+            progress=0,
+            message="Iniciando",
+        )
+        sse = self.auth.get(f"/api/projects/{pid}/prepare/events", HTTP_ACCEPT="text/event-stream")
+        self.assertEqual(sse.status_code, status.HTTP_200_OK)
+        first = next(iter(sse.streaming_content)).decode("utf-8")
+        self.assertIn("event: job_started", first)
+
     def test_ai_messages_selection_validation(self):
         project = self.create_project()
         pid = project["id"]
@@ -139,6 +160,38 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertEqual(res.status_code, status.HTTP_200_OK)
             self.assertEqual(res.json()["message"]["status"], "done")
             self.assertEqual(res.json()["message"]["response"], "Respuesta IA")
+
+    def test_ai_messages_async_returns_accepted_with_message_shape(self):
+        project = self.create_project()
+        pid = project["id"]
+
+        with patch("projects.ai_views.enqueue_ai_message") as enqueue:
+            enqueue.return_value = None
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/messages?async=1",
+                {"prompt": "Hola async", "scope": {"mode": "document"}},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_202_ACCEPTED)
+            self.assertIn("message", res.json())
+            self.assertIn("id", res.json()["message"])
+            self.assertIn("response", res.json()["message"])
+            self.assertEqual(res.json()["message"]["status"], "queued")
+
+    def test_ai_messages_sync_accepts_long_prompt(self):
+        project = self.create_project()
+        pid = project["id"]
+        long_prompt = "Contenido largo. " * 1200
+
+        with patch("projects.ai_messages.chat_completion") as chat:
+            chat.return_value = AIProviderResult(text="Respuesta extensa")
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/messages",
+                {"prompt": long_prompt, "scope": {"mode": "document"}},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertEqual(res.json()["message"]["response"], "Respuesta extensa")
 
     def test_ai_rate_limit_enforced(self):
         import os
