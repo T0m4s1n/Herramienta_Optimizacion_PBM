@@ -15,6 +15,8 @@ import {
   streamPrepareEvents,
 } from '@/lib/projectApi'
 import { getGenerationPreferences } from '@/lib/generationPreferences'
+import { ApiError } from '@/lib/pbmApi'
+import { projectHasRequiredBrief } from '@/lib/projectBrief'
 
 type Phase = {
   id: string
@@ -62,6 +64,22 @@ export default function PreparandoProyectoPage() {
   const [completedSections, setCompletedSections] = useState(0)
   const [totalSections, setTotalSections] = useState(0)
   const composingRef = useRef(false)
+  const cancelledByErrorRef = useRef(false)
+  const pollingIntervalRef = useRef<number | undefined>(undefined)
+  const stopStreamRef = useRef<(() => void) | null>(null)
+
+  const cancelProcess = useCallback((message: string) => {
+    cancelledByErrorRef.current = true
+    if (pollingIntervalRef.current) {
+      window.clearInterval(pollingIntervalRef.current)
+      pollingIntervalRef.current = undefined
+    }
+    stopStreamRef.current?.()
+    stopStreamRef.current = null
+    setPrepareFailed(message)
+    setStatusMessage('Proceso cancelado por error.')
+    setActiveStageLabel('cancelado')
+  }, [])
 
   const extractMarkdown = useCallback((raw: string) => {
     const fenced = raw.match(/```(?:markdown|md)?\s*([\s\S]*?)```/i)
@@ -69,6 +87,7 @@ export default function PreparandoProyectoPage() {
   }, [])
 
   const composeDocumentBySections = useCallback(async () => {
+    if (cancelledByErrorRef.current) return false
     const project = await getProject(projectId)
     if (!project?.sections?.length) return true
 
@@ -94,6 +113,7 @@ export default function PreparandoProyectoPage() {
     const generationPrefs = getGenerationPreferences(projectId)
     const extensiveMode = !!generationPrefs.extensiveMode
     const sectionReasoningEffort: ReasoningEffort = extensiveMode ? 'high' : 'low'
+    const sectionRequestTimeoutMs = extensiveMode ? 240000 : 120000
 
     const countWords = (text: string) =>
       (text || '')
@@ -126,7 +146,47 @@ export default function PreparandoProyectoPage() {
       return { title: nextTitle, body: cleaned || contentSource }
     }
 
+    const sendAiMessageWithRetry = async (
+      prompt: string,
+      preferredEffort: ReasoningEffort,
+      sectionLabel: string
+    ) => {
+      const fallbackChain: ReasoningEffort[] = []
+      const addIfMissing = (effort: ReasoningEffort) => {
+        if (!fallbackChain.includes(effort)) fallbackChain.push(effort)
+      }
+      addIfMissing(preferredEffort)
+      addIfMissing('medium')
+      addIfMissing('low')
+      addIfMissing('minimal')
+      addIfMissing('none')
+
+      let lastError: unknown = null
+      for (let attempt = 0; attempt < fallbackChain.length; attempt += 1) {
+        const effort = fallbackChain[attempt]
+        try {
+          if (attempt > 0) {
+            setStatusMessage(
+              `Reintentando generación de ${sectionLabel} con modo ${effort} (${attempt + 1}/${fallbackChain.length})…`
+            )
+          }
+          return await sendAiEditMessage({
+            projectId,
+            prompt,
+            reasoning: { effort },
+            timeoutMs: sectionRequestTimeoutMs,
+          })
+        } catch (error) {
+          lastError = error
+          const isTimeout = error instanceof ApiError && error.code === 'TIMEOUT'
+          if (!isTimeout || attempt === fallbackChain.length - 1) break
+        }
+      }
+      throw lastError
+    }
+
     for (let i = 0; i < sections.length; i += 1) {
+      if (cancelledByErrorRef.current) return false
       const section = sections[i]
       const existing = section.body.trim()
 
@@ -157,6 +217,7 @@ export default function PreparandoProyectoPage() {
 
       let workingBody = existing
       for (let s = 0; s < stages.length; s += 1) {
+        if (cancelledByErrorRef.current) return false
         const stage = stages[s]
         setStatusMessage(
           `Redactando ${section.title} · ${stage.label} (${s + 1}/${stages.length})`
@@ -180,11 +241,7 @@ export default function PreparandoProyectoPage() {
           .filter(Boolean)
           .join('\n')
 
-        const message = await sendAiEditMessage({
-          projectId,
-          prompt,
-          reasoning: { effort: sectionReasoningEffort },
-        })
+        const message = await sendAiMessageWithRetry(prompt, sectionReasoningEffort, section.title)
         const generated = extractAiSectionPayload(message.response || '', section.title)
         if (generated.body) {
           section.title = generated.title
@@ -201,6 +258,7 @@ export default function PreparandoProyectoPage() {
         (countWords(workingBody) < minWords || countParagraphs(workingBody) < minParagraphs) &&
         extraPass < (extensiveMode ? 4 : 1)
       ) {
+        if (cancelledByErrorRef.current) return false
         extraPass += 1
         setStatusMessage(
           `Extendiendo ${section.title} (${extraPass}/${extensiveMode ? 4 : 1}) para mayor profundidad…`
@@ -216,11 +274,7 @@ export default function PreparandoProyectoPage() {
         ]
           .filter(Boolean)
           .join('\n')
-        const extra = await sendAiEditMessage({
-          projectId,
-          prompt,
-          reasoning: { effort: sectionReasoningEffort },
-        })
+        const extra = await sendAiMessageWithRetry(prompt, sectionReasoningEffort, section.title)
         const expanded = extractAiSectionPayload(extra.response || '', section.title)
         if (expanded.body && countWords(expanded.body) >= countWords(workingBody)) {
           section.title = expanded.title
@@ -243,13 +297,13 @@ export default function PreparandoProyectoPage() {
   }, [extractMarkdown, projectId])
 
   const finalizeDraftAndOpenEditor = useCallback(async () => {
-    if (composingRef.current) return
+    if (composingRef.current || cancelledByErrorRef.current) return
     composingRef.current = true
     try {
       setStatusMessage('Generando borrador final por secciones…')
       const ok = await composeDocumentBySections()
       if (!ok) {
-        setPrepareFailed('No se pudo generar el borrador por secciones.')
+        cancelProcess('No se pudo generar el borrador por secciones.')
         return
       }
       setActiveSectionLabel('Finalizado')
@@ -257,13 +311,13 @@ export default function PreparandoProyectoPage() {
       setProgress(100)
       router.replace(`/proyectos/${projectId}/editar`)
     } catch (error) {
-      setPrepareFailed(
+      cancelProcess(
         error instanceof Error ? error.message : 'Error al generar contenido por secciones.'
       )
     } finally {
       composingRef.current = false
     }
-  }, [composeDocumentBySections, projectId, router])
+  }, [cancelProcess, composeDocumentBySections, projectId, router])
 
   useEffect(() => {
     const load = async () => {
@@ -278,13 +332,15 @@ export default function PreparandoProyectoPage() {
       }
       try {
         const requirements = await getProjectRequirementsStatus(projectId)
-        if (!requirements.hasRequirements) {
+        if (!requirements.hasRequirements && !projectHasRequiredBrief(project)) {
           router.replace(`/proyectos/${projectId}/requisitos`)
           return
         }
       } catch {
-        router.replace(`/proyectos/${projectId}/requisitos`)
-        return
+        if (!projectHasRequiredBrief(project)) {
+          router.replace(`/proyectos/${projectId}/requisitos`)
+          return
+        }
       }
       setProjectName(project.name)
       setBooting(false)
@@ -295,26 +351,28 @@ export default function PreparandoProyectoPage() {
   useEffect(() => {
     if (booting || showIntro) return
     let cancelled = false
-    let intervalId: number | undefined
-    let stopStream: (() => void) | null = null
+    cancelledByErrorRef.current = false
+    pollingIntervalRef.current = undefined
+    stopStreamRef.current = null
     const startPollingFallback = () => {
-      intervalId = window.setInterval(async () => {
-        if (cancelled) return
+      pollingIntervalRef.current = window.setInterval(async () => {
+        if (cancelled || cancelledByErrorRef.current) return
         try {
           const job = await getPrepareStatus(projectId)
-          if (cancelled) return
+          if (cancelled || cancelledByErrorRef.current) return
           setProgress(Math.max(0, Math.min(100, job.progress || 0)))
           setStatusMessage(job.message || 'Procesando...')
           if (job.status === 'done') {
-            window.clearInterval(intervalId)
+            if (pollingIntervalRef.current) {
+              window.clearInterval(pollingIntervalRef.current)
+              pollingIntervalRef.current = undefined
+            }
             void finalizeDraftAndOpenEditor()
           } else if (job.status === 'failed' || job.status === 'cancelled') {
-            window.clearInterval(intervalId)
-            setPrepareFailed(job.message || 'La preparación IA falló.')
+            cancelProcess(job.message || 'La preparación IA falló.')
           }
         } catch (error) {
-          window.clearInterval(intervalId)
-          setPrepareFailed(error instanceof Error ? error.message : 'No se pudo consultar la preparación.')
+          cancelProcess(error instanceof Error ? error.message : 'No se pudo consultar la preparación.')
         }
       }, 1200)
     }
@@ -324,17 +382,23 @@ export default function PreparandoProyectoPage() {
         const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'medium'
         const createdJob = await createPrepareJob(projectId, {
           reasoning: { effort: prepareReasoningEffort },
+          timeoutMs: 45000,
         })
         setStatusMessage(createdJob.message || 'Preparando...')
         setProgress(Math.max(0, Math.min(100, createdJob.progress || 0)))
       } catch (error) {
-        setPrepareFailed(error instanceof Error ? error.message : 'No se pudo iniciar la preparación.')
+        if (error instanceof ApiError && error.code === 'REQUIREMENTS_REQUIRED') {
+          setStatusMessage('Continuando con composición por secciones…')
+          void finalizeDraftAndOpenEditor()
+          return
+        }
+        cancelProcess(error instanceof Error ? error.message : 'No se pudo iniciar la preparación.')
         return
       }
       try {
-        stopStream = await streamPrepareEvents(projectId, {
+        stopStreamRef.current = await streamPrepareEvents(projectId, {
           onEvent: (event, payload) => {
-            if (cancelled) return
+            if (cancelled || cancelledByErrorRef.current) return
             if (typeof payload.progress === 'number') {
               setProgress(Math.max(0, Math.min(100, payload.progress)))
             }
@@ -343,24 +407,28 @@ export default function PreparandoProyectoPage() {
               void finalizeDraftAndOpenEditor()
             }
             if (event === 'failed') {
-              setPrepareFailed(payload.message || 'La preparación IA falló.')
+              cancelProcess(payload.message || 'La preparación IA falló.')
             }
           },
           onError: () => {
-            if (!cancelled) startPollingFallback()
+            if (!cancelled && !cancelledByErrorRef.current) startPollingFallback()
           },
         })
       } catch {
-        startPollingFallback()
+        if (!cancelledByErrorRef.current) startPollingFallback()
       }
     }
     void run()
     return () => {
       cancelled = true
-      if (intervalId) window.clearInterval(intervalId)
-      stopStream?.()
+      if (pollingIntervalRef.current) {
+        window.clearInterval(pollingIntervalRef.current)
+        pollingIntervalRef.current = undefined
+      }
+      stopStreamRef.current?.()
+      stopStreamRef.current = null
     }
-  }, [booting, finalizeDraftAndOpenEditor, projectId, router, showIntro])
+  }, [booting, cancelProcess, finalizeDraftAndOpenEditor, projectId, router, showIntro])
 
   const activePhaseIndex = useMemo(() => {
     return Math.min(

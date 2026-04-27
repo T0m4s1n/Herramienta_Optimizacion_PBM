@@ -439,6 +439,11 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   ].join('\n')
  }, [])
 
+const markDirty = useCallback(() => {
+ dirtyGenerationRef.current += 1
+ setDirty(true)
+}, [])
+
  const syncTableOfContentsSection = useCallback(
   (baseSections: ProjectSection[], options?: { persistChange?: boolean }) => {
    const tocIndex = baseSections.findIndex((s) => isTableOfContentsTitle(s.title))
@@ -517,11 +522,6 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   dirtyGenerationRef.current = 0
   setDirty(false)
  }, [projectId])
-
- const markDirty = useCallback(() => {
-  dirtyGenerationRef.current += 1
-  setDirty(true)
- }, [])
 
  useEffect(() => {
   void load()

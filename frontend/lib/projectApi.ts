@@ -135,11 +135,15 @@ export async function deleteRequirementAttachment(projectId: string, attachmentI
   })
 }
 
-export async function createPrepareJob(projectId: string, options?: { reasoning?: ReasoningPayload }) {
+export async function createPrepareJob(
+  projectId: string,
+  options?: { reasoning?: ReasoningPayload; timeoutMs?: number }
+) {
   const payload = options?.reasoning?.effort ? { reasoning: { effort: options.reasoning.effort } } : {}
   const data = await pbmFetch<{ job: PrepareJob }>(`/api/projects/${encodeURIComponent(projectId)}/prepare`, {
     method: 'POST',
     body: JSON.stringify(payload),
+    timeoutMs: options?.timeoutMs,
   })
   return data.job
 }
@@ -154,6 +158,7 @@ export async function sendAiEditMessage(input: {
   prompt: string
   selectedText?: string
   reasoning?: ReasoningPayload
+  timeoutMs?: number
 }) {
   const payload = {
     prompt: input.prompt,
@@ -167,6 +172,7 @@ export async function sendAiEditMessage(input: {
     {
       method: 'POST',
       body: JSON.stringify(payload),
+      timeoutMs: input.timeoutMs,
     }
   )
   return data.message

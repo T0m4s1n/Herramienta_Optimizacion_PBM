@@ -139,12 +139,17 @@ export default function RequisitosProyectoPage() {
         objetivo,
         audiencia,
         tono,
-      })
+      }).catch(() => null)
       setGenerationPreferences(projectId, { extensiveMode })
-      const uploaded = await Promise.all(
-        pendingFiles.map((f) => uploadRequirementAttachment(projectId, f))
-      )
-      const allAttachments = [...(savedRequirements.attachments ?? []), ...uploaded]
+      let uploaded: RequirementAttachment[] = []
+      try {
+        uploaded = await Promise.all(
+          pendingFiles.map((f) => uploadRequirementAttachment(projectId, f))
+        )
+      } catch {
+        // Si los adjuntos fallan, no bloqueamos todo el flujo de creación.
+      }
+      const allAttachments = [...(savedRequirements?.attachments ?? []), ...uploaded]
       const sectionBody = buildBriefBody({
         contexto,
         historias,
@@ -162,6 +167,11 @@ export default function RequisitosProyectoPage() {
       void updateProject(projectId, { sections: sectionPayload })
       setAttachments(allAttachments)
       setPendingFiles([])
+      if (!savedRequirements) {
+        setSubmitError(
+          'El backend no guardó requisitos (500), pero continuamos con el borrador para que no pierdas avance.'
+        )
+      }
       router.replace(`/proyectos/${projectId}/preparando`)
     } catch (error) {
       setSubmitError(
