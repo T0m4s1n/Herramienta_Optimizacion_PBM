@@ -4,7 +4,9 @@ import time
 from django.db import close_old_connections, transaction
 from django.utils import timezone
 
-from .ai_provider import AIProviderError, chat_completion
+from backend.ai_config import get_ai_config
+
+from .ai_provider import AIProviderError, reasoning_completion
 from .models import PrepareJob, Project, ProjectSection
 
 
@@ -51,9 +53,12 @@ def _user_prompt_for_prepare(project: Project) -> str:
     if req is not None:
         attachments = list(req.attachments.all())
 
+    section_titles = [section.title for section in project.sections.order_by("id").all()]
     parts = [
         f"Proyecto: {project.name}",
         f"Template: {project.template}",
+        "Genera el documento completo en markdown usando encabezados H2 para cada sección exacta en este orden:",
+        *[f"- {title}" for title in section_titles],
         "Requisitos:",
         f"- objetivo: {getattr(req, 'objetivo', '')}",
         f"- contexto: {getattr(req, 'contexto', '')}",
@@ -103,7 +108,13 @@ def run_prepare_job(job_id):
         time.sleep(0.05)
 
         _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DRAFT, progress=80, message="Generando borrador")
-        result = chat_completion(system=_system_prompt_for_prepare(job.project), user=_user_prompt_for_prepare(job.project))
+        cfg = get_ai_config()
+        result = reasoning_completion(
+            system=_system_prompt_for_prepare(job.project),
+            user=_user_prompt_for_prepare(job.project),
+            model=cfg.prepare_model_name,
+            reasoning_effort=cfg.prepare_reasoning_effort,
+        )
 
         with transaction.atomic():
             project = Project.objects.select_for_update().get(id=job.project_id)

@@ -17,6 +17,8 @@ class EnvVar(StrEnum):
     AI_RATE_LIMIT = "AI_RATE_LIMIT"
     AI_MAX_TOKENS = "AI_MAX_TOKENS"
     AI_TEMPERATURE = "AI_TEMPERATURE"
+    AI_PREPARE_MODEL_NAME = "AI_PREPARE_MODEL_NAME"
+    AI_PREPARE_REASONING_EFFORT = "AI_PREPARE_REASONING_EFFORT"
     ENVIRONMENT = "ENVIRONMENT"
 
 
@@ -33,6 +35,8 @@ class AIConfig:
     rate_limit_per_min: int
     max_tokens: int
     temperature: float
+    prepare_model_name: str
+    prepare_reasoning_effort: str
     environment: str
 
 
@@ -114,6 +118,14 @@ def load_ai_config(
     rate_limit = _parse_int(EnvVar.AI_RATE_LIMIT, pick(EnvVar.AI_RATE_LIMIT) or "", min_value=1, max_value=60_000)
     max_tokens = _parse_int(EnvVar.AI_MAX_TOKENS, pick(EnvVar.AI_MAX_TOKENS) or "", min_value=1, max_value=1_000_000)
     temperature = _parse_float(EnvVar.AI_TEMPERATURE, pick(EnvVar.AI_TEMPERATURE) or "", min_value=0.0, max_value=1.0)
+    prepare_model_name = (pick(EnvVar.AI_PREPARE_MODEL_NAME) or model_name).strip()
+    prepare_reasoning_effort = (pick(EnvVar.AI_PREPARE_REASONING_EFFORT) or "high").strip().lower()
+    allowed_efforts = {"none", "minimal", "low", "medium", "high", "xhigh"}
+    if prepare_reasoning_effort not in allowed_efforts:
+        raise ConfigError(
+            f"{EnvVar.AI_PREPARE_REASONING_EFFORT} must be one of: "
+            + ", ".join(sorted(allowed_efforts))
+        )
 
     environment = (pick(EnvVar.ENVIRONMENT) or "").lower()
     if environment not in ("development", "staging", "production"):
@@ -127,6 +139,8 @@ def load_ai_config(
         rate_limit_per_min=rate_limit,
         max_tokens=max_tokens,
         temperature=temperature,
+        prepare_model_name=prepare_model_name,
+        prepare_reasoning_effort=prepare_reasoning_effort,
         environment=environment,
     )
 
@@ -156,6 +170,8 @@ def reload_ai_config() -> AIConfig:
                 EnvVar.AI_RATE_LIMIT: "120",
                 EnvVar.AI_MAX_TOKENS: "4096",
                 EnvVar.AI_TEMPERATURE: "0.2",
+                EnvVar.AI_PREPARE_MODEL_NAME: "gpt-5.5-pro",
+                EnvVar.AI_PREPARE_REASONING_EFFORT: "high",
             },
         )
         _cached_mtimes = _dotenv_mtimes(base_dir)

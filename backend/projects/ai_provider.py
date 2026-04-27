@@ -27,6 +27,17 @@ def _endpoint_for_chat_completions(api_url: str) -> str:
     return base
 
 
+def _endpoint_for_responses(api_url: str) -> str:
+    base = api_url.rstrip("/")
+    if base.endswith("/v1"):
+        return base + "/responses"
+    if base.endswith("/responses"):
+        return base
+    if base.endswith("/chat/completions"):
+        return base.rsplit("/", 2)[0] + "/responses"
+    return base
+
+
 def chat_completion(*, system: str, user: str) -> AIProviderResult:
     cfg = get_ai_config()
     endpoint = _endpoint_for_chat_completions(cfg.api_url)
@@ -77,3 +88,51 @@ def chat_completion(*, system: str, user: str) -> AIProviderResult:
     if not isinstance(content, str):
         content = raw.strip()
     return AIProviderResult(text=content.strip())
+
+
+def reasoning_completion(*, system: str, user: str, model: str, reasoning_effort: str) -> AIProviderResult:
+    cfg = get_ai_config()
+    endpoint = _endpoint_for_responses(cfg.api_url)
+    payload = {
+        "model": model,
+        "reasoning": {"effort": reasoning_effort},
+        "input": [
+            {
+                "role": "system",
+                "content": [{"type": "input_text", "text": system}],
+            },
+            {
+                "role": "user",
+                "content": [{"type": "input_text", "text": user}],
+            },
+        ],
+    }
+
+    body = json.dumps(payload).encode("utf-8")
+    req = Request(
+        endpoint,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {cfg.api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        with urlopen(req, timeout=cfg.timeout_ms / 1000.0) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except HTTPError as e:
+        raise AIProviderError("AI_PROVIDER_ERROR", "AI provider error") from e
+    except (URLError, socket.timeout, TimeoutError) as e:
+        raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider timeout") from e
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return AIProviderResult(text=raw.strip())
+
+    output_text = data.get("output_text") if isinstance(data, dict) else None
+    if isinstance(output_text, str) and output_text.strip():
+        return AIProviderResult(text=output_text.strip())
+    return AIProviderResult(text=raw.strip())
