@@ -59,6 +59,12 @@ export type AiMessageResponse = {
   errorCode: string | null
 }
 
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+
+type ReasoningPayload = {
+  effort?: ReasoningEffort
+}
+
 export async function getProjectRequirements(projectId: string): Promise<ProjectRequirements | null> {
   try {
     const data = await pbmFetch<{ requirements: ProjectRequirements }>(
@@ -129,9 +135,11 @@ export async function deleteRequirementAttachment(projectId: string, attachmentI
   })
 }
 
-export async function createPrepareJob(projectId: string) {
+export async function createPrepareJob(projectId: string, options?: { reasoning?: ReasoningPayload }) {
+  const payload = options?.reasoning?.effort ? { reasoning: { effort: options.reasoning.effort } } : {}
   const data = await pbmFetch<{ job: PrepareJob }>(`/api/projects/${encodeURIComponent(projectId)}/prepare`, {
     method: 'POST',
+    body: JSON.stringify(payload),
   })
   return data.job
 }
@@ -145,12 +153,14 @@ export async function sendAiEditMessage(input: {
   projectId: string
   prompt: string
   selectedText?: string
+  reasoning?: ReasoningPayload
 }) {
   const payload = {
     prompt: input.prompt,
     scope: input.selectedText?.trim()
       ? { mode: 'selection' as const, selectedText: input.selectedText.trim() }
       : { mode: 'document' as const },
+    ...(input.reasoning?.effort ? { reasoning: { effort: input.reasoning.effort } } : {}),
   }
   const data = await pbmFetch<{ message: AiMessageResponse }>(
     `/api/projects/${encodeURIComponent(input.projectId)}/ai/messages`,

@@ -26,6 +26,8 @@ from .prepare_jobs import enqueue_prepare_job
 from .rate_limit import check_rate_limit
 from .renderers import EventStreamRenderer
 
+ALLOWED_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh"}
+
 
 def _iso(dt: datetime | None) -> str | None:
     if dt is None:
@@ -116,6 +118,20 @@ def _serialize_message(message: AIMessage) -> dict:
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+def _parse_reasoning_effort(payload: dict) -> str | None:
+    reasoning = payload.get("reasoning")
+    if reasoning is None:
+        return None
+    if not isinstance(reasoning, dict):
+        raise ValueError("reasoning must be an object")
+    effort = (reasoning.get("effort") or "").strip().lower()
+    if not effort:
+        return None
+    if effort not in ALLOWED_REASONING_EFFORTS:
+        raise ValueError("Invalid reasoning effort")
+    return effort
 
 
 class ProjectRequirementsView(APIView):
@@ -248,6 +264,12 @@ class ProjectPrepareView(APIView):
                 details=status_info,
             )
 
+        payload = request.data or {}
+        try:
+            reasoning_effort = _parse_reasoning_effort(payload)
+        except ValueError as e:
+            return error_response("VALIDATION_ERROR", str(e), status.HTTP_400_BAD_REQUEST)
+
         cfg = get_ai_config()
         ok = check_rate_limit(key=f"{request.user.id}:prepare", limit_per_minute=cfg.rate_limit_per_min)
         if not ok:
@@ -267,6 +289,7 @@ class ProjectPrepareView(APIView):
             phase=PrepareJob.PHASE_RECEIVE,
             progress=0,
             message="En cola",
+            reasoning_effort=reasoning_effort or "",
         )
         enqueue_prepare_job(job.id)
         return Response({"job": _serialize_job(job)}, status=status.HTTP_202_ACCEPTED)
@@ -425,6 +448,10 @@ class ProjectAIMessageListCreateView(APIView):
             return error_response("AI_MESSAGE_INVALID_SCOPE", "Invalid scope", status.HTTP_400_BAD_REQUEST)
         if mode == AIMessage.SCOPE_SELECTION and not selected_text:
             return error_response("AI_MESSAGE_INVALID_SCOPE", "selectedText is required for selection scope", status.HTTP_400_BAD_REQUEST)
+        try:
+            reasoning_effort = _parse_reasoning_effort(payload)
+        except ValueError as e:
+            return error_response("VALIDATION_ERROR", str(e), status.HTTP_400_BAD_REQUEST)
 
         cfg = get_ai_config()
         ok = check_rate_limit(key=f"{request.user.id}:ai_messages", limit_per_minute=cfg.rate_limit_per_min)
@@ -438,6 +465,7 @@ class ProjectAIMessageListCreateView(APIView):
             scope_mode=mode,
             selected_text=selected_text,
             status=AIMessage.STATUS_QUEUED,
+            reasoning_effort=reasoning_effort or "",
         )
 
         async_mode = (request.query_params.get("async") or "").lower() in ("1", "true", "yes")

@@ -98,6 +98,34 @@ class ProjectAIEndpointsTestCase(TestCase):
             job2 = r2.json()["job"]["id"]
             self.assertEqual(job1, job2)
 
+    def test_prepare_accepts_reasoning_effort_payload(self):
+        project = self.create_project()
+        pid = project["id"]
+        self.auth.put(f"/api/projects/{pid}/requirements", {"objetivo": "O", "contexto": "C"}, format="json")
+
+        with patch("projects.ai_views.enqueue_prepare_job") as enqueue:
+            enqueue.return_value = None
+            res = self.auth.post(
+                f"/api/projects/{pid}/prepare",
+                {"reasoning": {"effort": "low"}},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_202_ACCEPTED)
+            job = PrepareJob.objects.get(id=res.json()["job"]["id"])
+            self.assertEqual(job.reasoning_effort, "low")
+
+    def test_prepare_rejects_invalid_reasoning_effort(self):
+        project = self.create_project()
+        pid = project["id"]
+        self.auth.put(f"/api/projects/{pid}/requirements", {"objetivo": "O", "contexto": "C"}, format="json")
+        res = self.auth.post(
+            f"/api/projects/{pid}/prepare",
+            {"reasoning": {"effort": "ultra"}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res.json()["error"]["code"], "VALIDATION_ERROR")
+
     def test_prepare_events_snapshot_completed(self):
         project = self.create_project()
         pid = project["id"]
@@ -160,6 +188,34 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertEqual(res.status_code, status.HTTP_200_OK)
             self.assertEqual(res.json()["message"]["status"], "done")
             self.assertEqual(res.json()["message"]["response"], "Respuesta IA")
+
+    def test_ai_messages_accepts_reasoning_effort_payload(self):
+        project = self.create_project()
+        pid = project["id"]
+
+        with patch("projects.ai_messages.reasoning_completion") as reasoning:
+            reasoning.return_value = AIProviderResult(text="Respuesta IA")
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/messages",
+                {"prompt": "Hola", "scope": {"mode": "document"}, "reasoning": {"effort": "low"}},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            from projects.models import AIMessage
+
+            message = AIMessage.objects.get(id=res.json()["message"]["id"])
+            self.assertEqual(message.reasoning_effort, "low")
+
+    def test_ai_messages_rejects_invalid_reasoning_effort(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/messages",
+            {"prompt": "Hola", "scope": {"mode": "document"}, "reasoning": {"effort": "invalid"}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res.json()["error"]["code"], "VALIDATION_ERROR")
 
     def test_ai_messages_async_returns_accepted_with_message_shape(self):
         project = self.create_project()

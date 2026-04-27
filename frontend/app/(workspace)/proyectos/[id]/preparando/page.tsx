@@ -10,6 +10,7 @@ import {
   getPrepareStatus,
   getProjectRequirements,
   getProjectRequirementsStatus,
+  type ReasoningEffort,
   sendAiEditMessage,
   streamPrepareEvents,
 } from '@/lib/projectApi'
@@ -92,6 +93,7 @@ export default function PreparandoProyectoPage() {
 
     const generationPrefs = getGenerationPreferences(projectId)
     const extensiveMode = !!generationPrefs.extensiveMode
+    const sectionReasoningEffort: ReasoningEffort = extensiveMode ? 'high' : 'low'
 
     const countWords = (text: string) =>
       (text || '')
@@ -178,7 +180,11 @@ export default function PreparandoProyectoPage() {
           .filter(Boolean)
           .join('\n')
 
-        const message = await sendAiEditMessage({ projectId, prompt })
+        const message = await sendAiEditMessage({
+          projectId,
+          prompt,
+          reasoning: { effort: sectionReasoningEffort },
+        })
         const generated = extractAiSectionPayload(message.response || '', section.title)
         if (generated.body) {
           section.title = generated.title
@@ -210,7 +216,11 @@ export default function PreparandoProyectoPage() {
         ]
           .filter(Boolean)
           .join('\n')
-        const extra = await sendAiEditMessage({ projectId, prompt })
+        const extra = await sendAiEditMessage({
+          projectId,
+          prompt,
+          reasoning: { effort: sectionReasoningEffort },
+        })
         const expanded = extractAiSectionPayload(extra.response || '', section.title)
         if (expanded.body && countWords(expanded.body) >= countWords(workingBody)) {
           section.title = expanded.title
@@ -310,7 +320,11 @@ export default function PreparandoProyectoPage() {
     }
     const run = async () => {
       try {
-        const createdJob = await createPrepareJob(projectId)
+        const generationPrefs = getGenerationPreferences(projectId)
+        const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'medium'
+        const createdJob = await createPrepareJob(projectId, {
+          reasoning: { effort: prepareReasoningEffort },
+        })
         setStatusMessage(createdJob.message || 'Preparando...')
         setProgress(Math.max(0, Math.min(100, createdJob.progress || 0)))
       } catch (error) {

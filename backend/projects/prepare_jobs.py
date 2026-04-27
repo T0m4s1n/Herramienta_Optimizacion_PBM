@@ -113,7 +113,7 @@ def run_prepare_job(job_id):
             system=_system_prompt_for_prepare(job.project),
             user=_user_prompt_for_prepare(job.project),
             model=cfg.prepare_model_name,
-            reasoning_effort=cfg.prepare_reasoning_effort,
+            reasoning_effort=(job.reasoning_effort or cfg.prepare_reasoning_effort),
         )
 
         with transaction.atomic():

@@ -136,6 +136,7 @@ class PrepareJob(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     error_code = models.CharField(max_length=80, null=True, blank=True)
+    reasoning_effort = models.CharField(max_length=20, blank=True)
 
 
 class AIMessage(models.Model):
@@ -180,4 +181,5 @@ class AIMessage(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     error_code = models.CharField(max_length=80, null=True, blank=True)
+    reasoning_effort = models.CharField(max_length=20, blank=True)
 
