@@ -67,6 +67,10 @@ def chat_completion(*, system: str, user: str) -> AIProviderResult:
             raw = resp.read().decode("utf-8", errors="replace")
     except HTTPError as e:
         raise AIProviderError("AI_PROVIDER_ERROR", "AI provider error") from e
+    except SystemExit as e:
+        # Gunicorn can interrupt long blocking calls by raising SystemExit in the worker.
+        # Normalize it so the request fails gracefully instead of killing the worker mid-response.
+        raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider aborted by worker timeout") from e
     except (URLError, socket.timeout, TimeoutError) as e:
         raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider timeout") from e
 
@@ -124,6 +128,10 @@ def reasoning_completion(*, system: str, user: str, model: str, reasoning_effort
             raw = resp.read().decode("utf-8", errors="replace")
     except HTTPError as e:
         raise AIProviderError("AI_PROVIDER_ERROR", "AI provider error") from e
+    except SystemExit as e:
+        # Gunicorn can interrupt long blocking calls by raising SystemExit in the worker.
+        # Normalize it so the request fails gracefully instead of killing the worker mid-response.
+        raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider aborted by worker timeout") from e
     except (URLError, socket.timeout, TimeoutError) as e:
         raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider timeout") from e
 

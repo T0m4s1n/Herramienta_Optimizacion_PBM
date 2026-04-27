@@ -63,6 +63,13 @@ def run_ai_message(message_id):
             error_code="AI_PROVIDER_ERROR",
             updated_at=timezone.now(),
         )
+    except BaseException:
+        # Last-resort guard against non-Exception aborts (e.g. SystemExit injected by worker timeout).
+        AIMessage.objects.filter(id=message_id).update(
+            status=AIMessage.STATUS_FAILED,
+            error_code="AI_PROVIDER_TIMEOUT",
+            updated_at=timezone.now(),
+        )
 
 
 def enqueue_ai_message(message_id):
