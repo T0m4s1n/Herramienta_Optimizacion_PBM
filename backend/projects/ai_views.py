@@ -14,7 +14,7 @@ from rest_framework.views import APIView
 
 from backend.ai_config import get_ai_config
 
-from .ai_messages import enqueue_ai_message, run_ai_message
+from .ai_messages import _system_prompt_for_chat, _user_prompt_for_message, enqueue_ai_message, run_ai_message
 from .api_utils import error_response, get_project_for_user
 from .models import (
     AIMessage,
@@ -23,6 +23,7 @@ from .models import (
     RequirementAttachment,
 )
 from .prepare_jobs import enqueue_prepare_job
+from .ai_provider import AIProviderError, chat_completion_stream, reasoning_completion_stream
 from .rate_limit import check_rate_limit
 from .renderers import EventStreamRenderer
 
@@ -469,6 +470,78 @@ class ProjectAIMessageListCreateView(APIView):
         )
 
         async_mode = (request.query_params.get("async") or "").lower() in ("1", "true", "yes")
+        stream_mode = (request.query_params.get("stream") or "").lower() in ("1", "true", "yes")
+
+        if stream_mode:
+            if async_mode:
+                return error_response(
+                    "VALIDATION_ERROR",
+                    "async and stream modes are mutually exclusive",
+                    status.HTTP_400_BAD_REQUEST,
+                )
+
+            def stream():
+                AIMessage.objects.filter(id=message.id).update(status=AIMessage.STATUS_RUNNING, updated_at=timezone.now())
+                yield _sse("message_started", {"messageId": str(message.id)})
+
+                full_response = ""
+                try:
+                    reasoning = (message.reasoning_effort or "").strip().lower()
+                    if reasoning:
+                        cfg = get_ai_config()
+                        chunks = reasoning_completion_stream(
+                            system=_system_prompt_for_chat(),
+                            user=_user_prompt_for_message(message),
+                            model=cfg.prepare_model_name,
+                            reasoning_effort=reasoning,
+                        )
+                    else:
+                        chunks = chat_completion_stream(
+                            system=_system_prompt_for_chat(),
+                            user=_user_prompt_for_message(message),
+                        )
+
+                    for chunk in chunks:
+                        full_response += chunk.delta
+                        yield _sse(
+                            "message_delta",
+                            {
+                                "messageId": str(message.id),
+                                "delta": chunk.delta,
+                                "response": full_response,
+                            },
+                        )
+
+                    AIMessage.objects.filter(id=message.id).update(
+                        status=AIMessage.STATUS_DONE,
+                        response=full_response,
+                        error_code=None,
+                        updated_at=timezone.now(),
+                    )
+                    yield _sse(
+                        "message_completed",
+                        {"messageId": str(message.id), "response": full_response},
+                    )
+                except AIProviderError as e:
+                    AIMessage.objects.filter(id=message.id).update(
+                        status=AIMessage.STATUS_FAILED,
+                        error_code=e.code,
+                        updated_at=timezone.now(),
+                    )
+                    yield _sse("message_failed", {"messageId": str(message.id), "errorCode": e.code})
+                except Exception:
+                    AIMessage.objects.filter(id=message.id).update(
+                        status=AIMessage.STATUS_FAILED,
+                        error_code="AI_PROVIDER_ERROR",
+                        updated_at=timezone.now(),
+                    )
+                    yield _sse("message_failed", {"messageId": str(message.id), "errorCode": "AI_PROVIDER_ERROR"})
+
+            resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
+            resp["Cache-Control"] = "no-cache"
+            resp["X-Accel-Buffering"] = "no"
+            return resp
+
         if async_mode:
             enqueue_ai_message(message.id)
             message = AIMessage.objects.get(id=message.id)

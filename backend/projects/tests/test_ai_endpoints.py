@@ -8,7 +8,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from backend.ai_config import reload_ai_config
-from projects.ai_provider import AIProviderResult
+from projects.ai_provider import AIProviderResult, AIProviderStreamChunk
 from projects.models import PrepareJob
 
 
@@ -248,6 +248,49 @@ class ProjectAIEndpointsTestCase(TestCase):
             )
             self.assertEqual(res.status_code, status.HTTP_200_OK)
             self.assertEqual(res.json()["message"]["response"], "Respuesta extensa")
+
+    def test_ai_messages_stream_retransmits_deltas_and_persists_response(self):
+        project = self.create_project()
+        pid = project["id"]
+
+        with patch("projects.ai_views.chat_completion_stream") as stream:
+            stream.return_value = iter(
+                [
+                    AIProviderStreamChunk(delta="Hola"),
+                    AIProviderStreamChunk(delta=" mundo"),
+                ]
+            )
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/messages?stream=1",
+                {"prompt": "Hola", "scope": {"mode": "document"}},
+                format="json",
+            )
+
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            chunks = [c.decode("utf-8") for c in res.streaming_content]
+            all_events = "".join(chunks)
+            self.assertIn("event: message_started", all_events)
+            self.assertIn("event: message_delta", all_events)
+            self.assertIn("event: message_completed", all_events)
+            self.assertIn('"response":"Hola mundo"', all_events)
+
+            from projects.models import AIMessage
+
+            message = AIMessage.objects.order_by("-created_at").first()
+            self.assertIsNotNone(message)
+            self.assertEqual(message.status, "done")
+            self.assertEqual(message.response, "Hola mundo")
+
+    def test_ai_messages_rejects_stream_with_async(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/messages?stream=1&async=1",
+            {"prompt": "Hola", "scope": {"mode": "document"}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res.json()["error"]["code"], "VALIDATION_ERROR")
 
     def test_ai_rate_limit_enforced(self):
         import os
