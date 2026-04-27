@@ -18,6 +18,7 @@ import { PROJECT_BRIEF_SENTINEL } from '@/lib/projectBrief'
 import {
   deleteRequirementAttachment,
   getProjectRequirements,
+  getProjectRequirementsStatus,
   putProjectRequirements,
   uploadRequirementAttachment,
   type RequirementAttachment,
@@ -107,16 +108,22 @@ export default function RequisitosProyectoPage() {
         return
       }
       setProjectName(p.name)
-      const requirements = await getProjectRequirements(projectId)
-      if (requirements) {
-        setContexto(requirements.contexto)
-        setHistorias(requirements.historias)
-        setDocumentos(requirements.documentos)
-        setIdeas(requirements.ideas)
-        setObjetivo(requirements.objetivo)
-        setAudiencia(requirements.audiencia)
-        setTono(requirements.tono)
-        setAttachments(requirements.attachments ?? [])
+      const requirementsStatus = await getProjectRequirementsStatus(projectId).catch(() => ({
+        hasRequirements: false,
+        missingFields: [],
+      }))
+      if (requirementsStatus.hasRequirements) {
+        const requirements = await getProjectRequirements(projectId)
+        if (requirements) {
+          setContexto(requirements.contexto)
+          setHistorias(requirements.historias)
+          setDocumentos(requirements.documentos)
+          setIdeas(requirements.ideas)
+          setObjetivo(requirements.objetivo)
+          setAudiencia(requirements.audiencia)
+          setTono(requirements.tono)
+          setAttachments(requirements.attachments ?? [])
+        }
       }
       const prefs = getGenerationPreferences(projectId)
       setExtensiveMode(!!prefs.extensiveMode)
