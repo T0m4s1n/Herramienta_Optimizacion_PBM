@@ -24,7 +24,7 @@ def _endpoint_for_chat_completions(api_url: str) -> str:
         return base + "/chat/completions"
     if base.endswith("/chat/completions"):
         return base
-    return base
+    return base + "/chat/completions"
 
 
 def _endpoint_for_responses(api_url: str) -> str:
@@ -35,7 +35,7 @@ def _endpoint_for_responses(api_url: str) -> str:
         return base
     if base.endswith("/chat/completions"):
         return base.rsplit("/", 2)[0] + "/responses"
-    return base
+    return base + "/responses"
 
 
 def chat_completion(*, system: str, user: str) -> AIProviderResult:
@@ -96,20 +96,15 @@ def chat_completion(*, system: str, user: str) -> AIProviderResult:
 
 def reasoning_completion(*, system: str, user: str, model: str, reasoning_effort: str) -> AIProviderResult:
     cfg = get_ai_config()
-    endpoint = _endpoint_for_responses(cfg.api_url)
+    endpoint = _endpoint_for_chat_completions(cfg.api_url)
     payload = {
         "model": model,
-        "reasoning": {"effort": reasoning_effort},
-        "input": [
-            {
-                "role": "system",
-                "content": [{"type": "input_text", "text": system}],
-            },
-            {
-                "role": "user",
-                "content": [{"type": "input_text", "text": user}],
-            },
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
         ],
+        "thinking": {"type": "enabled"},
+        "reasoning_effort": reasoning_effort,
     }
 
     body = json.dumps(payload).encode("utf-8")
@@ -140,7 +135,15 @@ def reasoning_completion(*, system: str, user: str, model: str, reasoning_effort
     except json.JSONDecodeError:
         return AIProviderResult(text=raw.strip())
 
-    output_text = data.get("output_text") if isinstance(data, dict) else None
-    if isinstance(output_text, str) and output_text.strip():
-        return AIProviderResult(text=output_text.strip())
-    return AIProviderResult(text=raw.strip())
+    content = None
+    if isinstance(data, dict):
+        choices = data.get("choices")
+        if isinstance(choices, list) and choices:
+            message = (choices[0] or {}).get("message") if isinstance(choices[0], dict) else None
+            if isinstance(message, dict):
+                content = message.get("content")
+        if content is None:
+            content = data.get("output_text") or data.get("text")
+    if not isinstance(content, str):
+        content = raw.strip()
+    return AIProviderResult(text=content.strip())
