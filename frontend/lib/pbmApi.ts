@@ -13,6 +13,7 @@ export type ApiErrorCode =
   | 'EXPIRED'
   | 'UPDATE_FAILED'
   | 'VALIDATION_ERROR'
+  | 'TIMEOUT'
   | 'UNKNOWN'
 
 export class ApiError extends Error {
@@ -48,7 +49,7 @@ export function setStoredToken(token: string | null) {
 
 export async function pbmFetch<T>(
   path: string,
-  init?: RequestInit & { auth?: boolean }
+  init?: RequestInit & { auth?: boolean; timeoutMs?: number }
 ): Promise<T> {
   const url = `${getBaseUrl()}${path}`
   const headers = new Headers(init?.headers ?? {})
@@ -64,13 +65,34 @@ export async function pbmFetch<T>(
     }
   }
 
-  const res = await fetch(url, {
-    ...init,
-    headers,
-  })
+  const controller = new AbortController()
+  const timeoutMs = init?.timeoutMs ?? 15000
+  const timeout = globalThis.setTimeout(() => controller.abort('timeout'), timeoutMs)
+  let res: Response
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers,
+      signal: init?.signal ?? controller.signal,
+    })
+  } catch (error) {
+    if (controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError') {
+      throw new ApiError('La solicitud tardó demasiado en responder.', 'TIMEOUT', 408)
+    }
+    throw error
+  } finally {
+    globalThis.clearTimeout(timeout)
+  }
 
   const text = await res.text()
-  const data = text ? (JSON.parse(text) as unknown) : null
+  let data: unknown = null
+  if (text) {
+    try {
+      data = JSON.parse(text) as unknown
+    } catch {
+      data = null
+    }
+  }
   if (!res.ok) {
     const errorObj =
       data && typeof data === 'object' && 'error' in data

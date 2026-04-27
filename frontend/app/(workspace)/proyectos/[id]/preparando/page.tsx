@@ -5,7 +5,12 @@ import { useParams, useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Loader2, Sparkles, FileSearch, ListChecks, Wand2, ArrowRight } from 'lucide-react'
 import { getProject } from '@/lib/projectsStorage'
-import { hasProjectRequirements } from '@/lib/projectRequirementsLocal'
+import {
+  createPrepareJob,
+  getPrepareStatus,
+  getProjectRequirementsStatus,
+  streamPrepareEvents,
+} from '@/lib/projectApi'
 
 type Phase = {
   id: string
@@ -42,9 +47,11 @@ export default function PreparandoProyectoPage() {
 
   const [booting, setBooting] = useState(true)
   const [projectName, setProjectName] = useState('')
-  const [showIntro, setShowIntro] = useState(true)
+  const [showIntro, setShowIntro] = useState(false)
   const [slide, setSlide] = useState(0)
   const [progress, setProgress] = useState(0)
+  const [statusMessage, setStatusMessage] = useState('Iniciando…')
+  const [prepareFailed, setPrepareFailed] = useState<string | null>(null)
 
   useEffect(() => {
     const load = async () => {
@@ -57,7 +64,13 @@ export default function PreparandoProyectoPage() {
         router.replace('/proyectos')
         return
       }
-      if (!hasProjectRequirements(projectId)) {
+      try {
+        const requirements = await getProjectRequirementsStatus(projectId)
+        if (!requirements.hasRequirements) {
+          router.replace(`/proyectos/${projectId}/requisitos`)
+          return
+        }
+      } catch {
         router.replace(`/proyectos/${projectId}/requisitos`)
         return
       }
@@ -69,19 +82,68 @@ export default function PreparandoProyectoPage() {
 
   useEffect(() => {
     if (booting || showIntro) return
-    const t = window.setInterval(() => {
-      setProgress((p) => {
-        const next = Math.min(100, p + 2)
-        if (next === 100) {
-          window.clearInterval(t)
-          window.setTimeout(() => {
+    let cancelled = false
+    let intervalId: number | undefined
+    let stopStream: (() => void) | null = null
+    const startPollingFallback = () => {
+      intervalId = window.setInterval(async () => {
+        if (cancelled) return
+        try {
+          const job = await getPrepareStatus(projectId)
+          if (cancelled) return
+          setProgress(Math.max(0, Math.min(100, job.progress || 0)))
+          setStatusMessage(job.message || 'Procesando...')
+          if (job.status === 'done') {
+            window.clearInterval(intervalId)
             router.replace(`/proyectos/${projectId}/editar`)
-          }, 350)
+          } else if (job.status === 'failed' || job.status === 'cancelled') {
+            window.clearInterval(intervalId)
+            setPrepareFailed(job.message || 'La preparación IA falló.')
+          }
+        } catch (error) {
+          window.clearInterval(intervalId)
+          setPrepareFailed(error instanceof Error ? error.message : 'No se pudo consultar la preparación.')
         }
-        return next
-      })
-    }, 110)
-    return () => window.clearInterval(t)
+      }, 1200)
+    }
+    const run = async () => {
+      try {
+        const createdJob = await createPrepareJob(projectId)
+        setStatusMessage(createdJob.message || 'Preparando...')
+        setProgress(Math.max(0, Math.min(100, createdJob.progress || 0)))
+      } catch (error) {
+        setPrepareFailed(error instanceof Error ? error.message : 'No se pudo iniciar la preparación.')
+        return
+      }
+      try {
+        stopStream = await streamPrepareEvents(projectId, {
+          onEvent: (event, payload) => {
+            if (cancelled) return
+            if (typeof payload.progress === 'number') {
+              setProgress(Math.max(0, Math.min(100, payload.progress)))
+            }
+            if (payload.message) setStatusMessage(payload.message)
+            if (event === 'completed') {
+              router.replace(`/proyectos/${projectId}/editar`)
+            }
+            if (event === 'failed') {
+              setPrepareFailed(payload.message || 'La preparación IA falló.')
+            }
+          },
+          onError: () => {
+            if (!cancelled) startPollingFallback()
+          },
+        })
+      } catch {
+        startPollingFallback()
+      }
+    }
+    void run()
+    return () => {
+      cancelled = true
+      if (intervalId) window.clearInterval(intervalId)
+      stopStream?.()
+    }
   }, [booting, showIntro, projectId, router])
 
   const activePhaseIndex = useMemo(() => {
@@ -163,6 +225,12 @@ export default function PreparandoProyectoPage() {
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
                 Procesando con IA... {progress}%
               </div>
+              {prepareFailed && (
+                <p className="mt-2 text-sm font-semibold text-red-600">{prepareFailed}</p>
+              )}
+              {!prepareFailed && (
+                <p className="mt-2 text-sm text-slate-600">{statusMessage}</p>
+              )}
               <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#ECECEC]">
                 <div
                   className="h-full rounded-full bg-primary transition-all duration-300"

@@ -11,7 +11,6 @@ import { cn } from '@/lib/utils'
 import { WordTemplatePicker } from '@/components/WordTemplatePicker'
 import { getProjectDashboardState, projectPrimaryRoute } from '@/lib/projectBrief'
 import { isProjectArchived, setProjectArchived } from '@/lib/projectArchive'
-import { hasProjectRequirements } from '@/lib/projectRequirementsLocal'
 
 const templateLabel: Record<Project['template'], string> = {
   blank: 'En blanco',
@@ -39,7 +38,7 @@ function statusStyles(s: ReturnType<typeof getProjectDashboardState>) {
     case 'review':
       return 'border-amber-200 bg-amber-50 text-amber-900'
     default:
-      return 'border-slate-200 bg-slate-100 text-slate-700'
+      return 'border-black bg-slate-100 text-slate-700'
   }
 }
 
@@ -62,11 +61,11 @@ function WordDocPreview({ project }: { project: Project }) {
     <div className="relative flex aspect-[4/3] flex-col overflow-hidden rounded-t-md bg-[#EDEBE9] p-2 sm:p-3">
       <div
         className={cn(
-          'flex h-full flex-col rounded-sm border border-slate-200/90 bg-white shadow-sm',
+          'flex h-full flex-col rounded-sm border border-black bg-white shadow-sm',
           'ring-1 ring-black/[0.04]'
         )}
       >
-        <div className="border-b border-slate-100 px-2 py-1.5 sm:px-3 sm:py-2">
+        <div className="border-b border-black px-2 py-1.5 sm:px-3 sm:py-2">
           <p className="line-clamp-2 font-serif text-[10px] font-semibold leading-snug text-slate-800 sm:text-[11px]">
             {title}
           </p>
@@ -100,19 +99,18 @@ function ProjectGridCard({
   setCtxMenu: (value: { x: number; y: number; project: Project } | null) => void
   onDelete: (e: React.MouseEvent, p: Project) => void
 }) {
-  const hasLocalReq = hasProjectRequirements(project.id)
   return (
     <li className="group relative">
       <button
         type="button"
         title="Eliminar proyecto"
-        className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-md border border-[#E1DFDD] bg-white/95 text-[#605E5C] opacity-0 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+        className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-md border border-black bg-white/95 text-[#605E5C] opacity-0 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
         onClick={(e) => onDelete(e, project)}
       >
         <Trash2 className="h-3.5 w-3.5" />
       </button>
       <Link
-        href={projectPrimaryRoute(project, hasLocalReq)}
+        href={projectPrimaryRoute(project)}
         onClick={(e) => {
           if (suppressTapProjectId === project.id) {
             e.preventDefault()
@@ -136,7 +134,7 @@ function ProjectGridCard({
         onTouchEnd={clearLongPressTimer}
         onTouchCancel={clearLongPressTimer}
         onTouchMove={clearLongPressTimer}
-        className="flex h-full flex-col overflow-hidden rounded-lg border border-[#E1DFDD] bg-white shadow-sm transition hover:border-primary/35 hover:shadow-md"
+        className="flex h-full flex-col overflow-hidden rounded-lg border border-black bg-white shadow-sm transition hover:border-primary/35 hover:shadow-md"
       >
         <WordDocPreview project={project} />
         <div className="flex h-[92px] flex-col justify-between border-t border-[#F3F2F1] px-2.5 py-2 sm:px-3">
@@ -259,7 +257,7 @@ export default function ProyectosPage() {
     const q = listSearch.trim().toLowerCase()
     if (!q) return activeItems
     return activeItems.filter((p) => {
-      const status = getProjectDashboardState(p, hasProjectRequirements(p.id))
+      const status = getProjectDashboardState(p)
       return (
         p.name.toLowerCase().includes(q) ||
         templateLabel[p.template].toLowerCase().includes(q) ||
@@ -330,7 +328,7 @@ export default function ProyectosPage() {
           )}
 
           {activeItems && activeItems.length === 0 && (
-            <div className="rounded-lg border border-dashed border-[#C8C6C4] bg-white/80 px-6 py-10 text-center shadow-sm">
+            <div className="rounded-lg border border-dashed border-black bg-white/80 px-6 py-10 text-center shadow-sm">
               <p className="text-base font-semibold text-[#323130]">No hay documentos recientes</p>
               <p className="mx-auto mt-2 max-w-md text-sm text-[#605E5C]">
                 Crea un proyecto desde “Nuevo” y aparecerá aquí.
@@ -350,7 +348,7 @@ export default function ProyectosPage() {
                 <ProjectGridCard
                   key={p.id}
                   project={p}
-                  status={getProjectDashboardState(p, hasProjectRequirements(p.id))}
+                  status={getProjectDashboardState(p)}
                   suppressTapProjectId={suppressTapProjectId}
                   setSuppressTapProjectId={setSuppressTapProjectId}
                   startLongPress={startLongPress}
@@ -379,7 +377,7 @@ export default function ProyectosPage() {
                 </label>
               </div>
             <ul className="overflow-hidden rounded-lg border border-[#D1D1D1] bg-white">
-              <li className="grid grid-cols-[minmax(220px,1.8fr)_minmax(110px,0.9fr)_minmax(120px,0.8fr)_minmax(90px,0.7fr)_36px] items-center border-b border-[#E1DFDD] bg-[#F3F3F3] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">
+              <li className="grid grid-cols-[minmax(220px,1.8fr)_minmax(110px,0.9fr)_minmax(120px,0.8fr)_minmax(90px,0.7fr)_36px] items-center border-b border-black bg-[#F3F3F3] px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">
                 <span>Nombre</span>
                 <span className="hidden sm:block">Plantilla</span>
                 <span>Estado</span>
@@ -387,8 +385,7 @@ export default function ProyectosPage() {
                 <span />
               </li>
               {filteredListItems?.map((p, i) => {
-                const hasLocalReq = hasProjectRequirements(p.id)
-                const st = getProjectDashboardState(p, hasLocalReq)
+                const st = getProjectDashboardState(p)
                 return (
                   <motion.li
                     key={p.id}
@@ -420,7 +417,7 @@ export default function ProyectosPage() {
                       className="grid grid-cols-[minmax(220px,1.8fr)_minmax(110px,0.9fr)_minmax(120px,0.8fr)_minmax(90px,0.7fr)_36px] items-center gap-2 px-3 py-2 transition-colors hover:bg-[#F7FAFF]"
                     >
                       <Link
-                        href={projectPrimaryRoute(p, hasLocalReq)}
+                        href={projectPrimaryRoute(p)}
                         onClick={(e) => {
                           if (suppressTapProjectId === p.id) {
                             e.preventDefault()
@@ -470,8 +467,8 @@ export default function ProyectosPage() {
               <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-[#8A8886]">Archivados</h3>
               <ul className="space-y-2">
                 {archivedItems.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between rounded-md border border-[#E1DFDD] bg-white px-3 py-2">
-                    <Link href={projectPrimaryRoute(p, hasProjectRequirements(p.id))} className="min-w-0 truncate text-sm font-medium text-[#323130]">
+                  <li key={p.id} className="flex items-center justify-between rounded-md border border-black bg-white px-3 py-2">
+                    <Link href={projectPrimaryRoute(p)} className="min-w-0 truncate text-sm font-medium text-[#323130]">
                       {p.name}
                     </Link>
                     <button
@@ -490,7 +487,7 @@ export default function ProyectosPage() {
       </div>
       {ctxMenu && (
         <div
-          className="fixed z-[120] min-w-[190px] overflow-hidden rounded-md border border-[#E1DFDD] bg-white p-1 shadow-xl"
+          className="fixed z-[120] min-w-[190px] overflow-hidden rounded-md border border-black bg-white p-1 shadow-xl"
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -499,10 +496,7 @@ export default function ProyectosPage() {
             className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
             onClick={() => {
               router.push(
-                projectPrimaryRoute(
-                  ctxMenu.project,
-                  hasProjectRequirements(ctxMenu.project.id)
-                )
+                projectPrimaryRoute(ctxMenu.project)
               )
               setCtxMenu(null)
             }}

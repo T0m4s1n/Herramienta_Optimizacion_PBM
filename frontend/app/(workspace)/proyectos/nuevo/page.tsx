@@ -47,8 +47,9 @@ const CREATING_HINTS = [
 export default function NewProjectPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
+  const [submitError, setSubmitError] = useState('')
   const [creatingHintIndex, setCreatingHintIndex] = useState(0)
-  const [selectedTemplate, setSelectedTemplate] = useState('')
+  const [selectedTemplate, setSelectedTemplate] = useState<ProjectTemplateId>('blank')
   const [nameFocused, setNameFocused] = useState(false)
   const [suggestionIndex, setSuggestionIndex] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
@@ -62,11 +63,12 @@ export default function NewProjectPage() {
     handleSubmit,
     formState: { errors },
     setValue,
+    getValues,
     watch
   } = useForm<ProjectValues>({
     resolver: zodResolver(projectSchema),
     defaultValues: {
-      template: ''
+      template: 'blank'
     }
   })
 
@@ -100,39 +102,60 @@ export default function NewProjectPage() {
       (t) => t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q)
     )
   }, [templateSearch, allowedTemplates])
+  const selectedTemplateId = watch('template') ?? 'blank'
 
   const showNameGhost = !nameValue.trim() && !nameFocused
 
   const onSubmit = async (data: ProjectValues) => {
+    setSubmitError('')
     setIsLoading(true)
     setIsCreating(true)
     if (!isProjectTemplateId(data.template)) {
       setIsLoading(false)
       setIsCreating(false)
+      setSubmitError('Selecciona una plantilla válida para continuar.')
+      return
+    }
+    if (allowedTemplates && !allowedTemplates.includes(data.template)) {
+      setIsLoading(false)
+      setIsCreating(false)
+      setSubmitError('La plantilla seleccionada no está disponible en este backend.')
       return
     }
     const created = await createProject({ name: data.name, template: data.template })
     setIsLoading(false)
     if (!created) {
       setIsCreating(false)
+      setSubmitError('No pudimos crear el proyecto en este momento. Intenta de nuevo.')
       return
     }
     router.replace(`/proyectos/${created.id}/requisitos`)
   }
 
-  const handleTemplateSelect = (id: string) => {
+  const handleTemplateSelect = (id: ProjectTemplateId) => {
     setSelectedTemplate(id)
     setValue('template', id, { shouldValidate: true })
+    setSubmitError('')
   }
 
   useEffect(() => {
-    void listAvailableTemplateIds().then((ids) => setAllowedTemplates(ids))
-  }, [])
+    void listAvailableTemplateIds().then((ids) => {
+      setAllowedTemplates(ids)
+      const current = getValues('template') ?? 'blank'
+      if (!current || !isProjectTemplateId(current) || !ids.includes(current)) {
+        const fallback: ProjectTemplateId = ids[0] ?? 'blank'
+        setSelectedTemplate(fallback)
+        setValue('template', fallback, { shouldValidate: true })
+        return
+      }
+      setSelectedTemplate(current)
+    })
+  }, [getValues, setValue])
 
   useEffect(() => {
     const applyHash = () => {
       const h = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
-      if (h && isProjectTemplateId(h)) {
+      if (h && isProjectTemplateId(h) && (!allowedTemplates || allowedTemplates.includes(h))) {
         setSelectedTemplate(h)
         setValue('template', h, { shouldValidate: true })
       }
@@ -140,7 +163,7 @@ export default function NewProjectPage() {
     applyHash()
     window.addEventListener('hashchange', applyHash)
     return () => window.removeEventListener('hashchange', applyHash)
-  }, [setValue])
+  }, [allowedTemplates, setValue])
 
   if (isCreating) {
     return (
@@ -420,6 +443,11 @@ export default function NewProjectPage() {
             )}
             {errors.template && (
               <p className="mt-2 text-sm font-bold text-red-600">{errors.template.message}</p>
+            )}
+            {submitError && (
+              <p role="alert" className="mt-2 text-sm font-semibold text-red-600">
+                {submitError}
+              </p>
             )}
           </section>
 

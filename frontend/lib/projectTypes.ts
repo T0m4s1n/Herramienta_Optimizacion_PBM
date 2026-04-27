@@ -56,7 +56,7 @@ function isValidSection(s: unknown): s is ProjectSection {
 }
 
 export function isValidSectionsList(v: unknown): v is ProjectSection[] {
- return Array.isArray(v) && v.length > 0 && v.every(isValidSection)
+ return Array.isArray(v) && v.every(isValidSection)
 }
 
 export function isProjectSection(s: unknown): s is ProjectSection {

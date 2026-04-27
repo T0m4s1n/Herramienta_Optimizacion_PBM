@@ -14,12 +14,14 @@ import {
   X,
 } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
-import type { ProjectSection } from '@/lib/projectTypes'
 import { PROJECT_BRIEF_SENTINEL } from '@/lib/projectBrief'
 import {
+  deleteRequirementAttachment,
   getProjectRequirements,
-  saveProjectRequirements,
-} from '@/lib/projectRequirementsLocal'
+  putProjectRequirements,
+  uploadRequirementAttachment,
+  type RequirementAttachment,
+} from '@/lib/projectApi'
 
 function buildBriefBody(input: {
   contexto: string
@@ -75,7 +77,9 @@ export default function RequisitosProyectoPage() {
   const [objetivo, setObjetivo] = useState('')
   const [audiencia, setAudiencia] = useState('')
   const [tono, setTono] = useState('')
-  const [adjuntos, setAdjuntos] = useState<File[]>([])
+  const [attachments, setAttachments] = useState<RequirementAttachment[]>([])
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [submitError, setSubmitError] = useState('')
   const completedCount = [contexto, historias, documentos, ideas, objetivo, audiencia, tono].filter(
     (x) => x.trim().length > 0
   ).length
@@ -98,15 +102,16 @@ export default function RequisitosProyectoPage() {
         return
       }
       setProjectName(p.name)
-      const localReq = getProjectRequirements(projectId)
-      if (localReq) {
-        setContexto(localReq.contexto)
-        setHistorias(localReq.historias)
-        setDocumentos(localReq.documentos)
-        setIdeas(localReq.ideas)
-        setObjetivo(localReq.objetivo)
-        setAudiencia(localReq.audiencia)
-        setTono(localReq.tono)
+      const requirements = await getProjectRequirements(projectId)
+      if (requirements) {
+        setContexto(requirements.contexto)
+        setHistorias(requirements.historias)
+        setDocumentos(requirements.documentos)
+        setIdeas(requirements.ideas)
+        setObjetivo(requirements.objetivo)
+        setAudiencia(requirements.audiencia)
+        setTono(requirements.tono)
+        setAttachments(requirements.attachments ?? [])
       }
       setLoading(false)
     }
@@ -116,24 +121,10 @@ export default function RequisitosProyectoPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!projectId || saving) return
+    setSubmitError('')
     setSaving(true)
-    const localAdjuntos = adjuntos.map(
-      (f) => `${f.name} · ${formatBytes(f.size)} · ${f.type || 'tipo-desconocido'}`
-    )
-    saveProjectRequirements(projectId, {
-      contexto,
-      historias,
-      documentos,
-      ideas,
-      objetivo,
-      audiencia,
-      tono,
-      adjuntos: localAdjuntos,
-    })
-    const section: ProjectSection = {
-      id: 'brief-inicial',
-      title: 'Brief inicial',
-      body: buildBriefBody({
+    try {
+      const savedRequirements = await putProjectRequirements(projectId, {
         contexto,
         historias,
         documentos,
@@ -141,16 +132,38 @@ export default function RequisitosProyectoPage() {
         objetivo,
         audiencia,
         tono,
-        adjuntos: localAdjuntos,
-      }),
+      })
+      const uploaded = await Promise.all(
+        pendingFiles.map((f) => uploadRequirementAttachment(projectId, f))
+      )
+      const allAttachments = [...(savedRequirements.attachments ?? []), ...uploaded]
+      const sectionBody = buildBriefBody({
+        contexto,
+        historias,
+        documentos,
+        ideas,
+        objetivo,
+        audiencia,
+        tono,
+        adjuntos: allAttachments.map(
+          (a) => `${a.filename} · ${formatBytes(a.sizeBytes)} · ${a.mimeType || 'tipo-desconocido'}`
+        ),
+      })
+      // No enviamos un id fijo no-UUID para evitar 500 en backend al persistir sections.
+      const sectionPayload = [{ title: 'Brief inicial', body: sectionBody }]
+      void updateProject(projectId, { sections: sectionPayload })
+      setAttachments(allAttachments)
+      setPendingFiles([])
+      router.replace(`/proyectos/${projectId}/preparando`)
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : 'No se pudieron guardar requisitos. Intenta nuevamente.'
+      )
+    } finally {
+      setSaving(false)
     }
-    const updated = await updateProject(projectId, { sections: [section] })
-    setSaving(false)
-    if (!updated) {
-      router.push(`/proyectos/${projectId}/preparando`)
-      return
-    }
-    router.push(`/proyectos/${projectId}/preparando`)
   }
 
   if (loading) {
@@ -272,7 +285,7 @@ export default function RequisitosProyectoPage() {
                   onChange={(e) => {
                     const incoming = Array.from(e.target.files ?? [])
                     if (!incoming.length) return
-                    setAdjuntos((prev) => {
+                    setPendingFiles((prev) => {
                       const byKey = new Map(prev.map((f) => [`${f.name}-${f.size}-${f.lastModified}`, f]))
                       for (const f of incoming) {
                         byKey.set(`${f.name}-${f.size}-${f.lastModified}`, f)
@@ -289,9 +302,44 @@ export default function RequisitosProyectoPage() {
                   </p>
                 </div>
               </label>
-              {adjuntos.length > 0 && (
+              {(attachments.length > 0 || pendingFiles.length > 0) && (
                 <ul className="space-y-2">
-                  {adjuntos.map((file) => {
+                  {attachments.map((file) => {
+                    const key = `saved-${file.id}`
+                    return (
+                      <li
+                        key={key}
+                        className="flex items-center justify-between rounded-md border border-[#E1DFDD] bg-white px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-[#323130]">{file.filename}</p>
+                          <p className="text-xs text-[#8A8886]">
+                            {formatBytes(file.sizeBytes)} · {file.mimeType || 'tipo-desconocido'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="ml-3 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
+                          onClick={async () => {
+                            try {
+                              await deleteRequirementAttachment(projectId, file.id)
+                              setAttachments((prev) => prev.filter((a) => a.id !== file.id))
+                            } catch (error) {
+                              setSubmitError(
+                                error instanceof Error
+                                  ? error.message
+                                  : 'No se pudo eliminar el adjunto.'
+                              )
+                            }
+                          }}
+                          aria-label={`Quitar ${file.filename}`}
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </li>
+                    )
+                  })}
+                  {pendingFiles.map((file) => {
                     const key = `${file.name}-${file.size}-${file.lastModified}`
                     return (
                       <li
@@ -308,7 +356,7 @@ export default function RequisitosProyectoPage() {
                           type="button"
                           className="ml-3 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
                           onClick={() =>
-                            setAdjuntos((prev) =>
+                            setPendingFiles((prev) =>
                               prev.filter(
                                 (f) => `${f.name}-${f.size}-${f.lastModified}` !== key
                               )
@@ -384,6 +432,9 @@ export default function RequisitosProyectoPage() {
             <Link href="/proyectos" className="inline-flex items-center gap-2 text-sm font-semibold text-[#605E5C] hover:text-[#323130] hover:underline">
               Cancelar
             </Link>
+            {submitError && (
+              <p className="text-sm font-semibold text-red-600">{submitError}</p>
+            )}
             <motion.button
               type="submit"
               disabled={saving}

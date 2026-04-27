@@ -19,7 +19,6 @@ import type { Project } from '@/lib/projectTypes'
 import { useAuth } from '@/lib/AuthContext'
 import { getProjectDashboardState, projectPrimaryRoute } from '@/lib/projectBrief'
 import { isProjectArchived, setProjectArchived } from '@/lib/projectArchive'
-import { hasProjectRequirements } from '@/lib/projectRequirementsLocal'
 
 const EDITOR_PATH = /^\/proyectos\/[^/]+\/editar\/?$/
 
@@ -177,7 +176,7 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
                 recent.map((p) => (
                   <Link
                     key={p.id}
-                    href={projectPrimaryRoute(p, hasProjectRequirements(p.id))}
+                    href={projectPrimaryRoute(p)}
                     onClick={(e) => {
                       if (suppressTapProjectId === p.id) {
                         e.preventDefault()
@@ -205,7 +204,7 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
                     </p>
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <p className="text-[10px] font-semibold text-[#605E5C]">
-                        {DASHBOARD_STATUS_LABEL[getProjectDashboardState(p, hasProjectRequirements(p.id))]}
+                        {DASHBOARD_STATUS_LABEL[getProjectDashboardState(p)]}
                       </p>
                       <span className="text-[10px] text-[#C8C6C4]">·</span>
                       <p className="text-[10px] text-[#8A8886]">{relativeUpdated(p.updatedAt)}</p>
@@ -274,7 +273,7 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
                 recent.map((p) => (
                   <Link
                     key={p.id}
-                    href={projectPrimaryRoute(p, hasProjectRequirements(p.id))}
+                    href={projectPrimaryRoute(p)}
                     onClick={(e) => {
                       if (suppressTapProjectId === p.id) {
                         e.preventDefault()
@@ -302,7 +301,7 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
                     <p className="truncate text-[12px] font-semibold text-[#323130]">{p.name || 'Sin título'}</p>
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <p className="text-[10px] font-semibold text-[#605E5C]">
-                        {DASHBOARD_STATUS_LABEL[getProjectDashboardState(p, hasProjectRequirements(p.id))]}
+                        {DASHBOARD_STATUS_LABEL[getProjectDashboardState(p)]}
                       </p>
                       <span className="text-[10px] text-[#C8C6C4]">·</span>
                       <p className="text-[10px] text-[#8A8886]">{relativeUpdated(p.updatedAt)}</p>
@@ -353,12 +352,7 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
             type="button"
             className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
             onClick={() => {
-              router.push(
-                projectPrimaryRoute(
-                  ctxMenu.project,
-                  hasProjectRequirements(ctxMenu.project.id)
-                )
-              )
+              router.push(projectPrimaryRoute(ctxMenu.project))
               setCtxMenu(null)
             }}
           >

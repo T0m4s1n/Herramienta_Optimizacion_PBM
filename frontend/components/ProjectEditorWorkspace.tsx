@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
  ArrowDownWideNarrow,
@@ -22,6 +23,7 @@ import {
  ClipboardPaste,
  Eraser,
  FileSearch,
+ History,
  Heading2,
  Heading3,
  Highlighter,
@@ -35,7 +37,6 @@ import {
  ListOrdered,
  Loader2,
  MessageSquare,
- Minus,
  PaintBucket,
  Palette,
  Pilcrow,
@@ -57,6 +58,7 @@ import {
  Undo2,
  Underline,
  Bot,
+ BookText,
 } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
@@ -70,6 +72,7 @@ import { isProjectTemplateId } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
 import { ensureProjectSections, newSectionId } from '@/lib/documentStructure'
 import { WordTemplatePicker, WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
+import { sendAiEditMessage } from '@/lib/projectApi'
 
 const STATUS_LABEL: Record<ProjectStatus, string> = {
  draft: 'Borrador',
@@ -77,14 +80,29 @@ const STATUS_LABEL: Record<ProjectStatus, string> = {
  ready: 'Listo',
 }
 
-type SidebarTab = 'home' | 'templates' | 'sections' | 'ai'
+type SidebarTab = 'home' | 'templates' | 'sections' | 'references' | 'history' | 'ai'
 type ChatMessage = {
  id: string
- role: 'user' | 'system'
+ role: 'user' | 'system' | 'assistant'
  text: string
  scopeLabel?: string
  pending?: boolean
  createdAt: string
+}
+
+type ChangeHistoryEntry = {
+ id: string
+ text: string
+ createdAt: string
+}
+
+type ReferenceItem = {
+ id: string
+ author: string
+ year: string
+ title: string
+ source: string
+ url?: string
 }
 
 /** Pausa tras la última edición antes de persistir en localStorage. */
@@ -151,6 +169,33 @@ function markdownToRichHtml(raw: string): string {
  return joined
 }
 
+function richHtmlToMarkdown(html: string): string {
+ const withBreaks = html
+  .replace(/<br\s*\/?>/gi, '\n')
+  .replace(/<\/p>/gi, '\n\n')
+  .replace(/<\/h2>/gi, '\n\n')
+  .replace(/<\/h3>/gi, '\n\n')
+  .replace(/<\/li>/gi, '\n')
+  .replace(/<\/ul>/gi, '\n')
+  .replace(/<\/ol>/gi, '\n')
+  .replace(/<li[^>]*>/gi, '- ')
+  .replace(/<h2[^>]*>/gi, '## ')
+  .replace(/<h3[^>]*>/gi, '### ')
+  .replace(/<strong[^>]*>/gi, '**')
+  .replace(/<\/strong>/gi, '**')
+  .replace(/<em[^>]*>/gi, '*')
+  .replace(/<\/em>/gi, '*')
+  .replace(/<u[^>]*>/gi, '')
+  .replace(/<\/u>/gi, '')
+  .replace(/<[^>]*>/g, '')
+ const div = typeof window !== 'undefined' ? document.createElement('div') : null
+ if (div) {
+  div.innerHTML = withBreaks
+  return div.innerText.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim()
+ }
+ return withBreaks.replace(/\n{3,}/g, '\n\n').trim()
+}
+
 function htmlPreview(html: string): string {
  const plain = html
   .replace(/<[^>]*>/g, ' ')
@@ -174,10 +219,75 @@ function normalizeRichInputHtml(html: string): string {
  return markdownToRichHtml(plain)
 }
 
+function extractAiRewriteText(responseText: string): string {
+ const proposalMatch = responseText.match(/Propuesta:\s*([\s\S]*)$/i)
+ if (proposalMatch?.[1]?.trim()) return proposalMatch[1].trim()
+ const cleaned = responseText
+  .replace(/Explicacion:\s*[\s\S]*?(?=\n+Propuesta:|$)/i, '')
+  .replace(/^Propuesta:\s*/i, '')
+  .trim()
+ return cleaned || responseText.trim()
+}
+
+function extractMarkdownFromAiResponse(responseText: string): string {
+ const fenced = responseText.match(/```(?:markdown|md)?\s*([\s\S]*?)```/i)
+ if (fenced?.[1]?.trim()) return fenced[1].trim()
+ return responseText.trim()
+}
+
+function inlineMarkdownToHtml(input: string): string {
+ return escapeHtml(input)
+  .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+  .replace(/__(.+?)__/g, '<strong>$1</strong>')
+  .replace(/\*(.+?)\*/g, '<em>$1</em>')
+  .replace(/_(.+?)_/g, '<em>$1</em>')
+  .replace(/`(.+?)`/g, '<code>$1</code>')
+}
+
+function inferRequestedSectionTitle(prompt: string): string | null {
+ const p = prompt.toLowerCase()
+ if (p.includes('introducci')) return 'Introducción'
+ if (p.includes('conclusion')) return 'Conclusiones'
+ if (p.includes('resumen')) return 'Resumen'
+ if (p.includes('metodolog')) return 'Metodología'
+ if (p.includes('objetivo')) return 'Objetivos'
+ if (p.includes('desarrollo')) return 'Desarrollo'
+ if (p.includes('referencia') || p.includes('bibliograf')) return 'Referencias'
+ return null
+}
+
+type AiSelectionAction = 'suggest' | 'rewrite'
+type AiApplyMode = 'suggest' | 'rewrite' | 'add'
+
+function inferAiApplyMode(prompt: string, action: AiSelectionAction): AiApplyMode {
+ if (action === 'rewrite') return 'rewrite'
+ const p = prompt.toLowerCase()
+ if (
+  p.includes('agrega') ||
+  p.includes('agregar') ||
+  p.includes('añade') ||
+  p.includes('anade') ||
+  p.includes('crear') ||
+  p.includes('crea') ||
+  p.includes('inserta')
+ ) {
+  return 'add'
+ }
+ if (p.includes('reescribe') || p.includes('reescribir') || p.includes('reformula')) {
+  return 'rewrite'
+ }
+ return action === 'suggest' ? 'suggest' : 'add'
+}
+
 export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
- const areaRef = useRef<HTMLDivElement>(null)
+ const router = useRouter()
+ const sectionEditorRefs = useRef<Record<string, HTMLDivElement | null>>({})
+ const sectionContainerRefs = useRef<Record<string, HTMLDivElement | null>>({})
  const dirtyGenerationRef = useRef(0)
  const persistRef = useRef<() => boolean>(() => false)
+ const selectedRangeRef = useRef<Range | null>(null)
+ const selectedRangeSectionIdRef = useRef<string | null>(null)
+ const activeSectionIdRef = useRef<string | null>(null)
 
  const [loadError, setLoadError] = useState(false)
  const [project, setProject] = useState<Project | null | undefined>(undefined)
@@ -196,6 +306,86 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  const [aiInput, setAiInput] = useState('')
  const [aiMessages, setAiMessages] = useState<ChatMessage[]>([])
  const [selectionBubble, setSelectionBubble] = useState<{ text: string; x: number; y: number } | null>(null)
+ const [changeHistory, setChangeHistory] = useState<ChangeHistoryEntry[]>([])
+ const [references, setReferences] = useState<ReferenceItem[]>([])
+ const [refAuthor, setRefAuthor] = useState('')
+ const [refYear, setRefYear] = useState('')
+ const [refTitle, setRefTitle] = useState('')
+ const [refSource, setRefSource] = useState('')
+ const [refUrl, setRefUrl] = useState('')
+
+ const pushHistory = useCallback((text: string) => {
+  setChangeHistory((prev) => [
+   {
+    id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    text,
+    createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+   },
+   ...prev,
+  ].slice(0, 60))
+ }, [])
+
+ const buildApaReference = useCallback((r: ReferenceItem) => {
+  const author = r.author.trim() || 'Autor, A. A.'
+  const year = r.year.trim() || 's. f.'
+  const title = r.title.trim() || 'Título'
+  const source = r.source.trim() || 'Fuente'
+  const url = r.url?.trim()
+  return `${author} (${year}). ${title}. ${source}.${url ? ` ${url}` : ''}`
+ }, [])
+
+ const addReference = () => {
+  if (!refAuthor.trim() && !refTitle.trim() && !refSource.trim()) return
+  const item: ReferenceItem = {
+   id: `ref_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+   author: refAuthor.trim(),
+   year: refYear.trim(),
+   title: refTitle.trim(),
+   source: refSource.trim(),
+   url: refUrl.trim() || undefined,
+  }
+  setReferences((prev) => [item, ...prev])
+  setRefAuthor('')
+  setRefYear('')
+  setRefTitle('')
+  setRefSource('')
+  setRefUrl('')
+  pushHistory('Se agregó una referencia al gestor de citas.')
+ }
+
+ const removeReference = (id: string) => {
+  setReferences((prev) => prev.filter((r) => r.id !== id))
+  pushHistory('Se eliminó una referencia del gestor de citas.')
+ }
+
+ const insertReferencesIntoDocument = () => {
+  if (!sections.length || !references.length) return
+  const block = [
+   '### Referencias',
+   '',
+   ...references.map((r) => `- ${buildApaReference(r)}`),
+   '',
+  ].join('\n')
+  const targetIdx = sections.findIndex((s) => s.title.trim().toLowerCase().includes('referenc'))
+  if (targetIdx >= 0) {
+   const sec = sections[targetIdx]
+   const nextBody = `${sec.body}\n\n${block}`.trim()
+   updateSection(sec.id, { body: nextBody })
+   const editor = sectionEditorRefs.current[sec.id]
+   if (editor) editor.innerHTML = markdownToRichHtml(nextBody)
+   setSelectedId(sec.id)
+   sectionContainerRefs.current[sec.id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  } else {
+   const fallback = sections[sections.length - 1]
+   const nextBody = `${fallback.body}\n\n${block}`.trim()
+   updateSection(fallback.id, { body: nextBody })
+   const editor = sectionEditorRefs.current[fallback.id]
+   if (editor) editor.innerHTML = markdownToRichHtml(nextBody)
+   setSelectedId(fallback.id)
+   sectionContainerRefs.current[fallback.id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  pushHistory('Se insertó el bloque de referencias automáticas en el documento.')
+ }
 
  const load = useCallback(async () => {
   if (!projectId) {
@@ -240,15 +430,10 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   const t = WORD_TEMPLATE_CARDS.find((c) => c.id === template)
   return t?.structure ?? ''
  }, [template])
- const estimatedPageCount = useMemo(
-  () => estimatePageCountFromHtml(selected?.body ?? '', paperSize),
-  [selected?.body, paperSize]
- )
-
- useEffect(() => {
-  if (!areaRef.current || !selected) return
-  areaRef.current.innerHTML = markdownToRichHtml(selected.body)
- }, [selected?.id])
+ const estimatedPageCount = useMemo(() => {
+  const all = sections.map((s) => s.body).join('\n\n')
+  return estimatePageCountFromHtml(all, paperSize)
+ }, [sections, paperSize])
 
  const updateSection = (id: string, patch: Partial<Pick<ProjectSection, 'title' | 'body'>>) => {
   setSections((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
@@ -258,6 +443,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  const applyPendingTemplate = () => {
   setTemplate(pendingTemplate)
   markDirty()
+  pushHistory(`Plantilla aplicada como guía: ${pendingTemplate}.`)
  }
 
  const addSection = () => {
@@ -266,6 +452,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   setSections((prev) => [...prev, s])
   setSelectedId(s.id)
   markDirty()
+ pushHistory(`Se creó el apartado "${title}".`)
  }
 
  const moveSection = (id: string, dir: -1 | 1) => {
@@ -278,6 +465,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
    return c
   })
   markDirty()
+  pushHistory(`Se reordenó un apartado (${dir === -1 ? 'subir' : 'bajar'}).`)
  }
 
  const removeSection = (id: string) => {
@@ -290,22 +478,29 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
    return rest[0]?.id ?? null
   })
   markDirty()
+ pushHistory('Se eliminó un apartado.')
  }
 
- const syncEditorToState = () => {
-  if (!areaRef.current || !selected) return
-  const normalized = normalizeRichInputHtml(areaRef.current.innerHTML)
-  if (normalized !== areaRef.current.innerHTML) {
-   areaRef.current.innerHTML = normalized
+ const syncSectionEditorToState = (sectionId: string) => {
+  const editor = sectionEditorRefs.current[sectionId]
+  const sec = sections.find((s) => s.id === sectionId)
+  if (!editor || !sec) return
+  const normalized = normalizeRichInputHtml(editor.innerHTML)
+  if (normalized !== editor.innerHTML) {
+   editor.innerHTML = normalized
   }
-  updateSection(selected.id, { body: normalized })
+  updateSection(sectionId, { body: richHtmlToMarkdown(normalized) })
+  pushHistory(`Se editó el contenido de "${sec.title}".`)
  }
 
  const exec = (command: string, value?: string) => {
-  if (!areaRef.current || !selected) return
-  areaRef.current.focus()
+  const activeId = activeSectionIdRef.current ?? selectedId ?? sections[0]?.id ?? null
+  if (!activeId) return
+  const editor = sectionEditorRefs.current[activeId]
+  if (!editor) return
+  editor.focus()
   document.execCommand(command, false, value)
-  syncEditorToState()
+  syncSectionEditorToState(activeId)
  }
 
  const insertFormat = (command: 'bold' | 'italic' | 'underline' | 'strikeThrough' | 'subscript' | 'superscript') => {
@@ -314,21 +509,61 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
 
  const insertHeading = () => exec('formatBlock', 'h2')
  const insertList = (ordered: boolean) => exec(ordered ? 'insertOrderedList' : 'insertUnorderedList')
- const insertHorizontalRule = () => exec('insertHorizontalRule')
  const applyFontName = (name: string) => exec('fontName', name)
  const applyFontSize = (size: string) => exec('fontSize', size)
 
- const persistToStorage = useCallback(async (): Promise<boolean> => {
+ const applyApaBase = () => {
+  if (!selected) return
+  const prefix = [
+   '## Título del documento',
+   '',
+   'Autor: ',
+   'Afiliación: ',
+   '',
+   '### Resumen',
+   '',
+   'Escribe aquí el resumen en estilo académico.',
+   '',
+   '### Referencias (APA 7)',
+   '',
+   '- Apellido, A. A. (Año). Título. Editorial o Revista.',
+   '',
+  ].join('\n')
+  updateSection(selected.id, {
+   body: selected.body.trim() ? `${prefix}\n${selected.body}` : prefix,
+  })
+  const editor = sectionEditorRefs.current[selected.id]
+  if (editor) {
+   editor.innerHTML = markdownToRichHtml(selected.body.trim() ? `${prefix}\n${selected.body}` : prefix)
+  }
+  pushHistory('Se aplicó estructura base APA en el apartado activo.')
+ }
+
+ const syncAllEditorsToSections = useCallback((): ProjectSection[] => {
+  return sections.map((section) => {
+   const editor = sectionEditorRefs.current[section.id]
+   if (!editor) return section
+   const normalized = normalizeRichInputHtml(editor.innerHTML)
+   if (normalized !== editor.innerHTML) {
+    editor.innerHTML = normalized
+   }
+   const body = richHtmlToMarkdown(normalized)
+   return body === section.body ? section : { ...section, body }
+  })
+ }, [sections])
+
+ const persistToStorage = useCallback(async (sectionsOverride?: ProjectSection[]): Promise<boolean> => {
   if (!projectId) return false
   const n = name.trim()
-  if (n.length < 3 || !sections.length) return false
+  const sectionsToSave = sectionsOverride ?? sections
+  if (n.length < 3 || !sectionsToSave.length) return false
   const genAtStart = dirtyGenerationRef.current
   setSaveState('saving')
   const updated = await updateProject(projectId, {
    name: n,
    template,
    status,
-   sections,
+   sections: sectionsToSave,
   })
   if (!updated) {
    setSaveState('error')
@@ -343,6 +578,22 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   window.setTimeout(() => setSaveState((s) => (s === 'saved' ? 'idle' : s)), 2200)
   return true
  }, [projectId, name, template, status, sections])
+
+ const saveAndGoHome = useCallback(
+  async (e?: React.MouseEvent) => {
+   e?.preventDefault()
+   const synced = syncAllEditorsToSections()
+   setSections(synced)
+   const ok = await persistToStorage(synced)
+   if (!ok) {
+    setSaveState('error')
+    alert('No se pudo guardar antes de salir. Revisa la conexión e intenta de nuevo.')
+    return
+   }
+   router.push('/proyectos')
+  },
+  [persistToStorage, router, syncAllEditorsToSections]
+ )
 
  persistRef.current = () => {
   void persistToStorage()
@@ -407,28 +658,40 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
    const selection = window.getSelection()
    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
     setSelectionBubble(null)
+    selectedRangeRef.current = null
     return
    }
 
    const selectedText = selection.toString().trim()
-   if (!selectedText || !areaRef.current) {
+   if (!selectedText) {
     setSelectionBubble(null)
+    selectedRangeRef.current = null
+    selectedRangeSectionIdRef.current = null
     return
    }
 
    const range = selection.getRangeAt(0)
    const container = range.commonAncestorContainer
    const parent = container.nodeType === Node.TEXT_NODE ? container.parentElement : (container as Element | null)
-   if (!parent || !areaRef.current.contains(parent)) {
+   const editorRoot = parent?.closest('[data-section-editor="true"]') as HTMLElement | null
+   const sectionId = editorRoot?.getAttribute('data-section-id') ?? null
+   if (!parent || !editorRoot || !sectionId) {
     setSelectionBubble(null)
+    selectedRangeRef.current = null
+    selectedRangeSectionIdRef.current = null
     return
    }
 
    const rect = range.getBoundingClientRect()
    if (rect.width < 2 && rect.height < 2) {
     setSelectionBubble(null)
+    selectedRangeRef.current = null
     return
    }
+   selectedRangeRef.current = range.cloneRange()
+   selectedRangeSectionIdRef.current = sectionId
+   activeSectionIdRef.current = sectionId
+   setSelectedId(sectionId)
    setSelectionBubble({
     text: selectedText,
     x: rect.left + rect.width / 2,
@@ -445,12 +708,17 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   }
  }, [])
 
- const queueAiRequest = (prompt: string, selectedText?: string) => {
+ const queueAiRequest = async (
+  prompt: string,
+  selectedText?: string,
+  action: AiSelectionAction = 'suggest'
+ ) => {
   const value = prompt.trim()
-  if (!value) return
+  if (!value || !selected || !projectId) return
 
   const id = `ai_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const scope = selectedText?.trim()
+  const mode = inferAiApplyMode(value, action)
 
   setAiMessages((prev) => [
    ...prev,
@@ -463,8 +731,8 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
    },
    {
     id: `${id}_pending`,
-    role: 'system',
-   text: 'Entendido. Estoy procesando tu solicitud y en breve te mostraré la respuesta.',
+    role: 'assistant',
+   text: 'Entendido. Estoy revisando tu solicitud y te explico enseguida qué voy a cambiar y por qué.',
    pending: true,
    createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
    },
@@ -474,6 +742,184 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   setSelectionBubble(null)
   setSidebarTab('ai')
   setMobileSidebar(true)
+
+  try {
+   const behaviorInstruction = scope
+    ? mode === 'rewrite'
+      ? 'Devuelve únicamente el texto final reescrito para reemplazar SOLO el fragmento seleccionado, sin explicaciones adicionales. NO reescribas el documento completo.'
+      : mode === 'add'
+       ? 'Devuelve contenido NUEVO para agregar después del fragmento seleccionado. NO reemplaces ni borres contenido previo.'
+       : 'Devuelve una sugerencia explicada para este fragmento con este formato estricto: "Explicacion: ...\\nPropuesta: ...". No borres el resto del documento.'
+    : mode === 'add'
+      ? 'Devuelve contenido NUEVO para agregar como sección o bloque adicional. NO reemplaces ni reescribas el documento completo.'
+      : 'Devuelve contenido para agregar como nueva sección al documento (no reemplaces el documento completo).'
+
+   const result = await sendAiEditMessage({
+    projectId,
+    prompt: `${value}\n\n${behaviorInstruction}`,
+    selectedText: scope,
+   })
+   const responseText = (result.response || '').trim()
+   let actionSummary = 'No se aplicaron cambios.'
+   if (responseText) {
+    const targetSectionId =
+     selectedRangeSectionIdRef.current ?? activeSectionIdRef.current ?? selected.id
+    const targetSection = sections.find((s) => s.id === targetSectionId) ?? selected
+    const source = targetSection.body || ''
+    const aiMarkdown = extractMarkdownFromAiResponse(responseText)
+    if (scope && mode === 'suggest') {
+     const explanationMatch = aiMarkdown.match(/Explicacion:\s*([\s\S]*?)(?:\n+Propuesta:|$)/i)
+     const proposalMatch = aiMarkdown.match(/Propuesta:\s*([\s\S]*)$/i)
+     const explanation = (explanationMatch?.[1] ?? 'Mejora de claridad y coherencia sobre el fragmento seleccionado.').trim()
+     const proposal = (proposalMatch?.[1] ?? aiMarkdown).trim()
+     const suggestionBlock = [
+      '',
+      '### Sugerencia IA sobre selección',
+      '',
+      `**Fragmento original**\n> ${scope.replace(/\n/g, '\n> ')}`,
+      '',
+      `**Por qué sugiere este cambio**\n${explanation}`,
+      '',
+      `**Propuesta de redacción**\n${proposal}`,
+      '',
+     ].join('\n')
+     const nextBody = `${source}${suggestionBlock}`
+     updateSection(targetSection.id, { body: nextBody })
+     const editor = sectionEditorRefs.current[targetSection.id]
+     if (editor) {
+      editor.innerHTML = markdownToRichHtml(nextBody)
+     }
+     actionSummary =
+      'Inserté en el documento una sugerencia explicada de la IA (motivo + propuesta) sin reemplazar tu texto original.'
+     pushHistory('IA agregó sugerencia explicada para la selección.')
+   } else if (scope && mode === 'rewrite') {
+    const rewritten = extractAiRewriteText(aiMarkdown)
+    const editor = sectionEditorRefs.current[targetSection.id] ?? null
+    const savedRange = selectedRangeRef.current
+    if (editor && savedRange) {
+     const sel = window.getSelection()
+     if (sel) {
+      sel.removeAllRanges()
+      sel.addRange(savedRange)
+      const inlineHtml = inlineMarkdownToHtml(rewritten).replace(/\n/g, '<br>')
+      const wrapper = document.createElement('span')
+      wrapper.innerHTML = inlineHtml
+      const frag = document.createDocumentFragment()
+      while (wrapper.firstChild) frag.appendChild(wrapper.firstChild)
+      savedRange.deleteContents()
+      savedRange.insertNode(frag)
+      sel.removeAllRanges()
+     }
+      syncSectionEditorToState(targetSection.id)
+     actionSummary =
+      'Apliqué la reescritura directamente sobre la selección marcada, manteniendo intacto el resto del documento.'
+     pushHistory('IA reescribió exactamente la selección activa.')
+    } else if (scope && source.includes(scope)) {
+     const nextBody = source.replace(scope, rewritten)
+     updateSection(targetSection.id, { body: nextBody })
+     const fallbackEditor = sectionEditorRefs.current[targetSection.id]
+     if (fallbackEditor) {
+      fallbackEditor.innerHTML = markdownToRichHtml(nextBody)
+     }
+     actionSummary =
+      'Apliqué la reescritura sobre el texto seleccionado para mantener el resto del documento intacto.'
+     pushHistory('IA reescribió un fragmento seleccionado.')
+    } else {
+     const nextBody = `${source}\n\n${rewritten}`
+     updateSection(targetSection.id, { body: nextBody })
+     const fallbackEditor = sectionEditorRefs.current[targetSection.id]
+     if (fallbackEditor) {
+      fallbackEditor.innerHTML = markdownToRichHtml(nextBody)
+     }
+     actionSummary =
+      'No pude recuperar el rango exacto de selección, así que agregué la propuesta al final del apartado sin borrar contenido previo.'
+     pushHistory('IA agregó reescritura al final por falta de rango válido.')
+    }
+    } else if (scope && mode === 'add') {
+     const addition = extractAiRewriteText(aiMarkdown)
+     const nextBody = `${source}\n\n### Bloque agregado por IA\n\n${addition}`
+     updateSection(targetSection.id, { body: nextBody })
+     const editor = sectionEditorRefs.current[targetSection.id]
+     if (editor) {
+      editor.innerHTML = markdownToRichHtml(nextBody)
+     }
+     actionSummary =
+      'Agregué un nuevo bloque después del contenido actual, sin reemplazar ni borrar texto previo.'
+     pushHistory('IA agregó contenido nuevo sin sobrescribir.')
+    } else {
+     const addition = extractAiRewriteText(aiMarkdown)
+     const requestedTitle = inferRequestedSectionTitle(value)
+     if (requestedTitle) {
+      const requestedIdx = sections.findIndex(
+       (s) => s.title.trim().toLowerCase() === requestedTitle.toLowerCase()
+      )
+      if (requestedIdx >= 0) {
+       const sec = sections[requestedIdx]
+       const nextBody =
+        requestedTitle.toLowerCase().includes('introducci')
+         ? `${addition}\n\n${sec.body}`.trim()
+         : `${sec.body}\n\n${addition}`.trim()
+       updateSection(sec.id, { body: nextBody })
+       const editor = sectionEditorRefs.current[sec.id]
+       if (editor) editor.innerHTML = markdownToRichHtml(nextBody)
+       actionSummary =
+        `Agregué el contenido en "${requestedTitle}" respetando el flujo del documento.`
+       pushHistory(`IA agregó contenido en "${requestedTitle}".`)
+      } else {
+       const newSec: ProjectSection = {
+        id: newSectionId(),
+        title: requestedTitle,
+        body: addition,
+       }
+       const insertAtStart = requestedTitle.toLowerCase().includes('introducci')
+       setSections((prev) => (insertAtStart ? [newSec, ...prev] : [...prev, newSec]))
+       setSelectedId(newSec.id)
+       actionSummary =
+        insertAtStart
+         ? 'Creé la sección "Introducción" al inicio del documento y agregué ahí el contenido.'
+         : `Creé la sección "${requestedTitle}" y agregué ahí el contenido.`
+       pushHistory(`IA creó "${requestedTitle}" y agregó contenido.`)
+      }
+     } else {
+      const nextBody = `${source}\n\n### Contenido agregado por IA\n\n${addition}`
+      updateSection(targetSection.id, { body: nextBody })
+      const editor = sectionEditorRefs.current[targetSection.id]
+      if (editor) {
+       editor.innerHTML = markdownToRichHtml(nextBody)
+      }
+      actionSummary =
+       'Agregué el contenido de IA al flujo del documento en el apartado actual, sin crear secciones automáticas ni sobrescribir contenido previo.'
+      pushHistory('IA agregó contenido al flujo del documento.')
+     }
+    }
+   }
+   const humanReply = responseText
+    ? `${actionSummary}\n\nPropuesta IA:\n${responseText}`
+    : 'No recibí contenido útil de la IA para aplicar cambios en el documento.'
+   setAiMessages((prev) =>
+    prev.map((m) =>
+     m.id === `${id}_pending`
+      ? {
+         ...m,
+         text: humanReply,
+         pending: false,
+       }
+      : m
+    )
+   )
+  } catch (error) {
+   setAiMessages((prev) =>
+    prev.map((m) =>
+     m.id === `${id}_pending`
+      ? {
+         ...m,
+         text: error instanceof Error ? error.message : 'No se pudo completar la edición con IA.',
+         pending: false,
+       }
+      : m
+    )
+   )
+  }
  }
 
  if (loadError || project === null) {
@@ -531,7 +977,13 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  <div className="flex h-screen flex-col overflow-hidden bg-[#E7E6E6] font-poppins text-[#323130]">
    {/* Barra título */}
    <header className="sticky top-0 z-40 flex h-11 shrink-0 items-center gap-2 border-b border-[#D1D1D1] bg-[#F3F3F3] px-2 sm:h-12 sm:px-3">
-    <Link href="/proyectos" className="rounded p-1.5 text-[#605E5C] hover:bg-black/[0.05]">
+    <Link
+     href="/proyectos"
+     onClick={(e) => {
+      void saveAndGoHome(e)
+     }}
+     className="rounded p-1.5 text-[#605E5C] hover:bg-black/[0.05]"
+    >
      <ChevronLeft className="h-5 w-5" />
     </Link>
     <input
@@ -711,6 +1163,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
       <button type="button" className={ribbonBtn} title="Título 2" onClick={insertHeading}><Heading2 className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Título 3" onClick={() => exec('formatBlock', 'h3')}><Heading3 className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Cambiar estilos"><Columns2 className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Aplicar base APA" onClick={applyApaBase}><Text className="h-4 w-4" /></button>
      </div>
 
      <div className="flex items-start gap-1">
@@ -745,6 +1198,8 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
      {navIcon('home', Home, 'Inicio')}
      {navIcon('templates', LayoutTemplate, 'Plantillas')}
      {navIcon('sections', List, 'Apartados')}
+     {navIcon('references', BookText, 'Referencias')}
+     {navIcon('history', History, 'Historial')}
      {navIcon('ai', MessageSquare, 'Asistente IA')}
     </aside>
 
@@ -833,7 +1288,15 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
             selectedId === s.id ? 'border-primary bg-primary/5' : 'border-[#E1DFDD] hover:bg-[#FAFAFA]'
            )}
           >
-           <button type="button" className="w-full text-left" onClick={() => setSelectedId(s.id)}>
+           <button
+            type="button"
+            className="w-full text-left"
+            onClick={() => {
+             setSelectedId(s.id)
+             activeSectionIdRef.current = s.id
+             sectionContainerRefs.current[s.id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }}
+           >
             <span className="text-xs font-bold text-[#323130]">{s.title}</span>
             <span className="mt-0.5 block line-clamp-2 text-[10px] text-[#605E5C]">{htmlPreview(s.body) || 'Vacío'}</span>
            </button>
@@ -870,6 +1333,126 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
           </li>
          ))}
         </ul>
+        </motion.div>
+       )}
+
+       {sidebarTab === 'references' && (
+        <motion.div
+         key="panel-references"
+         initial={{ opacity: 0, y: 8 }}
+         animate={{ opacity: 1, y: 0 }}
+         exit={{ opacity: 0, y: -6 }}
+         transition={{ duration: 0.2, ease: 'easeOut' }}
+         className="space-y-3"
+        >
+         <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">
+          Referencias automáticas
+         </p>
+         <p className="text-xs text-[#605E5C]">
+          Gestiona citas y genera bloque en formato APA base dentro del documento.
+         </p>
+         <div className="rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-2.5 space-y-2">
+          <input
+           value={refAuthor}
+           onChange={(e) => setRefAuthor(e.target.value)}
+           placeholder="Autor(es) · Ej: Pérez, J."
+           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+          />
+          <input
+           value={refYear}
+           onChange={(e) => setRefYear(e.target.value)}
+           placeholder="Año · Ej: 2024"
+           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+          />
+          <input
+           value={refTitle}
+           onChange={(e) => setRefTitle(e.target.value)}
+           placeholder="Título"
+           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+          />
+          <input
+           value={refSource}
+           onChange={(e) => setRefSource(e.target.value)}
+           placeholder="Fuente / Revista / Editorial"
+           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+          />
+          <input
+           value={refUrl}
+           onChange={(e) => setRefUrl(e.target.value)}
+           placeholder="URL (opcional)"
+           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+          />
+          <button
+           type="button"
+           onClick={addReference}
+           className="w-full rounded bg-[#185ABD] px-3 py-2 text-xs font-semibold text-white hover:bg-[#124a9c]"
+          >
+           Agregar referencia
+          </button>
+         </div>
+         <div className="rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-2.5">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">Lista</p>
+          {references.length === 0 ? (
+           <p className="mt-1 text-xs text-[#605E5C]">No hay referencias cargadas todavía.</p>
+          ) : (
+           <ul className="mt-2 max-h-48 space-y-1.5 overflow-y-auto pr-1">
+            {references.map((r) => (
+             <li key={r.id} className="rounded bg-white px-2 py-1.5 text-xs text-[#323130]">
+              <p>{buildApaReference(r)}</p>
+              <button
+               type="button"
+               onClick={() => removeReference(r.id)}
+               className="mt-1 text-[10px] font-semibold text-red-600 hover:underline"
+              >
+               Eliminar
+              </button>
+             </li>
+            ))}
+           </ul>
+          )}
+          <button
+           type="button"
+           onClick={insertReferencesIntoDocument}
+           disabled={references.length === 0}
+           className="mt-2 w-full rounded border border-[#D1D1D1] bg-white px-3 py-2 text-xs font-semibold text-[#323130] hover:bg-[#F3F3F3] disabled:opacity-50"
+          >
+           Insertar referencias en documento
+          </button>
+         </div>
+        </motion.div>
+       )}
+
+       {sidebarTab === 'history' && (
+        <motion.div
+         key="panel-history"
+         initial={{ opacity: 0, y: 8 }}
+         animate={{ opacity: 1, y: 0 }}
+         exit={{ opacity: 0, y: -6 }}
+         transition={{ duration: 0.2, ease: 'easeOut' }}
+         className="space-y-3"
+        >
+         <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">
+          Historial de cambios
+         </p>
+         <p className="text-xs text-[#605E5C]">
+          Aquí puedes ver versiones recientes de esta sesión de edición.
+         </p>
+         <div className="rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-2.5">
+          {changeHistory.length === 0 ? (
+           <p className="text-xs text-[#605E5C]">
+            Aún no hay cambios registrados en esta sesión.
+           </p>
+          ) : (
+           <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto pr-1">
+            {changeHistory.map((entry) => (
+             <li key={entry.id} className="rounded bg-white px-2 py-1.5 text-xs text-[#323130]">
+              <p>{entry.text}</p>
+              <p className="mt-0.5 text-[10px] text-[#8A8886]">{entry.createdAt}</p>
+             </li>
+            ))}
+           </ul>
+          )}
+         </div>
         </motion.div>
        )}
 
@@ -921,7 +1504,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
           className="mt-1 border-t border-[#E5E7EB] pt-1.5"
           onSubmit={(e) => {
            e.preventDefault()
-           queueAiRequest(aiInput)
+           void queueAiRequest(aiInput)
           }}
          >
           <div className="flex items-end gap-2">
@@ -944,6 +1527,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
          </form>
         </motion.div>
        )}
+
       </AnimatePresence>
      </div>
     </aside>
@@ -956,60 +1540,79 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
 
      <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6">
       <div className="mx-auto max-w-[816px] rounded-sm border border-[#D1D1D1] bg-white px-6 py-8 shadow-[0_2px_12px_rgba(0,0,0,0.1)] sm:px-12 sm:py-10">
-       {selected && (
-        <>
-         <label className="sr-only" htmlFor="section-title">
-          Título del apartado
-         </label>
-         <input
-          id="section-title"
-          value={selected.title}
-          onChange={(e) => updateSection(selected.id, { title: e.target.value })}
-          className="mb-4 w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent pb-2 font-serif text-xl font-bold text-[#201F1E] outline-none focus:border-primary sm:text-2xl"
-         />
-         <p className="mb-3 text-xs text-[#605E5C]">
-          Plantilla del proyecto: <strong>{template}</strong> · {structurePreview.slice(0, 120)}
-          {structurePreview.length > 120 ? '…' : ''}
-         </p>
-         <div className="relative">
+       <p className="mb-4 text-xs text-[#605E5C]">
+        Plantilla del proyecto: <strong>{template}</strong> · {structurePreview.slice(0, 120)}
+        {structurePreview.length > 120 ? '…' : ''}
+       </p>
+       <div className="relative">
+        {sections.map((section, idx) => (
+         <div
+          key={section.id}
+          ref={(el) => {
+           sectionContainerRefs.current[section.id] = el
+          }}
+          className={cn(
+           'mb-8 scroll-mt-20',
+           selectedId === section.id && 'rounded-md ring-1 ring-primary/25'
+          )}
+         >
+          <label className="sr-only" htmlFor={`section-title-${section.id}`}>
+           Título del apartado
+          </label>
+          <input
+           id={`section-title-${section.id}`}
+           value={section.title}
+           onFocus={() => {
+            setSelectedId(section.id)
+            activeSectionIdRef.current = section.id
+           }}
+           onChange={(e) => updateSection(section.id, { title: e.target.value })}
+           className="mb-3 w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent pb-2 font-serif text-xl font-bold text-[#201F1E] outline-none focus:border-primary sm:text-2xl"
+          />
           <div
-           ref={areaRef}
+           ref={(el) => {
+            sectionEditorRefs.current[section.id] = el
+            if (el && el.innerHTML !== markdownToRichHtml(section.body)) {
+             el.innerHTML = markdownToRichHtml(section.body)
+            }
+           }}
+           data-section-editor="true"
+           data-section-id={section.id}
            contentEditable
            suppressContentEditableWarning
-           onInput={() => syncEditorToState()}
-           onBlur={() => syncEditorToState()}
-           className="w-full border-0 bg-transparent font-serif text-[15px] leading-[1.75] text-[#201F1E] outline-none [&_h2]:mt-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:text-xl [&_h3]:font-semibold [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-1"
-           style={{
-            minHeight: `${Math.max(
-             55 * 16,
-             estimatedPageCount * PAPER_SIZES[paperSize].pageHeightPx
-            )}px`,
+           onFocus={() => {
+            setSelectedId(section.id)
+            activeSectionIdRef.current = section.id
            }}
+           onInput={() => syncSectionEditorToState(section.id)}
+           onBlur={() => syncSectionEditorToState(section.id)}
+           className="w-full border-0 bg-transparent font-serif text-[15px] leading-[1.75] text-[#201F1E] outline-none [&_h2]:mt-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:text-xl [&_h3]:font-semibold [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-1"
+           style={{ minHeight: `${idx === sections.length - 1 ? 220 : 120}px` }}
            spellCheck
            role="textbox"
-           aria-label="Contenido del apartado"
+           aria-label={`Contenido del apartado ${section.title}`}
           />
-          {estimatedPageCount > 1 &&
-           Array.from({ length: estimatedPageCount - 1 }).map((_, idx) => {
-            const y = (idx + 1) * PAPER_SIZES[paperSize].pageHeightPx
-            return (
-             <div
-              key={`page-break-${idx}`}
-              className="pointer-events-none absolute inset-x-0"
-              style={{ top: `${y}px` }}
-              aria-hidden
-             >
-              <div className="relative border-t border-dashed border-[#D1D1D1]">
-               <span className="absolute -top-2 right-0 rounded bg-white px-1.5 text-[10px] font-semibold tracking-wide text-[#8A8886]">
-                Página {idx + 2} · {PAPER_SIZES[paperSize].label}
-               </span>
-              </div>
-             </div>
-            )
-           })}
          </div>
-        </>
-       )}
+        ))}
+        {estimatedPageCount > 1 &&
+         Array.from({ length: estimatedPageCount - 1 }).map((_, idx) => {
+          const y = (idx + 1) * PAPER_SIZES[paperSize].pageHeightPx
+          return (
+           <div
+            key={`page-break-${idx}`}
+            className="pointer-events-none absolute inset-x-0"
+            style={{ top: `${y}px` }}
+            aria-hidden
+           >
+            <div className="relative border-t border-dashed border-[#D1D1D1]">
+             <span className="absolute -top-2 right-0 rounded bg-white px-1.5 text-[10px] font-semibold tracking-wide text-[#8A8886]">
+              Página {idx + 2} · {PAPER_SIZES[paperSize].label}
+             </span>
+            </div>
+           </div>
+          )
+         })}
+       </div>
       </div>
       <div className="mx-auto mt-4 flex max-w-[816px] justify-between gap-3 text-xs text-[#605E5C]">
        <span>
@@ -1019,7 +1622,13 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
           ? 'Guardado automático al dejar de escribir…'
           : 'Guardado en este dispositivo'}
        </span>
-       <Link href="/proyectos" className="font-semibold text-[#185ABD] hover:underline">
+       <Link
+        href="/proyectos"
+        onClick={(e) => {
+         void saveAndGoHome(e)
+        }}
+        className="font-semibold text-[#185ABD] hover:underline"
+       >
         Volver al inicio
        </Link>
       </div>
@@ -1036,7 +1645,11 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
      type="button"
      className="block w-full rounded-lg border border-transparent bg-primary/5 px-2.5 py-2 text-left text-[11px] font-semibold text-primary transition hover:-translate-y-0.5 hover:border-primary/20 hover:bg-primary/10"
      onClick={() =>
-      queueAiRequest('Genera sugerencias para mejorar claridad y estilo de este fragmento.', selectionBubble.text)
+      void queueAiRequest(
+       'Genera sugerencias para mejorar claridad y estilo de este fragmento.',
+       selectionBubble.text,
+       'suggest'
+      )
      }
     >
      Ver mejora IA de esta selección
@@ -1045,7 +1658,11 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
      type="button"
      className="mt-1 block w-full rounded-lg border border-transparent px-2.5 py-2 text-left text-[11px] font-semibold text-[#475569] transition hover:border-[#D1D1D1] hover:bg-[#F8FAFC]"
      onClick={() =>
-      queueAiRequest('Reescribe este fragmento con mejor redacción manteniendo intención.', selectionBubble.text)
+      void queueAiRequest(
+       'Reescribe este fragmento con mejor redacción manteniendo intención.',
+       selectionBubble.text,
+       'rewrite'
+      )
      }
     >
      Reescribir selección

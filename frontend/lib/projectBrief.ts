@@ -10,21 +10,18 @@ export function projectHasRequiredBrief(project: Pick<Project, 'sections'> | nul
 }
 
 export function projectPrimaryRoute(
-  project: Pick<Project, 'id' | 'sections'>,
-  hasLocalRequirements = false
+  project: Pick<Project, 'id' | 'sections'>
 ): string {
-  return projectHasRequiredBrief(project) || hasLocalRequirements
-    ? `/proyectos/${project.id}/editar`
-    : `/proyectos/${project.id}/requisitos`
+  // Siempre abrimos editor; si aún faltan requisitos, la página de editor
+  // redirige de forma segura usando estado real del backend.
+  return `/proyectos/${project.id}/editar`
 }
 
 export type ProjectDashboardState = 'requirements_pending' | 'draft' | 'review' | 'ready'
 
 export function getProjectDashboardState(
-  project: Pick<Project, 'sections' | 'status'>,
-  hasLocalRequirements = false
+  project: Pick<Project, 'sections' | 'status'>
 ): ProjectDashboardState {
-  if (!projectHasRequiredBrief(project) && !hasLocalRequirements) return 'requirements_pending'
   const status = project.status ?? 'draft'
   if (status === 'review' || status === 'ready') return status
   return 'draft'

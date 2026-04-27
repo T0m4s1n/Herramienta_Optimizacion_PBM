@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronLeft, Loader2, Settings, Bell, Shield, KeyRound, AlertTriangle, Trash2 } from 'lucide-react'
+import { ChevronLeft, Loader2, Settings, Bell, Shield, KeyRound, AlertTriangle, Trash2, UserCircle2, ArrowRight } from 'lucide-react'
 import { useAuth } from '@/lib/AuthContext'
 import { cn } from '@/lib/utils'
 import { deleteStoredAccount } from '@/lib/authAccounts'
@@ -166,9 +166,22 @@ export default function AjustesPage() {
           </h2>
           <Link
             href="/cuenta"
-            className="inline-flex text-sm font-bold text-primary underline-offset-2 hover:underline"
+            className="group block rounded-xl border border-[#D1DDEB] bg-[linear-gradient(135deg,#F8FBFF_0%,#FFFFFF_55%,#F4FBF8_100%)] p-4 transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm"
           >
-            Editar perfil y foto
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+                  <UserCircle2 className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-[#323130]">Editar perfil y foto</p>
+                  <p className="mt-1 text-xs text-[#605E5C]">
+                    Actualiza nombre, correo y foto para personalizar tu cuenta.
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#8A8886] transition group-hover:translate-x-0.5 group-hover:text-primary" />
+            </div>
           </Link>
         </section>
 

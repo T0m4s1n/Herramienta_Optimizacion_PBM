@@ -30,7 +30,6 @@ type LoginValues = z.infer<typeof loginSchema>
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [emailValue, setEmailValue] = useState('')
   const [isDevHost, setIsDevHost] = useState(false)
   const [resetOkBanner, setResetOkBanner] = useState(false)
   const [deletedOkBanner, setDeletedOkBanner] = useState(false)
@@ -61,7 +60,6 @@ export default function LoginPage() {
     setError,
     clearErrors,
     formState: { errors },
-    setValue,
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
   })
@@ -165,22 +163,13 @@ export default function LoginPage() {
               <div className="relative group">
                 <input
                   {...register('email')}
-                  onChange={(e) => setEmailValue(e.target.value)}
                   className={cn(
-                    "w-full rounded-lg border border-slate-400 px-4 py-3 text-sm transition-all focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/5 placeholder:text-slate-500",
+                    "w-full rounded-lg border border-slate-400 bg-white px-4 py-3 text-sm transition-all focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/5 placeholder:text-slate-400",
                     errors.email && "border-red-500"
                   )}
                   placeholder="ejemplo@correo.com"
+                  autoComplete="email"
                 />
-                {emailValue && (
-                  <button
-                    type="button"
-                    onClick={() => { setValue('email', ''); setEmailValue('') }}
-                    className="absolute right-3 top-3 text-xs font-bold text-primary hover:underline"
-                  >
-                    Cambiar
-                  </button>
-                )}
               </div>
               {errors.email && <p className="text-[10px] text-red-500 font-medium">{errors.email.message}</p>}
             </div>

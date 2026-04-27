@@ -1,9 +1,11 @@
 import { pbmFetch } from '@/lib/pbmApi'
-import { isProjectTemplateId, type ProjectTemplateId } from '@/lib/projectTypes'
+import { PROJECT_TEMPLATE_IDS, isProjectTemplateId, type ProjectTemplateId } from '@/lib/projectTypes'
 
 type TemplateItem = {
   id: string
 }
+
+const DEFAULT_TEMPLATE_IDS: ProjectTemplateId[] = [...PROJECT_TEMPLATE_IDS]
 
 export async function listAvailableTemplateIds(): Promise<ProjectTemplateId[]> {
   try {
@@ -11,8 +13,8 @@ export async function listAvailableTemplateIds(): Promise<ProjectTemplateId[]> {
     const ids = (data.items ?? [])
       .map((x) => x.id)
       .filter((id): id is ProjectTemplateId => isProjectTemplateId(id))
-    return ids.length > 0 ? ids : ['blank', 'report', 'proposal', 'wiki']
+    return ids.length > 0 ? ids : DEFAULT_TEMPLATE_IDS
   } catch {
-    return ['blank', 'report', 'proposal', 'wiki']
+    return DEFAULT_TEMPLATE_IDS
   }
 }

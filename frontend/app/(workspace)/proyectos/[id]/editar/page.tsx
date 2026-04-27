@@ -6,7 +6,7 @@ import { Loader2 } from 'lucide-react'
 import { ProjectEditorWorkspace } from '@/components/ProjectEditorWorkspace'
 import { getProject } from '@/lib/projectsStorage'
 import { projectHasRequiredBrief } from '@/lib/projectBrief'
-import { hasProjectRequirements } from '@/lib/projectRequirementsLocal'
+import { getProjectRequirementsStatus } from '@/lib/projectApi'
 
 export default function EditarProyectoPage() {
   const params = useParams()
@@ -25,9 +25,17 @@ export default function EditarProyectoPage() {
         router.replace('/proyectos')
         return
       }
-      if (!projectHasRequiredBrief(project) && !hasProjectRequirements(id)) {
-        router.replace(`/proyectos/${id}/requisitos`)
-        return
+      if (!projectHasRequiredBrief(project)) {
+        try {
+          const requirements = await getProjectRequirementsStatus(id)
+          if (!requirements.hasRequirements) {
+            router.replace(`/proyectos/${id}/requisitos`)
+            return
+          }
+        } catch {
+          router.replace(`/proyectos/${id}/requisitos`)
+          return
+        }
       }
       setReady(true)
     }
