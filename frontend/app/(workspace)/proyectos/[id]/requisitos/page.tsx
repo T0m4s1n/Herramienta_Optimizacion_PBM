@@ -22,6 +22,10 @@ import {
   uploadRequirementAttachment,
   type RequirementAttachment,
 } from '@/lib/projectApi'
+import {
+  getGenerationPreferences,
+  setGenerationPreferences,
+} from '@/lib/generationPreferences'
 
 function buildBriefBody(input: {
   contexto: string
@@ -80,6 +84,7 @@ export default function RequisitosProyectoPage() {
   const [attachments, setAttachments] = useState<RequirementAttachment[]>([])
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [submitError, setSubmitError] = useState('')
+  const [extensiveMode, setExtensiveMode] = useState(false)
   const completedCount = [contexto, historias, documentos, ideas, objetivo, audiencia, tono].filter(
     (x) => x.trim().length > 0
   ).length
@@ -113,6 +118,8 @@ export default function RequisitosProyectoPage() {
         setTono(requirements.tono)
         setAttachments(requirements.attachments ?? [])
       }
+      const prefs = getGenerationPreferences(projectId)
+      setExtensiveMode(!!prefs.extensiveMode)
       setLoading(false)
     }
     void load()
@@ -133,6 +140,7 @@ export default function RequisitosProyectoPage() {
         audiencia,
         tono,
       })
+      setGenerationPreferences(projectId, { extensiveMode })
       const uploaded = await Promise.all(
         pendingFiles.map((f) => uploadRequirementAttachment(projectId, f))
       )
@@ -385,6 +393,34 @@ export default function RequisitosProyectoPage() {
                 className="h-20 w-full resize-none border-0 border-b-2 border-[#E1DFDD] bg-transparent px-0 py-2 text-sm text-[#323130] outline-none transition placeholder:text-[#B3B0AD] focus:border-primary"
               />
             </label>
+
+            <div className="rounded-lg border border-[#E1DFDD] bg-white/80 px-4 py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#605E5C]">
+                    Modo extenso de redacción
+                  </p>
+                  <p className="mt-1 text-xs text-[#605E5C]">
+                    Genera contenido más robusto por sección (mínimo ~7 párrafos) durante la preparación IA.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={extensiveMode}
+                  onClick={() => setExtensiveMode((v) => !v)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${
+                    extensiveMode ? 'bg-primary' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                      extensiveMode ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="grid gap-7 md:grid-cols-3">

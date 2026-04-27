@@ -279,6 +279,46 @@ function inferAiApplyMode(prompt: string, action: AiSelectionAction): AiApplyMod
  return action === 'suggest' ? 'suggest' : 'add'
 }
 
+function normalizeSectionTitle(title: string): string {
+ return title
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim()
+  .toLowerCase()
+}
+
+function isTableOfContentsTitle(title: string): boolean {
+ const t = normalizeSectionTitle(title)
+ return t.includes('tabla de contenido') || t === 'indice' || t === 'índice'
+}
+
+function toRoman(value: number): string {
+ const map: Array<[number, string]> = [
+  [1000, 'M'],
+  [900, 'CM'],
+  [500, 'D'],
+  [400, 'CD'],
+  [100, 'C'],
+  [90, 'XC'],
+  [50, 'L'],
+  [40, 'XL'],
+  [10, 'X'],
+  [9, 'IX'],
+  [5, 'V'],
+  [4, 'IV'],
+  [1, 'I'],
+ ]
+ let n = Math.max(1, Math.floor(value))
+ let out = ''
+ for (const [num, sym] of map) {
+  while (n >= num) {
+   out += sym
+   n -= num
+  }
+ }
+ return out
+}
+
 export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  const router = useRouter()
  const sectionEditorRefs = useRef<Record<string, HTMLDivElement | null>>({})
@@ -352,6 +392,72 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   setRefUrl('')
   pushHistory('Se agregó una referencia al gestor de citas.')
  }
+
+ const buildTableOfContentsBody = useCallback((list: ProjectSection[]) => {
+  const entries = list.filter((s) => !isTableOfContentsTitle(s.title))
+  if (!entries.length) return 'No hay secciones para mostrar en la tabla de contenido.'
+  const useChapterStyle =
+   normalizeSectionTitle(template).includes('thesis') ||
+   entries.some((s) =>
+    ['introduccion', 'planteamiento de problema', 'metodologia', 'conclusiones', 'bibliografia'].includes(
+      normalizeSectionTitle(s.title)
+    )
+   )
+  const tocLines: string[] = []
+  entries.forEach((s, idx) => {
+   const major = idx + 1
+   const mainLabel = useChapterStyle
+    ? `Capítulo ${toRoman(major)}. ${s.title.trim() || `Apartado ${major}`}`
+    : `${major}. ${s.title.trim() || `Apartado ${major}`}`
+   tocLines.push(mainLabel)
+
+   // Subniveles automáticos desde encabezados markdown dentro de la sección.
+   const lines = (s.body || '').split('\n')
+   let sub = 0
+   let subsubBySub: Record<number, number> = {}
+   for (const line of lines) {
+    const h3 = line.match(/^###\s+(.+)$/)
+    if (h3) {
+      sub += 1
+      subsubBySub[sub] = 0
+      tocLines.push(`   ${major}.${sub}. ${h3[1].trim()}`)
+      continue
+    }
+    const h4 = line.match(/^####\s+(.+)$/)
+    if (h4 && sub > 0) {
+      subsubBySub[sub] = (subsubBySub[sub] ?? 0) + 1
+      tocLines.push(`      ${major}.${sub}.${subsubBySub[sub]}. ${h4[1].trim()}`)
+    }
+   }
+  })
+  return [
+   '## Índice',
+   '',
+   ...tocLines,
+   '',
+   '_Actualiza esta tabla cuando cambies el orden o nombres de los apartados._',
+  ].join('\n')
+ }, [])
+
+ const syncTableOfContentsSection = useCallback(
+  (baseSections: ProjectSection[], options?: { persistChange?: boolean }) => {
+   const tocIndex = baseSections.findIndex((s) => isTableOfContentsTitle(s.title))
+   if (tocIndex < 0) return baseSections
+   const tocBody = buildTableOfContentsBody(baseSections)
+   if (baseSections[tocIndex].body.trim() === tocBody.trim()) return baseSections
+   const next = [...baseSections]
+   next[tocIndex] = { ...next[tocIndex], body: tocBody }
+   setSections(next)
+   if (options?.persistChange !== false) {
+    markDirty()
+    pushHistory('Se actualizó la tabla de contenido.')
+   }
+   const editor = sectionEditorRefs.current[next[tocIndex].id]
+   if (editor) editor.innerHTML = markdownToRichHtml(tocBody)
+   return next
+  },
+  [buildTableOfContentsBody, markDirty, pushHistory]
+ )
 
  const removeReference = (id: string) => {
   setReferences((prev) => prev.filter((r) => r.id !== id))
@@ -444,6 +550,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   setTemplate(pendingTemplate)
   markDirty()
   pushHistory(`Plantilla aplicada como guía: ${pendingTemplate}.`)
+  void setTimeout(() => syncTableOfContentsSection(sections, { persistChange: true }), 0)
  }
 
  const addSection = () => {
@@ -453,25 +560,30 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   setSelectedId(s.id)
   markDirty()
  pushHistory(`Se creó el apartado "${title}".`)
+  void setTimeout(() => syncTableOfContentsSection([...sections, s], { persistChange: true }), 0)
  }
 
  const moveSection = (id: string, dir: -1 | 1) => {
+  let moved: ProjectSection[] | null = null
   setSections((prev) => {
    const i = prev.findIndex((s) => s.id === id)
    const j = i + dir
    if (i < 0 || j < 0 || j >= prev.length) return prev
    const c = [...prev]
    ;[c[i], c[j]] = [c[j], c[i]]
+   moved = c
    return c
   })
   markDirty()
   pushHistory(`Se reordenó un apartado (${dir === -1 ? 'subir' : 'bajar'}).`)
+  if (moved) syncTableOfContentsSection(moved, { persistChange: true })
  }
 
  const removeSection = (id: string) => {
   if (sections.length <= 1) return
   if (!confirm('¿Eliminar este apartado?')) return
-  setSections((prev) => prev.filter((s) => s.id !== id))
+  const filtered = sections.filter((s) => s.id !== id)
+  setSections(filtered)
   setSelectedId((cur) => {
    if (cur !== id) return cur
    const rest = sections.filter((s) => s.id !== id)
@@ -479,6 +591,7 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   })
   markDirty()
  pushHistory('Se eliminó un apartado.')
+  syncTableOfContentsSection(filtered, { persistChange: true })
  }
 
  const syncSectionEditorToState = (sectionId: string) => {
@@ -1279,6 +1392,13 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
          <Plus className="h-4 w-4" />
          Nuevo apartado
         </button>
+        <button
+         type="button"
+         onClick={() => syncTableOfContentsSection(sections, { persistChange: true })}
+         className="flex w-full items-center justify-center gap-2 rounded-md border border-[#D1D1D1] bg-white py-2 text-xs font-bold text-[#323130] transition hover:bg-[#F3F3F3]"
+        >
+         Actualizar tabla de contenido
+        </button>
         <ul className="space-y-1">
          {sections.map((s, idx) => (
           <li
@@ -1567,6 +1687,9 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
             activeSectionIdRef.current = section.id
            }}
            onChange={(e) => updateSection(section.id, { title: e.target.value })}
+            onBlur={() => {
+              syncTableOfContentsSection(sections, { persistChange: true })
+            }}
            className="mb-3 w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent pb-2 font-serif text-xl font-bold text-[#201F1E] outline-none focus:border-primary sm:text-2xl"
           />
           <div

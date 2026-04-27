@@ -3,6 +3,7 @@ export const PROJECT_TEMPLATE_IDS = [
  'report',
  'proposal',
  'wiki',
+ 'thesis',
  /** Plantillas de prueba temporales (demo) */
  'memo',
  'carta',

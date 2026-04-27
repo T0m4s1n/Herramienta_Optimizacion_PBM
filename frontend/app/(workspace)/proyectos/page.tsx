@@ -17,6 +17,7 @@ const templateLabel: Record<Project['template'], string> = {
   report: 'Reporte',
   proposal: 'Propuesta',
   wiki: 'Wiki',
+  thesis: 'Tesis / Académico',
   memo: 'Acta (prueba)',
   carta: 'Carta (prueba)',
 }

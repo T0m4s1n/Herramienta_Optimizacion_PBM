@@ -42,6 +42,7 @@ yarn-error.log*
 # local backend notes/spec docs (avoid accidental commits)
 BACKEND_API_POINTS*.txt
 BACKEND_API_SSE_ROUTES_ONLY*.txt
+BACKEND_API_FRONT_SYNC*.txt
 
 # vercel
 .vercel

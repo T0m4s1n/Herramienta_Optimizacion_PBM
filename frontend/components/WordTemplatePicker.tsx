@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { Check, FileText, Layout, Zap, Globe, ClipboardList, Mail } from 'lucide-react'
+import { Check, FileText, Layout, Zap, Globe, ClipboardList, Mail, BookOpenText } from 'lucide-react'
 import type { ProjectTemplateId } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
 
@@ -50,6 +50,15 @@ export const WORD_TEMPLATE_CARDS: {
    'Título, bloque de cita o resumen, índice navegable y artículos por secciones. Ideal para manuales internos o bases de conocimiento.',
   icon: Globe,
   accent: 'from-emerald-50/90 to-white',
+ },
+ {
+  id: 'thesis',
+  name: 'Tesis / Académico',
+  desc: 'Guía IA · investigación',
+  structure:
+   'Portada, introducción, tabla de contenido, planteamiento de problema, justificación, objetivos, metodología, conclusiones y bibliografía.',
+  icon: BookOpenText,
+  accent: 'from-cyan-50/90 to-white',
  },
  {
   id: 'memo',

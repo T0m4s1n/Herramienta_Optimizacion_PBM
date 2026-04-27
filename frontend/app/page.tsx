@@ -4,6 +4,8 @@ import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
  Rocket,
+ Sun,
+ Moon,
  ChevronDown,
  Search,
  Globe,
@@ -33,7 +35,6 @@ import {
 } from 'react-icons/fa'
 import { SiFigma, SiLinear, SiNotion, SiVercel } from 'react-icons/si'
 import introAnimation from '@/public/introsvg.json'
-import writeAnimation from '@/public/Write.json'
 import GranularBackground from '@/components/GranularBackground'
 
 const SCROLL_DOWN_THRESHOLD = 8
@@ -44,6 +45,7 @@ export default function LandingPage() {
  const [activeExperience, setActiveExperience] = useState<'personal' | 'business'>('personal')
  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
  const [isNavHidden, setIsNavHidden] = useState(false)
+  const [theme, setTheme] = useState<'light' | 'dark'>('light')
  const lastYRef = useRef(0)
  const { isAuthenticated, sessionReady } = useAuth()
 
@@ -68,6 +70,24 @@ export default function LandingPage() {
   return () => window.removeEventListener('scroll', onScroll)
  }, [isMobileMenuOpen])
 
+ useEffect(() => {
+  if (typeof window === 'undefined') return
+  const stored = window.localStorage.getItem('wordy_theme_v1')
+  const preferred =
+   stored === 'dark' || stored === 'light'
+    ? stored
+    : window.matchMedia('(prefers-color-scheme: dark)').matches
+     ? 'dark'
+     : 'light'
+  setTheme(preferred)
+ }, [])
+
+ useEffect(() => {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem('wordy_theme_v1', theme)
+  document.documentElement.classList.toggle('dark', theme === 'dark')
+ }, [theme])
+
  const navItems = [
   { label: 'Productos', hasDropdown: true },
   { label: 'Soluciones', hasDropdown: true },
@@ -89,13 +109,23 @@ export default function LandingPage() {
  { name: 'Vercel', Icon: SiVercel, color: '#000000' },
  ]
 
+ const isDark = theme === 'dark'
+
  return (
-  <div className="min-h-screen bg-white font-poppins selection:bg-primary/30">
+  <div
+   className={cn(
+    'min-h-screen font-poppins selection:bg-primary/30 transition-colors duration-300',
+    isDark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'
+   )}
+  >
    {/* NAVBAR */}
    <motion.nav
     animate={{ y: isNavHidden ? -88 : 0 }}
     transition={{ type: 'spring', stiffness: 400, damping: 35 }}
-    className="fixed top-0 z-50 w-full border-b border-slate-100 bg-white/60 backdrop-blur-2xl will-change-transform"
+    className={cn(
+      'fixed top-0 z-50 w-full border-b backdrop-blur-2xl will-change-transform transition-colors duration-300',
+      isDark ? 'border-slate-800 bg-slate-950/70' : 'border-slate-100 bg-white/60'
+    )}
    >
     <div className="mx-auto flex h-20 items-center justify-between px-6 lg:px-10">
      {/* Floating Logo (Light Version) */}
@@ -107,7 +137,7 @@ export default function LandingPage() {
        <div className="absolute inset-0 bg-primary/10 blur-xl rounded-full scale-150 animate-pulse" />
        <Rocket className="relative h-7 w-7 text-primary transition-transform" />
       </motion.div>
-      <span className="text-xl font-bold tracking-tighter text-slate-900 group-hover:text-primary transition-colors">Wordy</span>
+      <span className={cn('text-xl font-bold tracking-tighter group-hover:text-primary transition-colors', isDark ? 'text-white' : 'text-slate-900')}>Wordy</span>
      </Link>
 
      {/* Center: Nav Items */}
@@ -115,7 +145,7 @@ export default function LandingPage() {
       {navItems.map((item, i) => (
        <button 
         key={i} 
-        className="group flex items-center gap-1 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900"
+        className={cn('group flex items-center gap-1 text-sm font-semibold transition-colors', isDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900')}
        >
         {item.label}
         {item.hasDropdown && (
@@ -126,8 +156,8 @@ export default function LandingPage() {
      </div>
 
      {/* Right: Actions */}
-     <div className="hidden lg:flex items-center gap-6">
-      <div className="flex items-center gap-4 text-slate-500">
+      <div className="hidden lg:flex items-center gap-6">
+      <div className={cn('flex items-center gap-4', isDark ? 'text-slate-300' : 'text-slate-500')}>
        <button className="hover:text-slate-900 transition-colors">
         <Search className="h-5 w-5" />
        </button>
@@ -138,7 +168,21 @@ export default function LandingPage() {
        </button>
        <Link href="/support" className="text-sm font-medium hover:text-slate-900 transition-colors">Soporte</Link>
       </div>
-      <div className="h-6 w-[1px] bg-slate-200" />
+      <button
+       type="button"
+       onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+       className={cn(
+        'inline-flex h-9 w-9 items-center justify-center rounded-full border transition',
+        isDark
+         ? 'border-slate-700 bg-slate-900 text-amber-300 hover:bg-slate-800'
+         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+       )}
+       aria-label="Cambiar tema"
+       title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+      >
+       {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      </button>
+      <div className={cn('h-6 w-[1px]', isDark ? 'bg-slate-700' : 'bg-slate-200')} />
       <div className="flex items-center gap-4">
        {sessionReady && isAuthenticated ? (
         <UserProfileMenu variant="landing" />
@@ -146,7 +190,7 @@ export default function LandingPage() {
         <>
          <Link
           href="/login"
-          className="relative px-4 py-2 text-sm font-bold text-slate-900 transition-all group hover:text-primary"
+            className={cn('relative px-4 py-2 text-sm font-bold transition-all group hover:text-primary', isDark ? 'text-slate-100' : 'text-slate-900')}
          >
           <span className="relative z-10">Iniciar sesión</span>
           <div className="absolute inset-0 scale-75 rounded-xl bg-slate-100 opacity-0 transition-all duration-300 group-hover:scale-100 group-hover:opacity-100" />
@@ -166,7 +210,7 @@ export default function LandingPage() {
 
      {/* Mobile Menu Toggle */}
      <button 
-      className="lg:hidden p-2 text-slate-600"
+      className={cn('lg:hidden p-2', isDark ? 'text-slate-200' : 'text-slate-600')}
       onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
      >
       {isMobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
@@ -175,7 +219,7 @@ export default function LandingPage() {
    </motion.nav>
 
    {/* HERO SECTION */}
-   <section className="relative min-h-[90vh] pt-28 lg:pt-32 pb-16 overflow-hidden flex flex-col justify-center bg-white">
+   <section className={cn('relative min-h-[90vh] pt-28 lg:pt-32 pb-16 overflow-hidden flex flex-col justify-center transition-colors duration-300', isDark ? 'bg-slate-950' : 'bg-white')}>
     {/* Optimized Canvas Background */}
     <GranularBackground />
     
@@ -203,7 +247,7 @@ export default function LandingPage() {
        initial={{ opacity: 0, scale: 0.9 }}
        animate={{ opacity: 1, scale: 1 }}
        transition={{ delay: 0.2 }}
-       className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/40 backdrop-blur-md border border-slate-200 shadow-sm mb-8 hover:border-primary/30 transition-colors cursor-default"
+       className={cn('inline-flex items-center gap-2 px-4 py-2 rounded-full backdrop-blur-md border shadow-sm mb-8 hover:border-primary/30 transition-colors cursor-default', isDark ? 'bg-slate-900/60 border-slate-700' : 'bg-white/40 border-slate-200')}
       >
        <span className="relative flex h-2 w-2">
         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
@@ -245,7 +289,7 @@ export default function LandingPage() {
         initial={{ opacity: 0, y: 30 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.4, duration: 0.8 }}
-        className="text-5xl lg:text-7xl font-black tracking-[-0.03em] text-slate-900 leading-[1.1] text-balance"
+        className={cn('text-5xl lg:text-7xl font-black tracking-[-0.03em] leading-[1.1] text-balance', isDark ? 'text-white' : 'text-slate-900')}
        >
         Tus ideas merecen <br/>
         <span className="bg-gradient-to-r from-primary via-[#42b883] to-vue-dark bg-clip-text text-transparent italic font-serif">
@@ -259,7 +303,7 @@ export default function LandingPage() {
        initial={{ opacity: 0 }}
        animate={{ opacity: 1 }}
        transition={{ delay: 0.6 }}
-       className="max-w-2xl mx-auto text-lg lg:text-xl text-slate-500 font-medium mb-10 leading-relaxed px-6"
+       className={cn('max-w-2xl mx-auto text-lg lg:text-xl font-medium mb-10 leading-relaxed px-6', isDark ? 'text-slate-300' : 'text-slate-500')}
       >
        La navaja suiza para mentes creativas. Gestiona, colabora y escala tus proyectos con una elegancia sin precedentes.
       </motion.p>
@@ -282,7 +326,7 @@ export default function LandingPage() {
        <motion.div whileHover={{ scale: 1.05, y: -2 }} whileTap={{ scale: 0.98 }} className="w-full sm:w-auto">
         <Link
          href="#caracteristicas"
-         className="flex w-full items-center justify-center rounded-2xl border-2 border-slate-900 bg-white px-10 py-4 text-lg font-bold text-slate-900 shadow-lg transition-all hover:bg-slate-50 sm:w-auto"
+         className={cn('flex w-full items-center justify-center rounded-2xl border-2 px-10 py-4 text-lg font-bold shadow-lg transition-all sm:w-auto', isDark ? 'border-slate-200 bg-slate-900 text-slate-100 hover:bg-slate-800' : 'border-slate-900 bg-white text-slate-900 hover:bg-slate-50')}
         >
          Ver qué incluye
         </Link>
@@ -294,9 +338,19 @@ export default function LandingPage() {
        initial={{ opacity: 0, y: 18 }}
        animate={{ opacity: 1, y: 0 }}
        transition={{ delay: 0.8, duration: 0.5 }}
-       className="mx-auto w-full max-w-5xl rounded-3xl border border-slate-200 bg-white/85 p-4 shadow-[0_24px_70px_-30px_rgba(15,23,42,0.18)] backdrop-blur-sm sm:p-5"
+       className={cn(
+        "mx-auto w-full max-w-5xl rounded-3xl p-4 backdrop-blur-sm sm:p-5",
+        isDark
+         ? "border border-slate-700 bg-slate-900/70 shadow-[0_24px_70px_-30px_rgba(0,0,0,0.6)]"
+         : "border border-slate-200 bg-white/85 shadow-[0_24px_70px_-30px_rgba(15,23,42,0.18)]"
+       )}
       >
-       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#111827] p-6 text-white sm:p-8">
+       <div className={cn(
+         "overflow-hidden rounded-2xl p-6 sm:p-8",
+         isDark
+           ? "border border-slate-700 bg-gradient-to-br from-[#020617] via-[#0F172A] to-[#111827] text-white"
+           : "border border-slate-200 bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#111827] text-white"
+       )}>
         <p className="text-[11px] font-black uppercase tracking-[0.22em] text-white/70">Novedades Wordy</p>
         <h3 className="mt-3 max-w-2xl text-2xl font-black leading-tight sm:text-3xl">
          Editor estructurado para proyectos reales: más orden, menos fricción.
@@ -328,9 +382,15 @@ export default function LandingPage() {
          { t: 'Apartados con título', d: 'Crea y reordena secciones sin perder contexto.' },
          { t: 'Guardado automático', d: 'Todo se persiste sin botón manual.' },
         ].map((item) => (
-         <article key={item.t} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-left">
-          <p className="text-sm font-bold text-slate-900">{item.t}</p>
-          <p className="mt-1 text-xs leading-relaxed text-slate-600">{item.d}</p>
+         <article
+          key={item.t}
+          className={cn(
+           "rounded-xl p-4 text-left",
+           isDark ? "border border-slate-700 bg-slate-900/80" : "border border-slate-200 bg-slate-50/70"
+          )}
+         >
+          <p className={cn("text-sm font-bold", isDark ? "text-slate-100" : "text-slate-900")}>{item.t}</p>
+          <p className={cn("mt-1 text-xs leading-relaxed", isDark ? "text-slate-300" : "text-slate-600")}>{item.d}</p>
          </article>
         ))}
        </div>
@@ -340,7 +400,14 @@ export default function LandingPage() {
    </section>
 
    {/* Cinta de confianza */}
-   <section className="border-y border-slate-200/90 bg-gradient-to-b from-white to-slate-50/90 py-14 lg:py-16">
+   <section
+    className={cn(
+      "border-y py-14 lg:py-16 transition-colors duration-300",
+      isDark
+        ? "border-slate-800 bg-gradient-to-b from-slate-900 to-slate-950"
+        : "border-slate-200/90 bg-gradient-to-b from-white to-slate-50/90"
+    )}
+   >
     <div className="container mx-auto px-6">
      <div className="grid grid-cols-2 gap-10 md:grid-cols-4 md:gap-6">
       {[
@@ -350,8 +417,8 @@ export default function LandingPage() {
        { k: 'Flexible', d: 'Edita y adapta tu documento sin fricción' },
       ].map((s) => (
        <div key={s.k} className="text-center md:text-left">
-        <p className="text-2xl font-black tracking-tight text-slate-900 md:text-3xl">{s.k}</p>
-        <p className="mt-1 text-xs font-medium leading-snug text-slate-500 md:text-sm">{s.d}</p>
+        <p className={cn("text-2xl font-black tracking-tight md:text-3xl", isDark ? "text-slate-100" : "text-slate-900")}>{s.k}</p>
+        <p className={cn("mt-1 text-xs font-medium leading-snug md:text-sm", isDark ? "text-slate-300" : "text-slate-500")}>{s.d}</p>
        </div>
       ))}
      </div>
@@ -359,24 +426,27 @@ export default function LandingPage() {
    </section>
 
    {/* Qué hace Wordy hoy */}
-   <section id="caracteristicas" className="scroll-mt-24 bg-white py-20 lg:py-28">
+   <section id="caracteristicas" className={cn('scroll-mt-24 py-20 lg:py-28 transition-colors duration-300', isDark ? 'bg-slate-950' : 'bg-white')}>
     <div className="container mx-auto px-6 lg:px-12">
      <div className="mx-auto max-w-6xl">
       <div className="grid gap-10 lg:grid-cols-[1.1fr_1.2fr] lg:items-start">
        <div className="lg:sticky lg:top-24">
         <p className="text-xs font-black uppercase tracking-[0.2em] text-primary">Flujo Wordy</p>
-        <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-900 sm:text-4xl lg:text-5xl">
+        <h2 className={cn("mt-3 text-3xl font-black tracking-tight sm:text-4xl lg:text-5xl", isDark ? "text-slate-100" : "text-slate-900")}>
          Del borrador a un documento claro, sin perder ritmo
         </h2>
-        <p className="mt-5 text-base font-medium leading-relaxed text-slate-600 sm:text-lg">
+        <p className={cn("mt-5 text-base font-medium leading-relaxed sm:text-lg", isDark ? "text-slate-300" : "text-slate-600")}>
          En vez de bloques sueltos, Wordy te guía con una secuencia natural: estructura, desarrollo, edición y
          revisión. Todo dentro de una sola vista de trabajo.
         </p>
-        <Lottie animationData={writeAnimation} loop className="mt-6 h-[180px] w-full max-w-[320px]" />
+        <Lottie animationData={introAnimation} loop className="mt-6 h-[180px] w-full max-w-[320px]" />
         <div className="mt-8">
          <Link
           href={sessionReady && isAuthenticated ? '/proyectos' : '/register'}
-          className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-800"
+          className={cn(
+            "inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition",
+            isDark ? "bg-primary text-white hover:brightness-105" : "bg-slate-900 text-white hover:bg-slate-800"
+          )}
          >
           {sessionReady && isAuthenticated ? 'Abrir mis proyectos' : 'Crear mi primer proyecto'}
           <ArrowRight className="h-4 w-4" />
@@ -421,12 +491,15 @@ export default function LandingPage() {
           return (
            <div
             key={item.step}
-            className="grid gap-3 border-t border-slate-200 py-7 first:border-t-0 first:pt-0 sm:grid-cols-[88px_1fr]"
+            className={cn(
+              "grid gap-3 py-7 first:pt-0 sm:grid-cols-[88px_1fr]",
+              isDark ? "border-t border-slate-700 first:border-t-0" : "border-t border-slate-200 first:border-t-0"
+            )}
            >
-            <p className="text-3xl font-black leading-none tracking-tight text-slate-300 sm:text-4xl">{item.step}</p>
+            <p className={cn("text-3xl font-black leading-none tracking-tight sm:text-4xl", isDark ? "text-slate-400" : "text-slate-300")}>{item.step}</p>
             <div>
-             <h3 className="text-2xl font-black tracking-tight text-slate-900">{item.title}</h3>
-             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">{item.body}</p>
+             <h3 className={cn("text-2xl font-black tracking-tight", isDark ? "text-slate-100" : "text-slate-900")}>{item.title}</h3>
+             <p className={cn("mt-2 max-w-2xl text-sm leading-relaxed sm:text-base", isDark ? "text-slate-300" : "text-slate-600")}>{item.body}</p>
             </div>
            </div>
           )
@@ -510,7 +583,7 @@ export default function LandingPage() {
     </div>
    </section>
 
-   <footer className="border-t border-slate-200 bg-white">
+   <footer className={cn('border-t transition-colors duration-300', isDark ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-white')}>
     <div className="container mx-auto px-6 py-12 lg:px-10 lg:py-14">
      <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
       <div className="lg:col-span-1">

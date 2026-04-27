@@ -13,6 +13,17 @@ export const TEMPLATE_SECTION_TITLES: Record<ProjectTemplateId, string[]> = {
  report: ['Resumen', 'Introducción', 'Análisis', 'Conclusiones'],
  proposal: ['Problema', 'Propuesta de valor', 'Alcance y entregables', 'Inversión'],
  wiki: ['Índice', 'Artículo principal'],
+ thesis: [
+  'PORTADA',
+  'INTRODUCCION',
+  'TABLA DE CONTENIDO',
+  'PLANTEAMIENTO DE PROBLEMA',
+  'JUSTIFICACION',
+  'OBJETIVOS',
+  'METODOLOGIA',
+  'CONCLUSIONES',
+  'BIBLIOGRAFIA',
+ ],
  /** Prueba temporal — acta breve */
  memo: ['Asistentes', 'Orden del día', 'Acuerdos', 'Próximos pasos'],
  /** Prueba temporal — carta formal */
