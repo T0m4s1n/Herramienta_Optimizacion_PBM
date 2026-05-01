@@ -28,6 +28,7 @@ from .rate_limit import check_rate_limit
 from .renderers import EventStreamRenderer
 
 ALLOWED_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh"}
+ALLOWED_SELECTION_ACTIONS = {"improve", "shorten", "expand", "proofread", "translate", "custom"}
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -133,6 +134,73 @@ def _parse_reasoning_effort(payload: dict) -> str | None:
     if effort not in ALLOWED_REASONING_EFFORTS:
         raise ValueError("Invalid reasoning effort")
     return effort
+
+
+def _read_attachment_text(attachment: RequirementAttachment) -> str:
+    """
+    Best-effort extractor compatible with current allowed mime types.
+    Returns plain text (possibly empty) without raising.
+    """
+    try:
+        file_obj = attachment.file
+        file_obj.open("rb")
+        raw = file_obj.read()
+    except Exception:
+        return ""
+    finally:
+        try:
+            attachment.file.close()
+        except Exception:
+            pass
+
+    if not raw:
+        return ""
+
+    # For plain text / markdown we can decode directly.
+    if attachment.mime_type in {"text/plain", "text/markdown"}:
+        return raw.decode("utf-8", errors="replace")
+
+    # Minimal fallback for binary formats (pdf/doc/docx): decode bytes as best effort.
+    # This keeps API shape stable even when rich parsing libraries are unavailable.
+    try:
+        return raw.decode("utf-8", errors="replace")
+    except Exception:
+        try:
+            return raw.decode("latin-1", errors="replace")
+        except Exception:
+            return ""
+
+
+def _clip(text: str, limit: int) -> str:
+    t = (text or "").strip()
+    if limit <= 0:
+        return t
+    return t[:limit].strip()
+
+
+def _build_autofill_payload(base_text: str) -> dict:
+    cleaned = " ".join((base_text or "").split())
+    if not cleaned:
+        return {
+            "contexto": "",
+            "historias": "",
+            "documentos": "",
+            "ideas": "",
+            "objetivo": "",
+            "audiencia": "",
+            "tono": "",
+            "sources": [],
+        }
+    return {
+        "contexto": _clip(cleaned, 450),
+        "historias": _clip(cleaned[120:], 450),
+        "documentos": _clip(cleaned[240:], 450),
+        "ideas": _clip(cleaned[360:], 450),
+        "objetivo": _clip(cleaned, 220),
+        "audiencia": _clip(cleaned[80:], 220),
+        "tono": "formal",
+        "sources": [],
+    }
 
 
 class ProjectRequirementsView(APIView):
@@ -244,6 +312,101 @@ class ProjectRequirementsAttachmentDeleteView(APIView):
         attachment.file.delete(save=False)
         attachment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ProjectRequirementsAttachmentContentView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_requirements_attachment_content_get")
+    def get(self, request, id, attachmentId):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        attachment = (
+            RequirementAttachment.objects.select_related("requirements")
+            .filter(id=attachmentId, requirements__project=project)
+            .first()
+        )
+        if not attachment:
+            return error_response("NOT_FOUND", "Attachment not found", status.HTTP_404_NOT_FOUND)
+
+        mode = ((request.query_params.get("mode") or "preview").strip().lower() or "preview")
+        if mode not in {"preview", "full"}:
+            return error_response("VALIDATION_ERROR", "Invalid mode", status.HTTP_400_BAD_REQUEST)
+        max_chars_raw = (request.query_params.get("maxChars") or "").strip()
+        max_chars = 0
+        if max_chars_raw:
+            try:
+                max_chars = max(0, int(max_chars_raw))
+            except ValueError:
+                return error_response("VALIDATION_ERROR", "Invalid maxChars", status.HTTP_400_BAD_REQUEST)
+        if max_chars <= 0:
+            max_chars = 1200 if mode == "preview" else 20000
+
+        content = _read_attachment_text(attachment)
+        truncated = len(content) > max_chars
+        if truncated:
+            content = content[:max_chars]
+        return Response(
+            {
+                "attachmentId": str(attachment.id),
+                "mode": mode,
+                "content": content,
+                "truncated": truncated,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ProjectRequirementsAutofillView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_requirements_autofill_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        attachment_ids = payload.get("attachmentIds")
+        if not isinstance(attachment_ids, list) or not attachment_ids:
+            return error_response("VALIDATION_ERROR", "attachmentIds is required", status.HTTP_400_BAD_REQUEST)
+        merge_mode = ((payload.get("mergeMode") or "suggest").strip().lower() or "suggest")
+        if merge_mode not in {"suggest", "overwrite_empty", "overwrite_all"}:
+            return error_response("VALIDATION_ERROR", "Invalid mergeMode", status.HTTP_400_BAD_REQUEST)
+
+        attachments = list(
+            RequirementAttachment.objects.select_related("requirements")
+            .filter(requirements__project=project, id__in=attachment_ids)
+            .order_by("-uploaded_at")
+        )
+        if not attachments:
+            return error_response("NOT_FOUND", "No valid attachments found", status.HTTP_404_NOT_FOUND)
+
+        combined_text = "\n\n".join([_read_attachment_text(a) for a in attachments]).strip()
+        result = _build_autofill_payload(combined_text)
+        result["sources"] = [{"attachmentId": str(a.id), "confidence": 1.0} for a in attachments]
+
+        req = ProjectRequirements.objects.filter(project=project).first()
+        if merge_mode in {"overwrite_empty", "overwrite_all"} and req:
+            current = {
+                "contexto": req.contexto or "",
+                "historias": req.historias or "",
+                "documentos": req.documentos or "",
+                "ideas": req.ideas or "",
+                "objetivo": req.objetivo or "",
+                "audiencia": req.audiencia or "",
+                "tono": req.tono or "",
+            }
+            if merge_mode == "overwrite_empty":
+                for field in current:
+                    if current[field].strip():
+                        result[field] = current[field]
+            elif merge_mode == "overwrite_all":
+                pass
+
+        return Response(result, status=status.HTTP_200_OK)
 
 
 class ProjectPrepareView(APIView):
@@ -600,3 +763,83 @@ class ProjectAIMessageEventsView(APIView):
         resp["Cache-Control"] = "no-cache"
         resp["X-Accel-Buffering"] = "no"
         return resp
+
+
+class ProjectAIDocumentSelectionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_ai_document_selection_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        selected_text = (payload.get("selectedText") or "").strip()
+        action = (payload.get("action") or "").strip().lower()
+        context = payload.get("context") or {}
+        section_id = str(payload.get("sectionId") or "").strip()
+        block_index = payload.get("blockIndex", 0)
+        custom_instruction = (payload.get("customInstruction") or "").strip()
+        if not selected_text:
+            return error_response("VALIDATION_ERROR", "selectedText is required", status.HTTP_400_BAD_REQUEST)
+        if action not in ALLOWED_SELECTION_ACTIONS:
+            return error_response("VALIDATION_ERROR", "Invalid action", status.HTTP_400_BAD_REQUEST)
+        if action == "custom" and not custom_instruction:
+            return error_response("VALIDATION_ERROR", "customInstruction is required", status.HTTP_400_BAD_REQUEST)
+        if not isinstance(context, dict):
+            return error_response("VALIDATION_ERROR", "context must be an object", status.HTTP_400_BAD_REQUEST)
+
+        action_instruction_map = {
+            "improve": "Mejora claridad y fluidez manteniendo el significado original.",
+            "shorten": "Acorta el texto manteniendo las ideas clave.",
+            "expand": "Expande el texto con mayor detalle y precision.",
+            "proofread": "Corrige ortografia y gramatica, manteniendo el estilo.",
+            "translate": "Traduce el texto al idioma objetivo del documento.",
+            "custom": custom_instruction,
+        }
+        action_instruction = action_instruction_map[action]
+
+        section_title = (context.get("sectionTitle") or "").strip()
+        before = _clip(str(context.get("before") or ""), 300)
+        after = _clip(str(context.get("after") or ""), 300)
+        document_name = (context.get("documentName") or "").strip()
+        paper_size = (context.get("paperSize") or "").strip()
+        prompt = "\n".join(
+            [
+                "Eres un asistente de redaccion para edicion de texto seleccionado.",
+                "Devuelve SOLO el texto final para reemplazar la seleccion, sin explicaciones ni encabezados.",
+                f"Accion: {action}",
+                f"Instruccion: {action_instruction}",
+                f"Documento: {document_name or 'N/A'}",
+                f"Seccion: {section_title or 'N/A'}",
+                f"BlockIndex: {block_index}",
+                f"SectionId: {section_id or 'N/A'}",
+                f"Papel: {paper_size or 'N/A'}",
+                f"Contexto antes: {before}",
+                f"Texto seleccionado: {selected_text}",
+                f"Contexto despues: {after}",
+            ]
+        )
+
+        message = AIMessage.objects.create(
+            project=project,
+            role=AIMessage.ROLE_USER,
+            prompt=prompt,
+            scope_mode=AIMessage.SCOPE_SELECTION,
+            selected_text=selected_text,
+            status=AIMessage.STATUS_QUEUED,
+        )
+        run_ai_message(message.id)
+        message = AIMessage.objects.get(id=message.id)
+        replacement = (message.response or "").strip()
+        if not replacement:
+            return error_response("AI_PROVIDER_ERROR", "No replacement text generated", status.HTTP_502_BAD_GATEWAY)
+
+        return Response(
+            {
+                "replacementText": replacement,
+                "message": _serialize_message(message),
+            },
+            status=status.HTTP_200_OK,
+        )

@@ -1,13 +1,16 @@
 from django.urls import path
 
 from .ai_views import (
+    ProjectAIDocumentSelectionView,
     ProjectAIMessageEventsView,
     ProjectAIMessageListCreateView,
     ProjectPrepareEventsView,
     ProjectPrepareStatusView,
     ProjectPrepareView,
+    ProjectRequirementsAttachmentContentView,
     ProjectRequirementsAttachmentDeleteView,
     ProjectRequirementsAttachmentsView,
+    ProjectRequirementsAutofillView,
     ProjectRequirementsStatusView,
     ProjectRequirementsView,
 )
@@ -23,10 +26,16 @@ urlpatterns = [
         "projects/<uuid:id>/requirements/attachments/<uuid:attachmentId>",
         ProjectRequirementsAttachmentDeleteView.as_view(),
     ),
+    path(
+        "projects/<uuid:id>/requirements/attachments/<uuid:attachmentId>/content",
+        ProjectRequirementsAttachmentContentView.as_view(),
+    ),
+    path("projects/<uuid:id>/requirements/autofill", ProjectRequirementsAutofillView.as_view()),
     path("projects/<uuid:id>/prepare", ProjectPrepareView.as_view()),
     path("projects/<uuid:id>/prepare/status", ProjectPrepareStatusView.as_view()),
     path("projects/<uuid:id>/prepare/events", ProjectPrepareEventsView.as_view()),
     path("projects/<uuid:id>/ai/messages", ProjectAIMessageListCreateView.as_view()),
+    path("projects/<uuid:id>/ai/document-selection", ProjectAIDocumentSelectionView.as_view()),
     path("projects/<uuid:id>/ai/messages/events", ProjectAIMessageEventsView.as_view()),
     path("templates", TemplatesView.as_view()),
     path("health", HealthView.as_view()),
