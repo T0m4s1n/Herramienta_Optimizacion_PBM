@@ -28,6 +28,7 @@ import {
  Heading3,
  Highlighter,
  Home,
+ HelpCircle,
  IndentDecrease,
  IndentIncrease,
  Italic,
@@ -37,6 +38,9 @@ import {
  ListOrdered,
  Loader2,
  MessageSquare,
+ Archive,
+ Folder,
+ Users,
  PaintBucket,
  Palette,
  Pilcrow,
@@ -59,6 +63,14 @@ import {
  Underline,
  Bot,
  BookText,
+ Sparkles,
+ Shrink,
+ Expand,
+ Languages,
+ Check,
+ X,
+ Command,
+ Wand2,
 } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
@@ -72,13 +84,38 @@ import { isProjectTemplateId } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
 import { ensureProjectSections, newSectionId } from '@/lib/documentStructure'
 import { WordTemplatePicker, WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
-import { sendAiEditMessage } from '@/lib/projectApi'
+import {
+ isDocumentSelectionAssistEndpointMissing,
+ requestDocumentSelectionAssist,
+ sendAiEditMessage,
+ type DocumentSelectionQuickAction,
+} from '@/lib/projectApi'
+import { ApiError } from '@/lib/pbmApi'
 
 const STATUS_LABEL: Record<ProjectStatus, string> = {
  draft: 'Borrador',
  review: 'En revisión',
  ready: 'Listo',
 }
+
+const EDITOR_NAV_ITEMS: Array<{
+ tab: 'home' | 'templates' | 'sections' | 'references' | 'history' | 'ai'
+ icon: typeof Home
+ label: string
+}> = [
+ { tab: 'home', icon: Home, label: 'Inicio' },
+ { tab: 'ai', icon: MessageSquare, label: 'Mensajes' },
+ { tab: 'sections', icon: Users, label: 'Apartados' },
+ { tab: 'templates', icon: Folder, label: 'Plantillas' },
+ { tab: 'references', icon: Archive, label: 'Recursos' },
+ { tab: 'history', icon: HelpCircle, label: 'Historial' },
+]
+
+const SIDEBAR_PANEL_SHELL =
+  'rounded-2xl border border-[#D9E0EC] bg-transparent p-3.5 sm:p-4'
+const SIDEBAR_PANEL_TITLE =
+  'text-[11px] font-black uppercase tracking-[0.14em] text-[#4B5C77]'
+const SIDEBAR_PANEL_SUBTITLE = 'mt-1 text-xs leading-relaxed text-[#5F6C80]'
 
 type SidebarTab = 'home' | 'templates' | 'sections' | 'references' | 'history' | 'ai'
 type ChatMessage = {
@@ -87,7 +124,19 @@ type ChatMessage = {
  text: string
  scopeLabel?: string
  pending?: boolean
+ canApply?: boolean
  createdAt: string
+}
+
+type InlineDiff = {
+ id: string
+ sectionId: string
+ blockIndex: number
+ originalText: string
+ proposedText: string
+ kind: 'replace' | 'insert'
+ status: 'pending' | 'loading' | 'error'
+ error?: string
 }
 
 type ChangeHistoryEntry = {
@@ -105,39 +154,69 @@ type ReferenceItem = {
  url?: string
 }
 
+type ReferenceStyle = 'apa7' | 'ieee'
+type ViewMode = 'borrador' | 'diseño' | 'lectura'
+type ParagraphGapSize = 'S' | 'M' | 'L' | 'XL'
+
+type EditorDocumentState = {
+ paperSize: PaperSizeId
+ typography: {
+  fontFamily: string
+  fontSize: number
+  lineHeight: number
+  paragraphGap: ParagraphGapSize
+ }
+ viewMode: ViewMode
+}
+
+const PARAGRAPH_GAP_REM: Record<ParagraphGapSize, number> = {
+ S: 0.25,
+ M: 0.5,
+ L: 1,
+ XL: 1.5,
+}
+
+/** Comando legible en el prompt si el backend no tiene `POST …/ai/document-selection`. */
+const SELECTION_QUICK_LEGACY_COMMAND: Record<DocumentSelectionQuickAction, string> = {
+ improve: 'Mejora claridad y fluidez',
+ shorten: 'Acorta manteniendo ideas clave',
+ expand: 'Expande con mas detalle y precision',
+ proofread: 'Corrige ortografia y gramatica',
+ translate: 'Traduce al mismo idioma objetivo del documento',
+}
+
+type SelectionAssistIntent =
+ | { kind: 'quick'; action: DocumentSelectionQuickAction }
+ | { kind: 'custom'; instruction: string }
+
+function selectionIntentUserCommand(intent: SelectionAssistIntent): string {
+ if (intent.kind === 'custom') return intent.instruction.trim()
+ return SELECTION_QUICK_LEGACY_COMMAND[intent.action]
+}
+
 /** Pausa tras la última edición antes de persistir en localStorage. */
 const AUTO_SAVE_DEBOUNCE_MS = 900
 const PAPER_SIZES = {
  carta: {
   label: 'Carta',
-  pageHeightPx: 980,
-  unitsPerPage: 56,
+  pageWidthPx: 816,
+  pageHeightPx: 1056,
+  marginTop: 96,
+  marginBottom: 96,
+  marginLeft: 96,
+  marginRight: 96,
  },
  oficio: {
   label: 'Oficio',
-  pageHeightPx: 1120,
-  unitsPerPage: 64,
+  pageWidthPx: 816,
+  pageHeightPx: 1344,
+  marginTop: 96,
+  marginBottom: 96,
+  marginLeft: 96,
+  marginRight: 96,
  },
 } as const
 type PaperSizeId = keyof typeof PAPER_SIZES
-
-function estimateDocumentUnitsFromHtml(html: string): number {
- const paragraphCount = (html.match(/<(p|li|blockquote)\b/gi) ?? []).length
- const headingCount = (html.match(/<h[1-6]\b/gi) ?? []).length
- const lineBreakCount = (html.match(/<br\s*\/?>/gi) ?? []).length
- const plain = html
-  .replace(/<[^>]*>/g, ' ')
-  .replace(/\s+/g, ' ')
-  .trim()
- const charUnits = Math.ceil(plain.length / 90)
- return Math.max(1, paragraphCount + headingCount * 2 + lineBreakCount + charUnits)
-}
-
-function estimatePageCountFromHtml(html: string, paperSize: PaperSizeId): number {
- const units = estimateDocumentUnitsFromHtml(html)
- const perPage = PAPER_SIZES[paperSize].unitsPerPage
- return Math.max(1, Math.ceil(units / perPage))
-}
 
 function escapeHtml(input: string): string {
  return input
@@ -167,6 +246,16 @@ function markdownToRichHtml(raw: string): string {
   .replace(/(<li data-list="ul">[\s\S]*?<\/li>)+/g, (m) => `<ul>${m.replaceAll(' data-list="ul"', '')}</ul>`)
   .replace(/(<li data-list="ol">[\s\S]*?<\/li>)+/g, (m) => `<ol>${m.replaceAll(' data-list="ol"', '')}</ol>`)
  return joined
+}
+
+function splitSectionMarkdownIntoBlocks(markdown: string): string[] {
+ const normalized = markdown.replace(/\r\n/g, '\n').trim()
+ if (!normalized) return ['']
+ const blocks = normalized
+  .split(/\n{2,}/)
+  .map((chunk) => chunk.trim())
+  .filter((chunk) => chunk.length > 0)
+ return blocks.length ? blocks : ['']
 }
 
 function richHtmlToMarkdown(html: string): string {
@@ -316,18 +405,29 @@ function toRoman(value: number): string {
    n -= num
   }
  }
+
  return out
 }
 
 export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  const router = useRouter()
  const sectionEditorRefs = useRef<Record<string, HTMLDivElement | null>>({})
+ const sectionBlockEditorRefs = useRef<Record<string, HTMLDivElement | null>>({})
  const sectionContainerRefs = useRef<Record<string, HTMLDivElement | null>>({})
+ const sectionBodyCacheRef = useRef<Record<string, string>>({})
  const dirtyGenerationRef = useRef(0)
  const persistRef = useRef<() => boolean>(() => false)
+ const repaginationTimeoutRef = useRef<number | null>(null)
  const selectedRangeRef = useRef<Range | null>(null)
  const selectedRangeSectionIdRef = useRef<string | null>(null)
+ const selectedRangeBlockIndexRef = useRef<number | null>(null)
+ const lastCursorRef = useRef<{ sectionId: string; blockIndex: number; offset: number } | null>(null)
  const activeSectionIdRef = useRef<string | null>(null)
+ /** Debounced sync timers per section (`contentEditable` DOM must not reconcile from React on every keystroke). */
+ const sectionSyncDebounceTimersRef = useRef<Record<string, number>>({})
+ /** Tracks sections that received a silent debounced sync (needs one history entry on blur if body was already flushed). */
+ const sectionPendingContentHistoryRef = useRef<Record<string, boolean>>({})
+ const aiMessagesContainerRef = useRef<HTMLDivElement | null>(null)
 
  const [loadError, setLoadError] = useState(false)
  const [project, setProject] = useState<Project | null | undefined>(undefined)
@@ -340,19 +440,110 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('home')
  const [openMenu, setOpenMenu] = useState<string | null>(null)
  const [mobileSidebar, setMobileSidebar] = useState(false)
+ const [hoveredSidebarTab, setHoveredSidebarTab] = useState<SidebarTab | null>(null)
  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
  const [dirty, setDirty] = useState(false)
  const [paperSize, setPaperSize] = useState<PaperSizeId>('carta')
+ const [lineHeight, setLineHeight] = useState<'1' | '1.5' | '1.75' | '2'>('1.75')
+ const [paragraphGap, setParagraphGap] = useState<ParagraphGapSize>('M')
+ const [fontFamily, setFontFamily] = useState('Arial')
+ const [fontSizePt, setFontSizePt] = useState(12)
+ const [viewMode, setViewMode] = useState<ViewMode>('diseño')
+ const [repaginationVersion, setRepaginationVersion] = useState(0)
+ const [formatState, setFormatState] = useState({
+  bold: false,
+  italic: false,
+  underline: false,
+  strikeThrough: false,
+  subscript: false,
+  superscript: false,
+ })
+ const [measuredBlockHeights, setMeasuredBlockHeights] = useState<Record<string, number>>({})
  const [aiInput, setAiInput] = useState('')
  const [aiMessages, setAiMessages] = useState<ChatMessage[]>([])
- const [selectionBubble, setSelectionBubble] = useState<{ text: string; x: number; y: number } | null>(null)
+ const [selectionToolbar, setSelectionToolbar] = useState<{
+  text: string
+  x: number
+  y: number
+  sectionId: string
+  blockIndex: number
+ } | null>(null)
+ const [inlineComposer, setInlineComposer] = useState<{
+  x: number
+  y: number
+  sectionId: string
+  blockIndex: number
+  mode: 'inline' | 'selection'
+ } | null>(null)
+ const [inlinePrompt, setInlinePrompt] = useState('')
+ const [inlineProcessing, setInlineProcessing] = useState(false)
+ const [inlineDiffs, setInlineDiffs] = useState<InlineDiff[]>([])
+
+ const getCaretOffsetInElement = useCallback((el: HTMLElement): number => {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0) return 0
+  const range = selection.getRangeAt(0)
+  const pre = range.cloneRange()
+  pre.selectNodeContents(el)
+  pre.setEnd(range.endContainer, range.endOffset)
+  return pre.toString().length
+ }, [])
+
+ const setCaretOffsetInElement = useCallback((el: HTMLElement, targetOffset: number) => {
+  const selection = window.getSelection()
+  if (!selection) return
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let current = 0
+  let textNode: Node | null = walker.nextNode()
+  while (textNode) {
+   const len = textNode.textContent?.length ?? 0
+   if (current + len >= targetOffset) {
+    const range = document.createRange()
+    range.setStart(textNode, Math.max(0, targetOffset - current))
+    range.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return
+   }
+   current += len
+   textNode = walker.nextNode()
+  }
+  const fallback = document.createRange()
+  fallback.selectNodeContents(el)
+  fallback.collapse(false)
+  selection.removeAllRanges()
+  selection.addRange(fallback)
+ }, [])
  const [changeHistory, setChangeHistory] = useState<ChangeHistoryEntry[]>([])
  const [references, setReferences] = useState<ReferenceItem[]>([])
+const [referenceStyle, setReferenceStyle] = useState<ReferenceStyle>('apa7')
  const [refAuthor, setRefAuthor] = useState('')
  const [refYear, setRefYear] = useState('')
  const [refTitle, setRefTitle] = useState('')
  const [refSource, setRefSource] = useState('')
  const [refUrl, setRefUrl] = useState('')
+ const [sectionBlockDrafts, setSectionBlockDrafts] = useState<Record<string, string[]>>({})
+
+ useEffect(() => {
+  setSectionBlockDrafts((prev) => {
+   const next: Record<string, string[]> = {}
+   for (const section of sections) {
+    const parsed = splitSectionMarkdownIntoBlocks(section.body)
+    const existing = prev[section.id]
+    if (existing && existing.join('\n\n') === parsed.join('\n\n')) {
+     next[section.id] = existing
+    } else {
+     next[section.id] = parsed
+    }
+   }
+   const prevKeys = Object.keys(prev)
+   const nextKeys = Object.keys(next)
+   if (prevKeys.length === nextKeys.length && nextKeys.every((k) => (prev[k] ?? []).join('\n\n') === (next[k] ?? []).join('\n\n'))) {
+    return prev
+   }
+   return next
+  })
+ }, [sections])
 
  const pushHistory = useCallback((text: string) => {
   setChangeHistory((prev) => [
@@ -373,6 +564,23 @@ export function ProjectEditorWorkspace({ projectId }: { projectId: string }) {
   const url = r.url?.trim()
   return `${author} (${year}). ${title}. ${source}.${url ? ` ${url}` : ''}`
  }, [])
+
+ const buildIeeeReference = useCallback((r: ReferenceItem, index: number) => {
+  const author = r.author.trim() || 'Autor'
+  const title = r.title.trim() || 'Título'
+  const source = r.source.trim() || 'Fuente'
+  const year = r.year.trim() || 's. f.'
+  const url = r.url?.trim()
+  return `[${index + 1}] ${author}, "${title}," ${source}, ${year}.${url ? ` ${url}` : ''}`
+ }, [])
+
+ const formatReference = useCallback(
+  (r: ReferenceItem, index: number) =>
+    referenceStyle === 'ieee'
+      ? buildIeeeReference(r, index)
+      : buildApaReference(r),
+  [buildApaReference, buildIeeeReference, referenceStyle]
+ )
 
  const addReference = () => {
   if (!refAuthor.trim() && !refTitle.trim() && !refSource.trim()) return
@@ -444,6 +652,34 @@ const markDirty = useCallback(() => {
  setDirty(true)
 }, [])
 
+const scheduleRepagination = useCallback((trigger: 'content' | 'style' | 'paperSize') => {
+ if (repaginationTimeoutRef.current) {
+  window.clearTimeout(repaginationTimeoutRef.current)
+  repaginationTimeoutRef.current = null
+ }
+ if (trigger === 'paperSize') {
+  setRepaginationVersion((v) => v + 1)
+  return
+ }
+ const delay = trigger === 'style' ? 150 : 400
+ repaginationTimeoutRef.current = window.setTimeout(() => {
+  setRepaginationVersion((v) => v + 1)
+  repaginationTimeoutRef.current = null
+ }, delay)
+}, [])
+
+useEffect(() => {
+ const syncTimers = sectionSyncDebounceTimersRef
+ return () => {
+  if (repaginationTimeoutRef.current) window.clearTimeout(repaginationTimeoutRef.current)
+  const pendingBySection = syncTimers.current
+  for (const k of Object.keys(pendingBySection)) {
+   window.clearTimeout(pendingBySection[k]!)
+   delete pendingBySection[k]
+  }
+ }
+}, [])
+
  const syncTableOfContentsSection = useCallback(
   (baseSections: ProjectSection[], options?: { persistChange?: boolean }) => {
    const tocIndex = baseSections.findIndex((s) => isTableOfContentsTitle(s.title))
@@ -474,7 +710,7 @@ const markDirty = useCallback(() => {
   const block = [
    '### Referencias',
    '',
-   ...references.map((r) => `- ${buildApaReference(r)}`),
+   ...references.map((r, idx) => `- ${formatReference(r, idx)}`),
    '',
   ].join('\n')
   const targetIdx = sections.findIndex((s) => s.title.trim().toLowerCase().includes('referenc'))
@@ -527,6 +763,49 @@ const markDirty = useCallback(() => {
   void load()
  }, [load])
 
+useEffect(() => {
+ if (!projectId) return
+ const key = `wordy-editor-state:${projectId}`
+ try {
+  const raw = localStorage.getItem(key)
+  if (!raw) return
+  const parsed = JSON.parse(raw) as Partial<EditorDocumentState>
+  if (parsed.paperSize && parsed.paperSize in PAPER_SIZES) setPaperSize(parsed.paperSize as PaperSizeId)
+  if (parsed.typography?.fontFamily) setFontFamily(parsed.typography.fontFamily)
+  if (typeof parsed.typography?.fontSize === 'number' && parsed.typography.fontSize >= 8) {
+   setFontSizePt(parsed.typography.fontSize)
+  }
+  if (typeof parsed.typography?.lineHeight === 'number') {
+   const next = String(parsed.typography.lineHeight) as '1' | '1.5' | '1.75' | '2'
+   if (['1', '1.5', '1.75', '2'].includes(next)) setLineHeight(next)
+  }
+  if (parsed.typography?.paragraphGap && parsed.typography.paragraphGap in PARAGRAPH_GAP_REM) {
+   setParagraphGap(parsed.typography.paragraphGap as ParagraphGapSize)
+  }
+  if (parsed.viewMode && ['borrador', 'diseño', 'lectura'].includes(parsed.viewMode)) {
+   setViewMode(parsed.viewMode as ViewMode)
+  }
+ } catch {
+  // ignore malformed local state
+ }
+}, [projectId])
+
+useEffect(() => {
+ if (!projectId) return
+ const key = `wordy-editor-state:${projectId}`
+ const payload: EditorDocumentState = {
+  paperSize,
+  typography: {
+   fontFamily,
+   fontSize: fontSizePt,
+   lineHeight: Number.parseFloat(lineHeight),
+   paragraphGap,
+  },
+  viewMode,
+ }
+ localStorage.setItem(key, JSON.stringify(payload))
+}, [projectId, paperSize, fontFamily, fontSizePt, lineHeight, paragraphGap, viewMode])
+
  const selected = useMemo(
   () => sections.find((s) => s.id === selectedId) ?? sections[0] ?? null,
   [sections, selectedId]
@@ -536,10 +815,173 @@ const markDirty = useCallback(() => {
   const t = WORD_TEMPLATE_CARDS.find((c) => c.id === template)
   return t?.structure ?? ''
  }, [template])
- const estimatedPageCount = useMemo(() => {
-  const all = sections.map((s) => s.body).join('\n\n')
-  return estimatePageCountFromHtml(all, paperSize)
- }, [sections, paperSize])
+const pageSize = PAPER_SIZES[paperSize]
+const pageWidthPx = pageSize.pageWidthPx
+const pageHeightPx = pageSize.pageHeightPx
+const pageContentHeightPx = pageHeightPx - pageSize.marginTop - pageSize.marginBottom
+const PAGE_GAP_PX = 40
+const sectionIndexById = useMemo(() => {
+ const map = new Map<string, number>()
+ sections.forEach((section, index) => map.set(section.id, index))
+ return map
+}, [sections])
+type BlockItem = {
+ virtualKey: string
+ sectionId: string
+ sectionTitle: string
+ sectionIndex: number
+ blockIndex: number
+ sourceBlockIndex: number
+ partIndex: number
+ blockText: string
+ isFirstBlock: boolean
+}
+const editorBlocks = useMemo(() => {
+ const allBlocks: BlockItem[] = []
+ for (const section of sections) {
+  const blocks = sectionBlockDrafts[section.id] ?? splitSectionMarkdownIntoBlocks(section.body)
+  blocks.forEach((block, blockIndex) => {
+   allBlocks.push({
+    virtualKey: `${section.id}__${blockIndex}`,
+    sectionId: section.id,
+    sectionTitle: section.title,
+    sectionIndex: sectionIndexById.get(section.id) ?? 0,
+    blockIndex,
+    sourceBlockIndex: blockIndex,
+    partIndex: 0,
+    blockText: block,
+    isFirstBlock: blockIndex === 0,
+   })
+  })
+ }
+ return allBlocks
+}, [sections, sectionBlockDrafts, sectionIndexById])
+
+useEffect(() => {
+ if (!editorBlocks.length) {
+  setMeasuredBlockHeights({})
+  return
+ }
+ const pageContentWidthPx = pageWidthPx - pageSize.marginLeft - pageSize.marginRight
+ const host = document.createElement('div')
+ host.style.position = 'fixed'
+ host.style.left = '-9999px'
+ host.style.top = '0'
+ host.style.visibility = 'hidden'
+ host.style.pointerEvents = 'none'
+ host.style.width = `${pageContentWidthPx}px`
+ host.style.fontFamily = fontFamily
+ host.style.fontSize = `${fontSizePt}pt`
+ host.style.lineHeight = lineHeight
+ host.style.setProperty('--wordy-paragraph-gap', `${PARAGRAPH_GAP_REM[paragraphGap]}rem`)
+ document.body.appendChild(host)
+ const next: Record<string, number> = {}
+ let cancelled = false
+ const chunkSize = 20
+ let offset = 0
+ const measureChunk = () => {
+  if (cancelled) return
+  const slice = editorBlocks.slice(offset, offset + chunkSize)
+  for (const block of slice) {
+   const key = `${block.sectionId}__${block.blockIndex}`
+   const wrapper = document.createElement('div')
+   wrapper.style.fontFamily = fontFamily
+   wrapper.style.fontSize = `${fontSizePt}pt`
+   wrapper.style.lineHeight = lineHeight
+   wrapper.style.marginBottom = '1rem'
+   wrapper.innerHTML = markdownToRichHtml(block.blockText)
+   host.appendChild(wrapper)
+   const measured = Math.max(block.isFirstBlock ? 150 : 110, Math.ceil(wrapper.offsetHeight + (block.isFirstBlock ? 56 : 0)))
+   next[key] = measured
+   host.removeChild(wrapper)
+  }
+  offset += chunkSize
+  if (offset < editorBlocks.length) {
+   window.requestAnimationFrame(measureChunk)
+   return
+  }
+  setMeasuredBlockHeights((prev) => {
+   const prevKeys = Object.keys(prev)
+   const nextKeys = Object.keys(next)
+   if (prevKeys.length === nextKeys.length && nextKeys.every((k) => prev[k] === next[k])) return prev
+   return next
+  })
+ }
+ window.requestAnimationFrame(measureChunk)
+ return () => {
+  cancelled = true
+  host.remove()
+ }
+}, [editorBlocks, pageWidthPx, pageSize.marginLeft, pageSize.marginRight, fontFamily, fontSizePt, lineHeight, paragraphGap, repaginationVersion])
+
+const pagedSectionBlocks = useMemo(() => {
+ if (!editorBlocks.length) return [[]] as BlockItem[][]
+ const expandedBlocks: BlockItem[] = []
+ for (const block of editorBlocks) {
+  const key = `${block.sectionId}__${block.blockIndex}`
+  const blockHeight = measuredBlockHeights[key] ?? Math.max(block.isFirstBlock ? 150 : 110, Math.ceil(block.blockText.length / 80) * 20)
+  if (blockHeight <= pageContentHeightPx) {
+   expandedBlocks.push(block)
+   continue
+  }
+  const sentences = block.blockText
+   .split(/(?<=[\.\!\?])\s+/)
+   .map((chunk) => chunk.trim())
+   .filter(Boolean)
+  const targetParts = Math.max(2, Math.ceil(blockHeight / pageContentHeightPx))
+  const chunkSize = Math.max(1, Math.ceil(sentences.length / targetParts))
+  if (!sentences.length) {
+   expandedBlocks.push(block)
+   continue
+  }
+  for (let partIndex = 0; partIndex < targetParts; partIndex += 1) {
+   const partSentences = sentences.slice(partIndex * chunkSize, (partIndex + 1) * chunkSize)
+   if (!partSentences.length) continue
+   expandedBlocks.push({
+    ...block,
+    virtualKey: `${block.sectionId}__${block.blockIndex}__part${partIndex}`,
+    partIndex,
+    sourceBlockIndex: block.blockIndex,
+    blockText: partSentences.join(' '),
+    isFirstBlock: block.isFirstBlock && partIndex === 0,
+   })
+  }
+ }
+ const pages: BlockItem[][] = [[]]
+ let usedHeight = 0
+ for (const block of expandedBlocks) {
+  const currentPage = pages[pages.length - 1]
+  const key = `${block.sectionId}__${block.sourceBlockIndex}`
+  const measuredOriginal = measuredBlockHeights[key]
+  const blockHeight =
+   block.partIndex > 0
+    ? Math.max(110, Math.ceil(block.blockText.length / 80) * 20)
+    : measuredOriginal ?? Math.max(block.isFirstBlock ? 150 : 110, Math.ceil(block.blockText.length / 80) * 20)
+  if (currentPage.length > 0 && usedHeight + blockHeight > pageContentHeightPx) {
+   pages.push([block])
+   usedHeight = blockHeight
+   continue
+  }
+  currentPage.push(block)
+  usedHeight += blockHeight
+ }
+ return pages
+}, [editorBlocks, measuredBlockHeights, pageContentHeightPx])
+const renderedPageCount = Math.max(1, pagedSectionBlocks.length)
+const pageCanvasMinHeight =
+ Math.max(1, renderedPageCount) * pageHeightPx + Math.max(0, renderedPageCount - 1) * PAGE_GAP_PX
+
+useEffect(() => {
+ const saved = lastCursorRef.current
+ if (!saved) return
+ const key = `${saved.sectionId}__${saved.blockIndex}`
+ const el = sectionBlockEditorRefs.current[key]
+ if (!el) return
+ const raf = window.requestAnimationFrame(() => {
+  setCaretOffsetInElement(el, saved.offset)
+ })
+ return () => window.cancelAnimationFrame(raf)
+}, [repaginationVersion, pagedSectionBlocks, setCaretOffsetInElement])
 
  const updateSection = (id: string, patch: Partial<Pick<ProjectSection, 'title' | 'body'>>) => {
   setSections((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
@@ -594,19 +1036,123 @@ const markDirty = useCallback(() => {
   syncTableOfContentsSection(filtered, { persistChange: true })
  }
 
- const syncSectionEditorToState = (sectionId: string) => {
-  const editor = sectionEditorRefs.current[sectionId]
-  const sec = sections.find((s) => s.id === sectionId)
-  if (!editor || !sec) return
-  const normalized = normalizeRichInputHtml(editor.innerHTML)
-  if (normalized !== editor.innerHTML) {
-   editor.innerHTML = normalized
+ /**
+  * Merges `contentEditable` nodes for a section into markdown state.
+  * While the user is actively typing in a block, normalization must NOT replace `innerHTML` or the caret jumps.
+  * Debounced input sync uses `silentHistory` so undo history stays on blur/exec, not each debounce tick.
+  */
+ const syncSectionEditorToState = (
+  sectionId: string,
+  opts?: {
+   silentHistory?: boolean
+   /** When true (blur), flush a single history entry after debounced edits that matched `sec.body`. */
+   commitTypingHistory?: boolean
   }
-  updateSection(sectionId, { body: richHtmlToMarkdown(normalized) })
-  pushHistory(`Se editó el contenido de "${sec.title}".`)
+ ) => {
+  const sec = sections.find((s) => s.id === sectionId)
+  if (!sec) return
+  const blocks = sectionBlockDrafts[sectionId] ?? splitSectionMarkdownIntoBlocks(sec.body)
+  const nextBlocks = blocks.map((fallbackBlock, blockIndex) => {
+   const key = `${sectionId}__${blockIndex}`
+   const editor = sectionBlockEditorRefs.current[key]
+   if (!editor) return fallbackBlock
+   const normalized = normalizeRichInputHtml(editor.innerHTML)
+   const isCaretInThisEditor = document.activeElement === editor
+   if (!isCaretInThisEditor && normalized !== editor.innerHTML) {
+    editor.innerHTML = normalized
+   }
+   const htmlForMarkdown = isCaretInThisEditor ? editor.innerHTML : normalized
+   return richHtmlToMarkdown(htmlForMarkdown)
+  })
+  const nextBody = nextBlocks.map((chunk) => chunk.trim()).filter(Boolean).join('\n\n')
+  if (nextBody === sec.body) {
+   if (
+    opts?.commitTypingHistory &&
+    sectionPendingContentHistoryRef.current[sectionId]
+   ) {
+    sectionPendingContentHistoryRef.current[sectionId] = false
+    pushHistory(`Se editó el contenido de "${sec.title}".`)
+   }
+   return
+  }
+  setSectionBlockDrafts((prev) => ({ ...prev, [sectionId]: nextBlocks.length ? nextBlocks : [''] }))
+  sectionBodyCacheRef.current[sectionId] = nextBody
+  updateSection(sectionId, { body: nextBody })
+  if (opts?.silentHistory) {
+   sectionPendingContentHistoryRef.current[sectionId] = true
+  } else {
+   sectionPendingContentHistoryRef.current[sectionId] = false
+   pushHistory(`Se editó el contenido de "${sec.title}".`)
+  }
  }
 
- const exec = (command: string, value?: string) => {
+ const flushSectionContentSyncDebounced = (sectionId: string) => {
+  const t = sectionSyncDebounceTimersRef.current[sectionId]
+  if (!t) return
+  window.clearTimeout(t)
+  delete sectionSyncDebounceTimersRef.current[sectionId]
+ }
+
+ const queueSectionContentSyncDebounced = (sectionId: string) => {
+  flushSectionContentSyncDebounced(sectionId)
+  sectionSyncDebounceTimersRef.current[sectionId] = window.setTimeout(() => {
+   delete sectionSyncDebounceTimersRef.current[sectionId]
+   syncSectionEditorToState(sectionId, { silentHistory: true })
+  }, 400)
+ }
+
+const applyInlineDiffPreview = useCallback(
+ (input: { sectionId: string; blockIndex: number; proposedText: string; kind?: 'replace' | 'insert' }) => {
+  const section = sections.find((s) => s.id === input.sectionId)
+  if (!section) return
+  const currentBlocks = sectionBlockDrafts[input.sectionId] ?? splitSectionMarkdownIntoBlocks(section.body)
+  const originalText = currentBlocks[input.blockIndex] ?? ''
+  const id = `diff_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  setInlineDiffs((prev) => {
+   if (prev.length >= 10) return prev
+   return [
+    ...prev,
+    {
+     id,
+     sectionId: input.sectionId,
+     blockIndex: input.blockIndex,
+     originalText,
+     proposedText: input.proposedText.trim(),
+     kind: input.kind ?? 'replace',
+     status: 'pending',
+    },
+   ]
+  })
+ },
+ [sections, sectionBlockDrafts]
+)
+
+const acceptInlineDiff = useCallback(
+ (diffId: string) => {
+  const diff = inlineDiffs.find((item) => item.id === diffId)
+  if (!diff) return
+  const section = sections.find((s) => s.id === diff.sectionId)
+  if (!section) return
+  const blocks = [...(sectionBlockDrafts[diff.sectionId] ?? splitSectionMarkdownIntoBlocks(section.body))]
+  if (diff.kind === 'insert') {
+   blocks.splice(diff.blockIndex + 1, 0, diff.proposedText)
+  } else {
+   blocks[diff.blockIndex] = diff.proposedText
+  }
+  const nextBody = blocks.map((chunk) => chunk.trim()).filter(Boolean).join('\n\n')
+  setSectionBlockDrafts((prev) => ({ ...prev, [diff.sectionId]: blocks }))
+  updateSection(diff.sectionId, { body: nextBody })
+  setInlineDiffs((prev) => prev.filter((item) => item.id !== diffId))
+  pushHistory('Aceptaste un cambio inline de IA.')
+ },
+ [inlineDiffs, sections, sectionBlockDrafts]
+)
+
+const rejectInlineDiff = useCallback((diffId: string) => {
+ setInlineDiffs((prev) => prev.filter((item) => item.id !== diffId))
+}, [])
+
+ const exec = (command: string, value?: string, repaginate: 'none' | 'content' | 'style' | 'paperSize' = 'none') => {
   const activeId = activeSectionIdRef.current ?? selectedId ?? sections[0]?.id ?? null
   if (!activeId) return
   const editor = sectionEditorRefs.current[activeId]
@@ -614,6 +1160,7 @@ const markDirty = useCallback(() => {
   editor.focus()
   document.execCommand(command, false, value)
   syncSectionEditorToState(activeId)
+  if (repaginate !== 'none') scheduleRepagination(repaginate)
  }
 
  const insertFormat = (command: 'bold' | 'italic' | 'underline' | 'strikeThrough' | 'subscript' | 'superscript') => {
@@ -621,9 +1168,17 @@ const markDirty = useCallback(() => {
  }
 
  const insertHeading = () => exec('formatBlock', 'h2')
- const insertList = (ordered: boolean) => exec(ordered ? 'insertOrderedList' : 'insertUnorderedList')
- const applyFontName = (name: string) => exec('fontName', name)
- const applyFontSize = (size: string) => exec('fontSize', size)
+ const insertList = (ordered: boolean) => exec(ordered ? 'insertOrderedList' : 'insertUnorderedList', undefined, 'content')
+ const applyFontName = (name: string) => {
+  setFontFamily(name)
+  exec('fontName', name, 'style')
+ }
+ const applyFontSize = (size: string) => {
+  const map: Record<string, number> = { '1': 8, '2': 10, '3': 12, '4': 14, '5': 18, '6': 24, '7': 32 }
+  const nextPt = map[size] ?? 12
+  setFontSizePt(nextPt)
+  exec('fontSize', size, 'style')
+ }
 
  const applyApaBase = () => {
   if (!selected) return
@@ -654,16 +1209,22 @@ const markDirty = useCallback(() => {
 
  const syncAllEditorsToSections = useCallback((): ProjectSection[] => {
   return sections.map((section) => {
-   const editor = sectionEditorRefs.current[section.id]
-   if (!editor) return section
-   const normalized = normalizeRichInputHtml(editor.innerHTML)
-   if (normalized !== editor.innerHTML) {
-    editor.innerHTML = normalized
-   }
-   const body = richHtmlToMarkdown(normalized)
+   const blocks = sectionBlockDrafts[section.id] ?? splitSectionMarkdownIntoBlocks(section.body)
+   const mergedBlocks = blocks.map((fallbackBlock, blockIndex) => {
+    const key = `${section.id}__${blockIndex}`
+    const editor = sectionBlockEditorRefs.current[key]
+    if (!editor) return fallbackBlock
+    const normalized = normalizeRichInputHtml(editor.innerHTML)
+    const typingHere = document.activeElement === editor
+    if (!typingHere && normalized !== editor.innerHTML) {
+     editor.innerHTML = normalized
+    }
+    return richHtmlToMarkdown(typingHere ? editor.innerHTML : normalized)
+   })
+   const body = mergedBlocks.map((chunk) => chunk.trim()).filter(Boolean).join('\n\n')
    return body === section.body ? section : { ...section, body }
   })
- }, [sections])
+ }, [sections, sectionBlockDrafts])
 
  const persistToStorage = useCallback(async (sectionsOverride?: ProjectSection[]): Promise<boolean> => {
   if (!projectId) return false
@@ -769,17 +1330,38 @@ const markDirty = useCallback(() => {
  useEffect(() => {
   const onSelectionChange = () => {
    const selection = window.getSelection()
-   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-    setSelectionBubble(null)
+  if (!selection || selection.rangeCount === 0) {
+   setSelectionToolbar(null)
+   selectedRangeRef.current = null
+   selectedRangeBlockIndexRef.current = null
+   return
+  }
+  if (selection.isCollapsed) {
+   const range = selection.getRangeAt(0)
+   const container = range.commonAncestorContainer
+   const parent = container.nodeType === Node.TEXT_NODE ? container.parentElement : (container as Element | null)
+   const editorRoot = parent?.closest('[data-section-editor="true"]') as HTMLElement | null
+   const sectionId = editorRoot?.getAttribute('data-section-id')
+   const blockIndex = Number.parseInt(editorRoot?.getAttribute('data-block-index') ?? '-1', 10)
+   if (editorRoot && sectionId && Number.isFinite(blockIndex)) {
+    lastCursorRef.current = {
+     sectionId,
+     blockIndex,
+     offset: getCaretOffsetInElement(editorRoot),
+    }
+   }
+   setSelectionToolbar(null)
     selectedRangeRef.current = null
+   selectedRangeBlockIndexRef.current = null
     return
    }
 
    const selectedText = selection.toString().trim()
    if (!selectedText) {
-    setSelectionBubble(null)
+   setSelectionToolbar(null)
     selectedRangeRef.current = null
     selectedRangeSectionIdRef.current = null
+   selectedRangeBlockIndexRef.current = null
     return
    }
 
@@ -788,31 +1370,47 @@ const markDirty = useCallback(() => {
    const parent = container.nodeType === Node.TEXT_NODE ? container.parentElement : (container as Element | null)
    const editorRoot = parent?.closest('[data-section-editor="true"]') as HTMLElement | null
    const sectionId = editorRoot?.getAttribute('data-section-id') ?? null
+  const blockIndex = Number.parseInt(editorRoot?.getAttribute('data-block-index') ?? '-1', 10)
    if (!parent || !editorRoot || !sectionId) {
-    setSelectionBubble(null)
+   setSelectionToolbar(null)
     selectedRangeRef.current = null
     selectedRangeSectionIdRef.current = null
+   selectedRangeBlockIndexRef.current = null
     return
    }
 
    const rect = range.getBoundingClientRect()
    if (rect.width < 2 && rect.height < 2) {
-    setSelectionBubble(null)
+   setSelectionToolbar(null)
     selectedRangeRef.current = null
+   selectedRangeBlockIndexRef.current = null
     return
    }
    selectedRangeRef.current = range.cloneRange()
    selectedRangeSectionIdRef.current = sectionId
+  selectedRangeBlockIndexRef.current = Number.isFinite(blockIndex) ? blockIndex : 0
+  setFormatState({
+   bold: document.queryCommandState('bold'),
+   italic: document.queryCommandState('italic'),
+   underline: document.queryCommandState('underline'),
+   strikeThrough: document.queryCommandState('strikeThrough'),
+   subscript: document.queryCommandState('subscript'),
+   superscript: document.queryCommandState('superscript'),
+  })
    activeSectionIdRef.current = sectionId
    setSelectedId(sectionId)
-   setSelectionBubble({
-    text: selectedText,
-    x: rect.left + rect.width / 2,
-    y: Math.max(72, rect.top - 10),
-   })
+  setSelectionToolbar({
+   text: selectedText,
+   x: rect.left + rect.width / 2,
+   y: Math.max(96, rect.top - 12),
+   sectionId,
+   blockIndex: Number.isFinite(blockIndex) ? blockIndex : 0,
+  })
   }
 
-  const onPointerDown = () => setSelectionBubble(null)
+ const onPointerDown = () => {
+  setSelectionToolbar(null)
+ }
   document.addEventListener('selectionchange', onSelectionChange)
   document.addEventListener('mousedown', onPointerDown)
   return () => {
@@ -820,6 +1418,56 @@ const markDirty = useCallback(() => {
    document.removeEventListener('mousedown', onPointerDown)
   }
  }, [])
+
+useEffect(() => {
+ if (sidebarTab !== 'ai') return
+ const el = aiMessagesContainerRef.current
+ if (!el) return
+ const raf = window.requestAnimationFrame(() => {
+  el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+ })
+ return () => window.cancelAnimationFrame(raf)
+}, [aiMessages, sidebarTab])
+
+useEffect(() => {
+ const onKeyDown = (event: KeyboardEvent) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+   event.preventDefault()
+   const range = selectedRangeRef.current
+   const sectionId = selectedRangeSectionIdRef.current ?? activeSectionIdRef.current ?? sections[0]?.id
+   const blockIndex = selectedRangeBlockIndexRef.current ?? 0
+   if (!sectionId) return
+   const rect = range?.getBoundingClientRect()
+   setInlineComposer({
+    x: rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
+    y: rect ? rect.bottom + 10 : 120,
+    sectionId,
+    blockIndex,
+    mode: event.shiftKey ? 'selection' : 'inline',
+   })
+   setInlinePrompt('')
+   return
+  }
+  if (event.key === 'Tab' && inlineDiffs.length > 0) {
+   event.preventDefault()
+   void acceptInlineDiff(inlineDiffs[0].id)
+   return
+  }
+  if (event.key === 'Escape') {
+   if (inlineComposer) {
+    event.preventDefault()
+    setInlineComposer(null)
+    return
+   }
+   if (inlineDiffs.length > 0) {
+    event.preventDefault()
+    rejectInlineDiff(inlineDiffs[0].id)
+   }
+  }
+ }
+ document.addEventListener('keydown', onKeyDown)
+ return () => document.removeEventListener('keydown', onKeyDown)
+}, [sections, inlineComposer, inlineDiffs, acceptInlineDiff, rejectInlineDiff])
 
  const queueAiRequest = async (
   prompt: string,
@@ -852,7 +1500,7 @@ const markDirty = useCallback(() => {
   ])
 
   setAiInput('')
-  setSelectionBubble(null)
+  setSelectionToolbar(null)
   setSidebarTab('ai')
   setMobileSidebar(true)
 
@@ -867,145 +1515,64 @@ const markDirty = useCallback(() => {
       ? 'Devuelve contenido NUEVO para agregar como sección o bloque adicional. NO reemplaces ni reescribas el documento completo.'
       : 'Devuelve contenido para agregar como nueva sección al documento (no reemplaces el documento completo).'
 
-   const result = await sendAiEditMessage({
-    projectId,
-    prompt: `${value}\n\n${behaviorInstruction}`,
-    selectedText: scope,
-   })
-   const responseText = (result.response || '').trim()
-   let actionSummary = 'No se aplicaron cambios.'
-   if (responseText) {
-    const targetSectionId =
-     selectedRangeSectionIdRef.current ?? activeSectionIdRef.current ?? selected.id
-    const targetSection = sections.find((s) => s.id === targetSectionId) ?? selected
-    const source = targetSection.body || ''
-    const aiMarkdown = extractMarkdownFromAiResponse(responseText)
-    if (scope && mode === 'suggest') {
-     const explanationMatch = aiMarkdown.match(/Explicacion:\s*([\s\S]*?)(?:\n+Propuesta:|$)/i)
-     const proposalMatch = aiMarkdown.match(/Propuesta:\s*([\s\S]*)$/i)
-     const explanation = (explanationMatch?.[1] ?? 'Mejora de claridad y coherencia sobre el fragmento seleccionado.').trim()
-     const proposal = (proposalMatch?.[1] ?? aiMarkdown).trim()
-     const suggestionBlock = [
-      '',
-      '### Sugerencia IA sobre selección',
-      '',
-      `**Fragmento original**\n> ${scope.replace(/\n/g, '\n> ')}`,
-      '',
-      `**Por qué sugiere este cambio**\n${explanation}`,
-      '',
-      `**Propuesta de redacción**\n${proposal}`,
-      '',
-     ].join('\n')
-     const nextBody = `${source}${suggestionBlock}`
-     updateSection(targetSection.id, { body: nextBody })
-     const editor = sectionEditorRefs.current[targetSection.id]
-     if (editor) {
-      editor.innerHTML = markdownToRichHtml(nextBody)
-     }
-     actionSummary =
-      'Inserté en el documento una sugerencia explicada de la IA (motivo + propuesta) sin reemplazar tu texto original.'
-     pushHistory('IA agregó sugerencia explicada para la selección.')
-   } else if (scope && mode === 'rewrite') {
-    const rewritten = extractAiRewriteText(aiMarkdown)
-    const editor = sectionEditorRefs.current[targetSection.id] ?? null
-    const savedRange = selectedRangeRef.current
-    if (editor && savedRange) {
-     const sel = window.getSelection()
-     if (sel) {
-      sel.removeAllRanges()
-      sel.addRange(savedRange)
-      const inlineHtml = inlineMarkdownToHtml(rewritten).replace(/\n/g, '<br>')
-      const wrapper = document.createElement('span')
-      wrapper.innerHTML = inlineHtml
-      const frag = document.createDocumentFragment()
-      while (wrapper.firstChild) frag.appendChild(wrapper.firstChild)
-      savedRange.deleteContents()
-      savedRange.insertNode(frag)
-      sel.removeAllRanges()
-     }
-      syncSectionEditorToState(targetSection.id)
-     actionSummary =
-      'Apliqué la reescritura directamente sobre la selección marcada, manteniendo intacto el resto del documento.'
-     pushHistory('IA reescribió exactamente la selección activa.')
-    } else if (scope && source.includes(scope)) {
-     const nextBody = source.replace(scope, rewritten)
-     updateSection(targetSection.id, { body: nextBody })
-     const fallbackEditor = sectionEditorRefs.current[targetSection.id]
-     if (fallbackEditor) {
-      fallbackEditor.innerHTML = markdownToRichHtml(nextBody)
-     }
-     actionSummary =
-      'Apliqué la reescritura sobre el texto seleccionado para mantener el resto del documento intacto.'
-     pushHistory('IA reescribió un fragmento seleccionado.')
-    } else {
-     const nextBody = `${source}\n\n${rewritten}`
-     updateSection(targetSection.id, { body: nextBody })
-     const fallbackEditor = sectionEditorRefs.current[targetSection.id]
-     if (fallbackEditor) {
-      fallbackEditor.innerHTML = markdownToRichHtml(nextBody)
-     }
-     actionSummary =
-      'No pude recuperar el rango exacto de selección, así que agregué la propuesta al final del apartado sin borrar contenido previo.'
-     pushHistory('IA agregó reescritura al final por falta de rango válido.')
-    }
-    } else if (scope && mode === 'add') {
-     const addition = extractAiRewriteText(aiMarkdown)
-     const nextBody = `${source}\n\n### Bloque agregado por IA\n\n${addition}`
-     updateSection(targetSection.id, { body: nextBody })
-     const editor = sectionEditorRefs.current[targetSection.id]
-     if (editor) {
-      editor.innerHTML = markdownToRichHtml(nextBody)
-     }
-     actionSummary =
-      'Agregué un nuevo bloque después del contenido actual, sin reemplazar ni borrar texto previo.'
-     pushHistory('IA agregó contenido nuevo sin sobrescribir.')
-    } else {
-     const addition = extractAiRewriteText(aiMarkdown)
-     const requestedTitle = inferRequestedSectionTitle(value)
-     if (requestedTitle) {
-      const requestedIdx = sections.findIndex(
-       (s) => s.title.trim().toLowerCase() === requestedTitle.toLowerCase()
-      )
-      if (requestedIdx >= 0) {
-       const sec = sections[requestedIdx]
-       const nextBody =
-        requestedTitle.toLowerCase().includes('introducci')
-         ? `${addition}\n\n${sec.body}`.trim()
-         : `${sec.body}\n\n${addition}`.trim()
-       updateSection(sec.id, { body: nextBody })
-       const editor = sectionEditorRefs.current[sec.id]
-       if (editor) editor.innerHTML = markdownToRichHtml(nextBody)
-       actionSummary =
-        `Agregué el contenido en "${requestedTitle}" respetando el flujo del documento.`
-       pushHistory(`IA agregó contenido en "${requestedTitle}".`)
-      } else {
-       const newSec: ProjectSection = {
-        id: newSectionId(),
-        title: requestedTitle,
-        body: addition,
-       }
-       const insertAtStart = requestedTitle.toLowerCase().includes('introducci')
-       setSections((prev) => (insertAtStart ? [newSec, ...prev] : [...prev, newSec]))
-       setSelectedId(newSec.id)
-       actionSummary =
-        insertAtStart
-         ? 'Creé la sección "Introducción" al inicio del documento y agregué ahí el contenido.'
-         : `Creé la sección "${requestedTitle}" y agregué ahí el contenido.`
-       pushHistory(`IA creó "${requestedTitle}" y agregó contenido.`)
-      }
-     } else {
-      const nextBody = `${source}\n\n### Contenido agregado por IA\n\n${addition}`
-      updateSection(targetSection.id, { body: nextBody })
-      const editor = sectionEditorRefs.current[targetSection.id]
-      if (editor) {
-       editor.innerHTML = markdownToRichHtml(nextBody)
-      }
-      actionSummary =
-       'Agregué el contenido de IA al flujo del documento en el apartado actual, sin crear secciones automáticas ni sobrescribir contenido previo.'
-      pushHistory('IA agregó contenido al flujo del documento.')
-     }
-    }
+  const minLinesInstruction =
+   'Requisito global (obligatorio): la parte principal de tu respuesta (el texto útil que el usuario va a usar) debe tener como mínimo 8 renglones de texto corrido (8 líneas sustantivas, sin contar líneas vacías). Amplía con detalle hasta cumplirlo, salvo que el usuario pida explícitamente algo más breve.'
+
+  const sendWithRetry = async () => {
+   try {
+    return await sendAiEditMessage({
+     projectId,
+     prompt: `${value}\n\n${behaviorInstruction}\n\n${minLinesInstruction}`,
+     selectedText: scope,
+     timeoutMs: 120_000,
+    })
+   } catch (error) {
+    const retryable =
+     error instanceof ApiError &&
+     ['TIMEOUT', 'AI_PROVIDER_TIMEOUT', 'NETWORK', 'AI_PROVIDER_ERROR'].includes(error.code)
+    if (!retryable) throw error
+    setAiMessages((prev) =>
+     prev.map((m) =>
+      m.id === `${id}_pending`
+       ? {
+          ...m,
+          text: 'La IA tardó en responder. Reintentando automáticamente con una ventana más amplia…',
+          pending: true,
+         }
+       : m
+     )
+    )
+    return await sendAiEditMessage({
+     projectId,
+     prompt: `${value}\n\n${behaviorInstruction}\n\n${minLinesInstruction}`,
+     selectedText: scope,
+     timeoutMs: 240_000,
+    })
    }
+  }
+
+  const result = await sendWithRetry()
+   const responseText = (result.response || '').trim()
+  let actionSummary = 'Sin cambios aplicados automáticamente. Revisa la propuesta y aplícala como diff.'
+  let assistantCanApply = false
+  if (responseText) {
+   const targetSectionId = selectedRangeSectionIdRef.current ?? activeSectionIdRef.current ?? selected.id
+   const targetBlockIndex = selectedRangeBlockIndexRef.current ?? 0
+   const targetSection = sections.find((s) => s.id === targetSectionId) ?? selected
+   const aiMarkdown = extractMarkdownFromAiResponse(responseText)
+   const rewritten = extractAiRewriteText(aiMarkdown)
+   assistantCanApply = rewritten.trim().length > 0
+   if (assistantCanApply && (mode === 'rewrite' || mode === 'add')) {
+    applyInlineDiffPreview({
+     sectionId: targetSection.id,
+     blockIndex: Math.max(0, targetBlockIndex),
+     proposedText: rewritten,
+     kind: mode === 'add' ? 'insert' : 'replace',
+    })
+    actionSummary = 'Generé un diff inline pendiente para que lo aceptes o rechaces.'
+    pushHistory('IA propuso un diff inline (pendiente de confirmación).')
+   }
+  }
    const humanReply = responseText
     ? `${actionSummary}\n\nPropuesta IA:\n${responseText}`
     : 'No recibí contenido útil de la IA para aplicar cambios en el documento.'
@@ -1015,6 +1582,7 @@ const markDirty = useCallback(() => {
       ? {
          ...m,
          text: humanReply,
+         canApply: assistantCanApply,
          pending: false,
        }
       : m
@@ -1026,7 +1594,12 @@ const markDirty = useCallback(() => {
      m.id === `${id}_pending`
       ? {
          ...m,
-         text: error instanceof Error ? error.message : 'No se pudo completar la edición con IA.',
+         text:
+          error instanceof ApiError && (error.code === 'TIMEOUT' || error.code === 'AI_PROVIDER_TIMEOUT')
+           ? 'La IA sigue tardando más de lo esperado. Intenta una instrucción más específica o vuelve a intentar en unos segundos.'
+           : error instanceof Error
+            ? error.message
+            : 'No se pudo completar la edición con IA.',
          pending: false,
        }
       : m
@@ -1034,6 +1607,97 @@ const markDirty = useCallback(() => {
    )
   }
  }
+
+const runInlineCommand = useCallback(
+ async (
+  intent: SelectionAssistIntent,
+  mode: 'inline' | 'selection',
+  sectionId: string,
+  blockIndex: number,
+  selectedText?: string
+ ) => {
+  if (!projectId) return
+  if (intent.kind === 'custom' && !intent.instruction.trim()) return
+  if (inlineDiffs.length >= 10) {
+   alert('Tienes demasiados diffs pendientes. Resuelve algunos antes de continuar.')
+   return
+  }
+  const section = sections.find((item) => item.id === sectionId)
+  if (!section) return
+  const blocks = sectionBlockDrafts[sectionId] ?? splitSectionMarkdownIntoBlocks(section.body)
+  const blockText = blocks[blockIndex] ?? ''
+  const effectiveSelection = (selectedText?.trim() || blockText).trim()
+  if (!effectiveSelection) {
+   alert('No hay texto para enviar a la IA.')
+   return
+  }
+  const before = blockText.slice(0, 300)
+  const after = blockText.slice(Math.max(0, blockText.length - 300))
+  const userCommandLine = selectionIntentUserCommand(intent)
+  const contextPrompt = [
+   'Eres un asistente de escritura integrado en un editor profesional.',
+   'Responde SOLO con el texto resultante, sin explicaciones ni markdown.',
+   `Modo: ${mode}`,
+   `Comando del usuario: ${userCommandLine}`,
+   `Texto seleccionado: ${effectiveSelection}`,
+   `Contexto antes (300): ${before}`,
+   `Contexto después (300): ${after}`,
+   `Sección activa: ${section.title}`,
+   `Meta documento: title="${name}", secciones=${sections.length}, paper=${paperSize}, diffsPendientes=${inlineDiffs.length}`,
+  ].join('\n')
+  const assistAction = intent.kind === 'quick' ? intent.action : 'custom'
+  const customInstruction = intent.kind === 'custom' ? intent.instruction.trim() : undefined
+  setInlineProcessing(true)
+  try {
+   let output = ''
+   try {
+    const assist = await requestDocumentSelectionAssist({
+     projectId,
+     sectionId,
+     blockIndex,
+     selectedText: effectiveSelection,
+     action: assistAction,
+     ...(assistAction === 'custom' ? { customInstruction } : {}),
+     context: {
+      sectionTitle: section.title,
+      before,
+      after,
+      documentName: name,
+      paperSize,
+     },
+     timeoutMs: 120_000,
+    })
+    output = extractAiRewriteText(extractMarkdownFromAiResponse(assist.replacementText))
+   } catch (error) {
+    if (!isDocumentSelectionAssistEndpointMissing(error)) {
+     throw error
+    }
+    const result = await sendAiEditMessage({
+     projectId,
+     prompt: contextPrompt,
+     selectedText: effectiveSelection,
+     timeoutMs: 120_000,
+    })
+    output = extractAiRewriteText(extractMarkdownFromAiResponse(result.response || ''))
+   }
+   if (!output.trim()) throw new Error('La IA no devolvió texto utilizable.')
+   applyInlineDiffPreview({
+    sectionId,
+    blockIndex,
+    proposedText: output,
+    kind: mode === 'selection' ? 'replace' : 'insert',
+   })
+   setInlineComposer(null)
+   setSelectionToolbar(null)
+   setInlinePrompt('')
+  } catch (error) {
+   alert(error instanceof Error ? error.message : 'No se pudo generar el diff inline.')
+  } finally {
+   setInlineProcessing(false)
+  }
+ },
+ [projectId, inlineDiffs.length, sections, sectionBlockDrafts, name, paperSize, applyInlineDiffPreview]
+)
 
  if (loadError || project === null) {
   return (
@@ -1057,23 +1721,8 @@ const markDirty = useCallback(() => {
  const ribbonBtn =
   'flex h-9 min-w-[2.25rem] items-center justify-center rounded border border-transparent px-2 text-[#323130] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D1D1D1] hover:bg-white disabled:opacity-40'
 
- const navIcon = (tab: SidebarTab, Icon: typeof Home, label: string) => (
-  <button
-   key={tab}
-   type="button"
-   title={label}
-   onClick={() => {
-    setSidebarTab(tab)
-    setMobileSidebar(tab !== 'home')
-   }}
-   className={cn(
-    'flex h-11 w-11 items-center justify-center rounded-md transition-all duration-200 hover:scale-[1.03]',
-    sidebarTab === tab ? 'bg-[#E1DFDD] text-[#185ABD]' : 'text-[#605E5C] hover:bg-black/[0.06]'
-   )}
-  >
-   <Icon className="h-5 w-5" strokeWidth={1.75} />
-  </button>
- )
+const navActiveTab = hoveredSidebarTab ?? sidebarTab
+const navActiveIndex = Math.max(0, EDITOR_NAV_ITEMS.findIndex((item) => item.tab === navActiveTab))
 
  const menuBar: { id: string; label: string; items: string[] }[] = [
   { id: 'archivo', label: 'Archivo', items: ['Nuevo', 'Abrir', 'Guardar', 'Guardar como', 'Exportar PDF', 'Imprimir', 'Cerrar'] },
@@ -1086,10 +1735,10 @@ const markDirty = useCallback(() => {
   { id: 'ayuda', label: 'Ayuda', items: ['Centro de ayuda', 'Atajos', 'Soporte'] },
  ]
 
- return (
- <div className="flex h-screen flex-col overflow-hidden bg-[#E7E6E6] font-poppins text-[#323130]">
+return (
+<div className="grid-paper-bg flex h-screen flex-col overflow-hidden font-poppins text-[#323130]">
    {/* Barra título */}
-   <header className="sticky top-0 z-40 flex h-11 shrink-0 items-center gap-2 border-b border-[#D1D1D1] bg-[#F3F3F3] px-2 sm:h-12 sm:px-3">
+  <header className="sticky top-0 z-40 flex h-11 shrink-0 items-center gap-2 border-b border-[#D1D1D1]/80 bg-gradient-to-r from-[#F8FAFD] via-[#F3F6FC] to-[#EDF3FB] px-2 shadow-[0_6px_24px_-18px_rgba(24,90,189,0.55)] backdrop-blur sm:h-12 sm:px-3">
     <Link
      href="/proyectos"
      onClick={(e) => {
@@ -1165,7 +1814,10 @@ const markDirty = useCallback(() => {
     </select>
     <select
      value={paperSize}
-     onChange={(e) => setPaperSize(e.target.value as PaperSizeId)}
+     onChange={(e) => {
+      setPaperSize(e.target.value as PaperSizeId)
+      scheduleRepagination('paperSize')
+     }}
      className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
      title="Tamaño de página"
     >
@@ -1175,6 +1827,44 @@ const markDirty = useCallback(() => {
       </option>
      ))}
     </select>
+   <select
+    value={lineHeight}
+    onChange={(e) => {
+     setLineHeight(e.target.value as '1' | '1.5' | '1.75' | '2')
+     scheduleRepagination('style')
+    }}
+    className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
+    title="Interlineado"
+   >
+    <option value="1">Interlineado 1.0</option>
+    <option value="1.5">Interlineado 1.5</option>
+    <option value="1.75">Interlineado 1.75</option>
+    <option value="2">Interlineado 2.0</option>
+   </select>
+   <select
+    value={paragraphGap}
+    onChange={(e) => {
+     setParagraphGap(e.target.value as ParagraphGapSize)
+     scheduleRepagination('style')
+    }}
+    className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
+    title="Espaciado entre párrafos"
+   >
+    <option value="S">Espacio párrafo S</option>
+    <option value="M">Espacio párrafo M</option>
+    <option value="L">Espacio párrafo L</option>
+    <option value="XL">Espacio párrafo XL</option>
+   </select>
+   <select
+    value={viewMode}
+    onChange={(e) => setViewMode(e.target.value as ViewMode)}
+    className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
+    title="Modo de vista"
+   >
+    <option value="borrador">Borrador</option>
+    <option value="diseño">Diseño de impresión</option>
+    <option value="lectura">Lectura</option>
+   </select>
     <div
      className="flex shrink-0 items-center gap-1.5 rounded border border-[#E1DFDD] bg-white/90 px-2 py-1 text-[10px] font-semibold text-[#605E5C] sm:gap-2 sm:px-3 sm:text-xs"
      title="El documento se guarda solo en este dispositivo"
@@ -1218,6 +1908,7 @@ const markDirty = useCallback(() => {
    </header>
 
   {/* Cinta tipo Word */}
+  {viewMode !== 'lectura' && (
   <div className="sticky top-11 z-30 border-b border-[#D1D1D1] bg-[#FAFAFA] shadow-sm sm:top-12">
    <div className="px-2 py-2 sm:px-4">
     <div className="mx-auto max-w-[1600px] overflow-x-auto overflow-y-hidden pb-1 [scrollbar-color:#CBD5E1_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#CBD5E1] [&::-webkit-scrollbar-track]:bg-transparent">
@@ -1235,21 +1926,21 @@ const markDirty = useCallback(() => {
      </div>
 
      <div className="flex items-start gap-1 border-r border-[#E1DFDD] pr-2 sm:pr-3">
-      <select className="h-9 rounded border border-[#D1D1D1] bg-white px-2 text-xs" onChange={(e) => applyFontName(e.target.value)} defaultValue="Arial">
+      <select className="h-9 rounded border border-[#D1D1D1] bg-white px-2 text-xs" onChange={(e) => applyFontName(e.target.value)} value={fontFamily}>
        <option>Arial</option><option>Times New Roman</option><option>Calibri</option><option>Georgia</option><option>Verdana</option>
       </select>
-      <select className="h-9 rounded border border-[#D1D1D1] bg-white px-1 text-xs" onChange={(e) => applyFontSize(e.target.value)} defaultValue="3">
+      <select className="h-9 rounded border border-[#D1D1D1] bg-white px-1 text-xs" onChange={(e) => applyFontSize(e.target.value)} value={fontSizePt <= 10 ? '2' : fontSizePt <= 12 ? '3' : fontSizePt <= 14 ? '4' : '5'}>
        <option value="2">10</option><option value="3">12</option><option value="4">14</option><option value="5">18</option>
       </select>
       <button type="button" className={ribbonBtn} title="Aumentar tamaño"><Type className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Reducir tamaño"><TextCursorInput className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Borrar formato" onClick={() => exec('removeFormat')}><Eraser className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Negrita" onClick={() => insertFormat('bold')}><Bold className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Cursiva" onClick={() => insertFormat('italic')}><Italic className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Subrayado" onClick={() => insertFormat('underline')}><Underline className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Tachado" onClick={() => insertFormat('strikeThrough')}><Strikethrough className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Subíndice" onClick={() => insertFormat('subscript')}><Subscript className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Superíndice" onClick={() => insertFormat('superscript')}><Superscript className="h-4 w-4" /></button>
+      <button type="button" className={cn(ribbonBtn, formatState.bold && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Negrita" onClick={() => insertFormat('bold')}><Bold className="h-4 w-4" /></button>
+      <button type="button" className={cn(ribbonBtn, formatState.italic && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Cursiva" onClick={() => insertFormat('italic')}><Italic className="h-4 w-4" /></button>
+      <button type="button" className={cn(ribbonBtn, formatState.underline && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Subrayado" onClick={() => insertFormat('underline')}><Underline className="h-4 w-4" /></button>
+      <button type="button" className={cn(ribbonBtn, formatState.strikeThrough && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Tachado" onClick={() => insertFormat('strikeThrough')}><Strikethrough className="h-4 w-4" /></button>
+      <button type="button" className={cn(ribbonBtn, formatState.subscript && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Subíndice" onClick={() => insertFormat('subscript')}><Subscript className="h-4 w-4" /></button>
+      <button type="button" className={cn(ribbonBtn, formatState.superscript && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Superíndice" onClick={() => insertFormat('superscript')}><Superscript className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Color de texto"><Palette className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Resaltado"><Highlighter className="h-4 w-4" /></button>
      </div>
@@ -1258,15 +1949,15 @@ const markDirty = useCallback(() => {
       <button type="button" className={ribbonBtn} title="Viñetas" onClick={() => insertList(false)}><List className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Numeración" onClick={() => insertList(true)}><ListOrdered className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Multinivel"><ListChecks className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Disminuir sangría"><IndentDecrease className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Aumentar sangría"><IndentIncrease className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Disminuir sangría" onClick={() => exec('outdent')}><IndentDecrease className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Aumentar sangría" onClick={() => exec('indent')}><IndentIncrease className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Ordenar"><ArrowDownWideNarrow className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Marcas de formato"><Pilcrow className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Alinear izquierda" onClick={() => exec('justifyLeft')}><AlignLeft className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Centrar" onClick={() => exec('justifyCenter')}><AlignCenter className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Alinear derecha" onClick={() => exec('justifyRight')}><AlignRight className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Justificar" onClick={() => exec('justifyFull')}><AlignJustify className="h-4 w-4" /></button>
-      <select className="h-9 rounded border border-[#D1D1D1] bg-white px-1 text-xs"><option>1.0</option><option>1.15</option><option>1.5</option><option>2.0</option></select>
+      <button type="button" className={ribbonBtn} title="Justificar" onClick={() => exec('justifyFull', undefined, 'style')}><AlignJustify className="h-4 w-4" /></button>
+      <select className="h-9 rounded border border-[#D1D1D1] bg-white px-1 text-xs" value={lineHeight} onChange={(e) => { setLineHeight(e.target.value as '1' | '1.5' | '1.75' | '2'); scheduleRepagination('style') }}><option value="1">1.0</option><option value="1.5">1.5</option><option value="1.75">1.75</option><option value="2">2.0</option></select>
       <button type="button" className={ribbonBtn} title="Sombreado"><PaintBucket className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Bordes"><Table className="h-4 w-4" /></button>
      </div>
@@ -1286,13 +1977,9 @@ const markDirty = useCallback(() => {
      </div>
      </div>
     </div>
-    {sidebarTab === 'home' && (
-     <p className="mt-1 w-full border-t border-[#F3F2F1] pt-1.5 text-[10px] text-[#605E5C] sm:text-[11px]">
-      Vista tipo Word: menús y cinta avanzada activos. El contenido se edita en formato visual (sin Markdown visible).
-     </p>
-    )}
    </div>
   </div>
+  )}
 
    <div className="relative flex min-h-0 flex-1 overflow-hidden">
     {/* Overlay móvil */}
@@ -1306,38 +1993,79 @@ const markDirty = useCallback(() => {
      onClick={() => setMobileSidebar(false)}
     />
 
-    {/* Franja iconos */}
-    <aside className="z-40 flex w-[52px] shrink-0 flex-col items-center gap-1 border-r border-[#D1D1D1] bg-[#F3F3F3] py-2">
-     {navIcon('home', Home, 'Inicio')}
-     {navIcon('templates', LayoutTemplate, 'Plantillas')}
-     {navIcon('sections', List, 'Apartados')}
-     {navIcon('references', BookText, 'Referencias')}
-     {navIcon('history', History, 'Historial')}
-     {navIcon('ai', MessageSquare, 'Asistente IA')}
+    {/* Franja iconos flotante */}
+    <aside className="z-40 flex w-[92px] shrink-0 items-start justify-center bg-transparent py-4">
+     <nav className="editor-navbar" aria-label="Navegación del editor">
+      <ul className="editor-navbar__menu">
+       <motion.li
+        aria-hidden
+        className="editor-navbar__gooey"
+        animate={{ y: navActiveIndex * 56, scale: hoveredSidebarTab ? 1.03 : 1 }}
+        transition={
+          hoveredSidebarTab
+            ? { type: 'spring', stiffness: 520, damping: 32, mass: 0.42 }
+            : { type: 'spring', stiffness: 180, damping: 28, mass: 0.75 }
+        }
+       />
+       {EDITOR_NAV_ITEMS.map((item) => {
+        const Icon = item.icon
+        const isSelected = sidebarTab === item.tab
+        const isVisualActive = navActiveTab === item.tab
+        return (
+         <li key={item.tab} className="editor-navbar__item">
+          <button
+           type="button"
+            className={cn(
+              'editor-navbar__link',
+              isSelected && 'is-selected',
+              isVisualActive && 'is-visual-active'
+            )}
+           onMouseEnter={() => setHoveredSidebarTab(item.tab)}
+           onMouseLeave={() => setHoveredSidebarTab(null)}
+           onFocus={() => setHoveredSidebarTab(item.tab)}
+           onBlur={() => setHoveredSidebarTab(null)}
+           onClick={() => {
+            setSidebarTab(item.tab)
+            setMobileSidebar(item.tab !== 'home')
+           }}
+          >
+           <Icon className="h-[19px] w-[19px] transition-colors duration-200" strokeWidth={1.9} />
+           <span>{item.label}</span>
+          </button>
+         </li>
+        )
+       })}
+      </ul>
+     </nav>
     </aside>
 
     {/* Panel lateral */}
     <aside
      className={cn(
-      'z-40 flex w-[min(100%,360px)] shrink-0 flex-col border-r border-[#D1D1D1] bg-white max-md:fixed max-md:inset-y-0 max-md:left-[52px] max-md:z-40 max-md:shadow-xl max-md:transition-transform md:relative md:translate-x-0',
+      'z-40 flex w-[min(100%,360px)] shrink-0 flex-col border-r border-[#D1D1D1] bg-white max-md:fixed max-md:inset-y-0 max-md:left-[92px] max-md:z-40 max-md:shadow-xl max-md:transition-transform md:relative md:translate-x-0',
       sidebarTab === 'home' ? 'hidden' : '',
       mobileSidebar ? 'max-md:translate-x-0' : 'max-md:-translate-x-full'
      )}
     >
-     <div className={cn('flex-1 p-3 sm:p-4', sidebarTab === 'ai' ? 'overflow-hidden' : 'overflow-y-auto')}>
+     <div
+      className={cn(
+       'flex-1',
+       sidebarTab === 'ai' ? 'overflow-hidden p-0' : 'overflow-y-auto p-3 sm:p-4'
+      )}
+     >
       <AnimatePresence mode="wait" initial={false}>
        {sidebarTab === 'templates' && (
         <motion.div
          key="panel-templates"
-         initial={{ opacity: 0, y: 8 }}
-         animate={{ opacity: 1, y: 0 }}
-         exit={{ opacity: 0, y: -6 }}
-         transition={{ duration: 0.2, ease: 'easeOut' }}
-         className="space-y-4"
+         initial={{ opacity: 0, y: 14, scale: 0.985, filter: 'blur(4px)' }}
+         animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+         exit={{ opacity: 0, y: -8, scale: 0.992, filter: 'blur(2px)' }}
+         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className={cn(SIDEBAR_PANEL_SHELL, 'space-y-4')}
         >
         <div>
-         <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">Plantillas </p>
-         <p className="mt-1 text-xs text-[#605E5C]">
+         <p className={SIDEBAR_PANEL_TITLE}>Plantillas</p>
+         <p className={SIDEBAR_PANEL_SUBTITLE}>
           La plantilla funciona como guía de formato para IA. No regenera apartados automáticamente.
          </p>
         </div>
@@ -1348,7 +2076,7 @@ const markDirty = useCallback(() => {
          showFullStructure
          onSelect={(id) => setPendingTemplate(id)}
         />
-        <div className="rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-3 text-xs text-[#605E5C]">
+        <div className="rounded-xl border border-[#DCE3EF] bg-white/85 p-3 text-xs text-[#5F6C80] shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]">
          <p className="font-semibold text-[#323130]">Apartados actuales (se mantienen)</p>
          <ol className="mt-2 list-decimal space-y-1 pl-4">
           {sections.map((s, i) => (
@@ -1361,12 +2089,12 @@ const markDirty = useCallback(() => {
         <div className="flex flex-col gap-2">
          <button
           type="button"
-          className="rounded-md bg-[#185ABD] px-3 py-2 text-xs font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#124a9c]"
+         className="rounded-xl bg-[#185ABD] px-3 py-2 text-xs font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#124a9c]"
           onClick={() => applyPendingTemplate()}
          >
           Aplicar plantilla como guía IA
          </button>
-         <p className="text-[10px] text-[#605E5C]">
+         <p className="text-[10px] text-[#5F6C80]">
           Plantilla guardada en el proyecto: <strong>{template}</strong>. Pendiente:{' '}
           <strong>{pendingTemplate}</strong>
          </p>
@@ -1377,17 +2105,17 @@ const markDirty = useCallback(() => {
        {sidebarTab === 'sections' && (
         <motion.div
          key="panel-sections"
-         initial={{ opacity: 0, y: 8 }}
-         animate={{ opacity: 1, y: 0 }}
-         exit={{ opacity: 0, y: -6 }}
-         transition={{ duration: 0.2, ease: 'easeOut' }}
-         className="space-y-3"
+         initial={{ opacity: 0, y: 14, scale: 0.985, filter: 'blur(4px)' }}
+         animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+         exit={{ opacity: 0, y: -8, scale: 0.992, filter: 'blur(2px)' }}
+         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+         className={cn(SIDEBAR_PANEL_SHELL, 'space-y-3')}
         >
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">Apartados </p>
+        <p className={SIDEBAR_PANEL_TITLE}>Apartados</p>
         <button
          type="button"
          onClick={addSection}
-         className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-primary/40 bg-primary/5 py-2 text-xs font-bold text-primary transition-all duration-200 hover:-translate-y-0.5 hover:bg-primary/10"
+         className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 py-2 text-xs font-bold text-primary transition-all duration-200 hover:-translate-y-0.5 hover:bg-primary/10"
         >
          <Plus className="h-4 w-4" />
          Nuevo apartado
@@ -1395,7 +2123,7 @@ const markDirty = useCallback(() => {
         <button
          type="button"
          onClick={() => syncTableOfContentsSection(sections, { persistChange: true })}
-         className="flex w-full items-center justify-center gap-2 rounded-md border border-[#D1D1D1] bg-white py-2 text-xs font-bold text-[#323130] transition hover:bg-[#F3F3F3]"
+         className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#D1D1D1] bg-white py-2 text-xs font-bold text-[#323130] transition hover:bg-[#F3F3F3]"
         >
          Actualizar tabla de contenido
         </button>
@@ -1404,7 +2132,7 @@ const markDirty = useCallback(() => {
           <li
            key={s.id}
            className={cn(
-            'rounded-md border p-2 text-left transition-all duration-200 hover:-translate-y-0.5',
+            'rounded-xl border p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5',
             selectedId === s.id ? 'border-primary bg-primary/5' : 'border-[#E1DFDD] hover:bg-[#FAFAFA]'
            )}
           >
@@ -1459,66 +2187,95 @@ const markDirty = useCallback(() => {
        {sidebarTab === 'references' && (
         <motion.div
          key="panel-references"
-         initial={{ opacity: 0, y: 8 }}
-         animate={{ opacity: 1, y: 0 }}
-         exit={{ opacity: 0, y: -6 }}
-         transition={{ duration: 0.2, ease: 'easeOut' }}
-         className="space-y-3"
+         initial={{ opacity: 0, y: 14, scale: 0.985, filter: 'blur(4px)' }}
+         animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+         exit={{ opacity: 0, y: -8, scale: 0.992, filter: 'blur(2px)' }}
+         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+         className={cn(SIDEBAR_PANEL_SHELL, 'space-y-3')}
         >
-         <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">
-          Referencias automáticas
-         </p>
-         <p className="text-xs text-[#605E5C]">
-          Gestiona citas y genera bloque en formato APA base dentro del documento.
-         </p>
-         <div className="rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-2.5 space-y-2">
+         <div className="flex items-start gap-2">
+          <button
+           type="button"
+           title="Volver al inicio"
+           aria-label="Volver al inicio del panel"
+           className="mt-0.5 shrink-0 rounded-lg border border-transparent p-1.5 text-[#4B5C77] transition hover:border-[#D1D7E6] hover:bg-white/70"
+           onClick={() => {
+            setSidebarTab('home')
+            setMobileSidebar(false)
+           }}
+          >
+           <ChevronLeft className="h-4 w-4" />
+          </button>
+          <div className="min-w-0 flex-1">
+           <p className={SIDEBAR_PANEL_TITLE}>
+            Referencias automáticas
+           </p>
+           <p className={SIDEBAR_PANEL_SUBTITLE}>
+            Gestiona citas y genera bloque en formato APA/IEEE dentro del documento (fallback local).
+           </p>
+          </div>
+         </div>
+         <div className="rounded-xl border border-[#DCE3EF] bg-white/85 p-2.5">
+          <label className="mb-1 block text-[11px] font-black uppercase tracking-[0.14em] text-[#4B5C77]">
+           Formato de referencias
+          </label>
+          <select
+            value={referenceStyle}
+            onChange={(e) => setReferenceStyle(e.target.value as ReferenceStyle)}
+            className="w-full rounded-lg border border-[#D1D1D1] bg-white px-2 py-2 text-xs text-[#323130] outline-none"
+          >
+            <option value="apa7">APA 7</option>
+            <option value="ieee">IEEE</option>
+          </select>
+         </div>
+         <div className="rounded-xl border border-[#DCE3EF] bg-white/85 p-2.5 space-y-2">
           <input
            value={refAuthor}
            onChange={(e) => setRefAuthor(e.target.value)}
            placeholder="Autor(es) · Ej: Pérez, J."
-           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+           className="w-full rounded-lg border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
           />
           <input
            value={refYear}
            onChange={(e) => setRefYear(e.target.value)}
            placeholder="Año · Ej: 2024"
-           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+           className="w-full rounded-lg border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
           />
           <input
            value={refTitle}
            onChange={(e) => setRefTitle(e.target.value)}
            placeholder="Título"
-           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+           className="w-full rounded-lg border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
           />
           <input
            value={refSource}
            onChange={(e) => setRefSource(e.target.value)}
            placeholder="Fuente / Revista / Editorial"
-           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+           className="w-full rounded-lg border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
           />
           <input
            value={refUrl}
            onChange={(e) => setRefUrl(e.target.value)}
            placeholder="URL (opcional)"
-           className="w-full rounded border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
+           className="w-full rounded-lg border border-[#D1D1D1] bg-white px-2 py-1.5 text-xs outline-none"
           />
           <button
            type="button"
            onClick={addReference}
-           className="w-full rounded bg-[#185ABD] px-3 py-2 text-xs font-semibold text-white hover:bg-[#124a9c]"
+           className="w-full rounded-xl bg-[#185ABD] px-3 py-2 text-xs font-semibold text-white hover:bg-[#124a9c]"
           >
            Agregar referencia
           </button>
          </div>
-         <div className="rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-2.5">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">Lista</p>
+         <div className="rounded-xl border border-[#DCE3EF] bg-white/85 p-2.5">
+          <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[#4B5C77]">Lista</p>
           {references.length === 0 ? (
            <p className="mt-1 text-xs text-[#605E5C]">No hay referencias cargadas todavía.</p>
           ) : (
            <ul className="mt-2 max-h-48 space-y-1.5 overflow-y-auto pr-1">
-            {references.map((r) => (
-             <li key={r.id} className="rounded bg-white px-2 py-1.5 text-xs text-[#323130]">
-              <p>{buildApaReference(r)}</p>
+            {references.map((r, idx) => (
+             <li key={r.id} className="rounded-lg border border-[#E3E8F2] bg-white px-2 py-1.5 text-xs text-[#323130]">
+              <p>{formatReference(r, idx)}</p>
               <button
                type="button"
                onClick={() => removeReference(r.id)}
@@ -1534,7 +2291,7 @@ const markDirty = useCallback(() => {
            type="button"
            onClick={insertReferencesIntoDocument}
            disabled={references.length === 0}
-           className="mt-2 w-full rounded border border-[#D1D1D1] bg-white px-3 py-2 text-xs font-semibold text-[#323130] hover:bg-[#F3F3F3] disabled:opacity-50"
+           className="mt-2 w-full rounded-xl border border-[#D1D1D1] bg-white px-3 py-2 text-xs font-semibold text-[#323130] hover:bg-[#F3F3F3] disabled:opacity-50"
           >
            Insertar referencias en documento
           </button>
@@ -1545,19 +2302,19 @@ const markDirty = useCallback(() => {
        {sidebarTab === 'history' && (
         <motion.div
          key="panel-history"
-         initial={{ opacity: 0, y: 8 }}
-         animate={{ opacity: 1, y: 0 }}
-         exit={{ opacity: 0, y: -6 }}
-         transition={{ duration: 0.2, ease: 'easeOut' }}
-         className="space-y-3"
+         initial={{ opacity: 0, y: 14, scale: 0.985, filter: 'blur(4px)' }}
+         animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+         exit={{ opacity: 0, y: -8, scale: 0.992, filter: 'blur(2px)' }}
+         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+         className={cn(SIDEBAR_PANEL_SHELL, 'space-y-3')}
         >
-         <p className="text-[11px] font-bold uppercase tracking-wide text-[#605E5C]">
+         <p className={SIDEBAR_PANEL_TITLE}>
           Historial de cambios
          </p>
-         <p className="text-xs text-[#605E5C]">
+         <p className={SIDEBAR_PANEL_SUBTITLE}>
           Aquí puedes ver versiones recientes de esta sesión de edición.
          </p>
-         <div className="rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-2.5">
+         <div className="rounded-xl border border-[#DCE3EF] bg-white/85 p-2.5">
           {changeHistory.length === 0 ? (
            <p className="text-xs text-[#605E5C]">
             Aún no hay cambios registrados en esta sesión.
@@ -1565,7 +2322,7 @@ const markDirty = useCallback(() => {
           ) : (
            <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto pr-1">
             {changeHistory.map((entry) => (
-             <li key={entry.id} className="rounded bg-white px-2 py-1.5 text-xs text-[#323130]">
+             <li key={entry.id} className="rounded-lg border border-[#E3E8F2] bg-white px-2 py-1.5 text-xs text-[#323130]">
               <p>{entry.text}</p>
               <p className="mt-0.5 text-[10px] text-[#8A8886]">{entry.createdAt}</p>
              </li>
@@ -1583,18 +2340,18 @@ const markDirty = useCallback(() => {
          animate={{ opacity: 1, y: 0 }}
          exit={{ opacity: 0, y: -6 }}
          transition={{ duration: 0.2, ease: 'easeOut' }}
-         className="flex h-full min-h-0 flex-col"
+         className="editor-ai-chat-shell flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-transparent bg-transparent shadow-none"
         >
-         <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+         <div ref={aiMessagesContainerRef} className="editor-ai-chat-list flex-1 space-y-2 overflow-y-auto p-3 sm:p-4">
           {aiMessages.length > 0 &&
            aiMessages.map((message) => (
             <div
              key={message.id}
              className={cn(
-              'rounded-xl px-3 py-2 text-xs',
+              'rounded-2xl px-3 py-2.5 text-xs shadow-sm',
               message.role === 'user'
-               ? 'ml-7 bg-[#EEF4FF] text-[#1f2937]'
-               : 'mr-7 bg-[#F8FAFC] text-[#475569]'
+               ? 'ml-7 border border-[#CFE0FF] bg-gradient-to-br from-[#EEF4FF] to-[#E6EEFF] text-[#1f2937]'
+               : 'mr-7 border border-[#E7EDF8] bg-white/85 text-[#475569]'
              )}
             >
              <p className="flex items-center justify-between gap-2">
@@ -1616,29 +2373,48 @@ const markDirty = useCallback(() => {
                running
               </p>
              )}
+             {message.role === 'assistant' && !message.pending && message.canApply && (
+              <button
+               type="button"
+               className="mt-2 inline-flex items-center gap-1 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1 text-[10px] font-semibold text-[#1D4ED8]"
+               onClick={() => {
+                const targetSectionId = selectedRangeSectionIdRef.current ?? activeSectionIdRef.current ?? sections[0]?.id
+                if (!targetSectionId) return
+                applyInlineDiffPreview({
+                 sectionId: targetSectionId,
+                 blockIndex: selectedRangeBlockIndexRef.current ?? 0,
+                 proposedText: extractAiRewriteText(extractMarkdownFromAiResponse(message.text)),
+                 kind: 'replace',
+                })
+               }}
+              >
+               <Wand2 className="h-3 w-3" />
+               Aplicar al documento
+              </button>
+             )}
             </div>
            ))}
          </div>
 
          <form
-          className="mt-1 border-t border-[#E5E7EB] pt-1.5"
+          className="border-t border-[#DCE3EE]/70 bg-transparent p-3 sm:p-4"
           onSubmit={(e) => {
            e.preventDefault()
            void queueAiRequest(aiInput)
           }}
          >
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-2 rounded-2xl border border-[#DCE3EE] bg-white/90 p-2 shadow-[0_8px_24px_-20px_rgba(15,23,42,0.45)]">
            <textarea
             value={aiInput}
             onChange={(e) => setAiInput(e.target.value)}
             rows={1}
             placeholder="Escribe instrucción para el agente..."
-           className="min-h-[46px] flex-1 resize-none rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs outline-none transition focus:border-[#C8D7F2]"
+           className="min-h-[46px] flex-1 resize-none rounded-xl border border-[#E6ECF6] bg-white px-3 py-2 text-xs text-[#1F2937] outline-none transition placeholder:text-[#94A3B8] focus:border-[#AFC5F3]"
            />
            <button
             type="submit"
             disabled={!aiInput.trim()}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-[#185ABD] text-white transition hover:bg-[#124a9c] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#185ABD] to-[#4679D5] text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Enviar mensaje"
            >
             <Send className="h-4 w-4" />
@@ -1658,86 +2434,198 @@ const markDirty = useCallback(() => {
       <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">No se pudo guardar.</p>
      )}
 
-     <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6">
-      <div className="mx-auto max-w-[816px] rounded-sm border border-[#D1D1D1] bg-white px-6 py-8 shadow-[0_2px_12px_rgba(0,0,0,0.1)] sm:px-12 sm:py-10">
+     <div className="flex-1 overflow-y-auto bg-transparent px-3 py-4 sm:px-6 sm:py-6">
+      <div className="mx-auto" style={{ maxWidth: `${pageWidthPx}px` }}>
        <p className="mb-4 text-xs text-[#605E5C]">
         Plantilla del proyecto: <strong>{template}</strong> · {structurePreview.slice(0, 120)}
         {structurePreview.length > 120 ? '…' : ''}
        </p>
-       <div className="relative">
-        {sections.map((section, idx) => (
-         <div
-          key={section.id}
-          ref={(el) => {
-           sectionContainerRefs.current[section.id] = el
-          }}
-          className={cn(
-           'mb-8 scroll-mt-20',
-           selectedId === section.id && 'rounded-md ring-1 ring-primary/25'
-          )}
-         >
-          <label className="sr-only" htmlFor={`section-title-${section.id}`}>
-           Título del apartado
-          </label>
-          <input
-           id={`section-title-${section.id}`}
-           value={section.title}
-           onFocus={() => {
-            setSelectedId(section.id)
-            activeSectionIdRef.current = section.id
-           }}
-           onChange={(e) => updateSection(section.id, { title: e.target.value })}
-            onBlur={() => {
-              syncTableOfContentsSection(sections, { persistChange: true })
-            }}
-           className="mb-3 w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent pb-2 font-serif text-xl font-bold text-[#201F1E] outline-none focus:border-primary sm:text-2xl"
-          />
+       <div className="relative" style={{ minHeight: `${pageCanvasMinHeight}px` }}>
+        <div className="relative z-10 space-y-10">
+         {pagedSectionBlocks.map((pageBlocks, pageIndex) => (
           <div
-           ref={(el) => {
-            sectionEditorRefs.current[section.id] = el
-            if (el && el.innerHTML !== markdownToRichHtml(section.body)) {
-             el.innerHTML = markdownToRichHtml(section.body)
-            }
-           }}
-           data-section-editor="true"
-           data-section-id={section.id}
-           contentEditable
-           suppressContentEditableWarning
-           onFocus={() => {
-            setSelectedId(section.id)
-            activeSectionIdRef.current = section.id
-           }}
-           onInput={() => syncSectionEditorToState(section.id)}
-           onBlur={() => syncSectionEditorToState(section.id)}
-           className="w-full border-0 bg-transparent font-serif text-[15px] leading-[1.75] text-[#201F1E] outline-none [&_h2]:mt-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:text-xl [&_h3]:font-semibold [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-1"
-           style={{ minHeight: `${idx === sections.length - 1 ? 220 : 120}px` }}
-           spellCheck
-           role="textbox"
-           aria-label={`Contenido del apartado ${section.title}`}
-          />
-         </div>
-        ))}
-        {estimatedPageCount > 1 &&
-         Array.from({ length: estimatedPageCount - 1 }).map((_, idx) => {
-          const y = (idx + 1) * PAPER_SIZES[paperSize].pageHeightPx
-          return (
+           key={`page-${pageIndex}`}
+           className={cn(
+            'relative bg-white',
+            viewMode === 'diseño' && 'border border-[#D1D1D1] shadow-[0_3px_10px_-8px_rgba(0,0,0,0.18)]',
+            viewMode === 'borrador' && 'border border-transparent shadow-none'
+           )}
+           style={{ width: `${pageWidthPx}px`, minHeight: `${pageHeightPx}px` }}
+          >
            <div
-            key={`page-break-${idx}`}
-            className="pointer-events-none absolute inset-x-0"
-            style={{ top: `${y}px` }}
-            aria-hidden
+            className="relative"
+            style={{
+             minHeight: `${pageHeightPx - pageSize.marginTop - pageSize.marginBottom}px`,
+             paddingTop: `${pageSize.marginTop}px`,
+             paddingBottom: `${pageSize.marginBottom}px`,
+             paddingLeft: `${pageSize.marginLeft}px`,
+             paddingRight: `${pageSize.marginRight}px`,
+            }}
            >
-            <div className="relative border-t border-dashed border-[#D1D1D1]">
-             <span className="absolute -top-2 right-0 rounded bg-white px-1.5 text-[10px] font-semibold tracking-wide text-[#8A8886]">
-              Página {idx + 2} · {PAPER_SIZES[paperSize].label}
-             </span>
-            </div>
+            {pageBlocks.map((block) => {
+             const section = sections.find((s) => s.id === block.sectionId)
+             if (!section) return null
+             const sectionIndex = block.sectionIndex
+             const blockKey = block.virtualKey
+             const sourceBlockKey = `${section.id}__${block.sourceBlockIndex}`
+             const activeDiff = inlineDiffs.find(
+              (diff) => diff.sectionId === section.id && diff.blockIndex === block.sourceBlockIndex
+             )
+             return (
+              <div
+               key={blockKey}
+               ref={(el) => {
+                if (block.isFirstBlock) {
+                 sectionContainerRefs.current[section.id] = el
+                }
+               }}
+               className={cn(
+                'mb-8 scroll-mt-20',
+                selectedId === section.id && 'rounded-md ring-1 ring-primary/25'
+               )}
+              >
+               {block.isFirstBlock && (
+                <>
+                 <label className="sr-only" htmlFor={`section-title-${section.id}`}>
+                  Título del apartado
+                 </label>
+                 <input
+                  id={`section-title-${section.id}`}
+                  value={section.title}
+                  onFocus={() => {
+                   setSelectedId(section.id)
+                   activeSectionIdRef.current = section.id
+                  }}
+                  onChange={(e) => updateSection(section.id, { title: e.target.value })}
+                  onBlur={() => {
+                   syncTableOfContentsSection(sections, { persistChange: true })
+                  }}
+                  className="mb-3 w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent pb-2 font-serif text-xl font-bold text-[#201F1E] outline-none focus:border-primary sm:text-2xl"
+                 />
+                </>
+               )}
+               <div
+                ref={(el) => {
+                 sectionBlockEditorRefs.current[blockKey] = el
+                 if (block.partIndex === 0) {
+                  sectionBlockEditorRefs.current[sourceBlockKey] = el
+                 }
+                 sectionEditorRefs.current[section.id] = el
+                 if (!el) return
+                 const currentBlocks = sectionBlockDrafts[section.id] ?? splitSectionMarkdownIntoBlocks(section.body)
+                 const targetBlock = currentBlocks[block.sourceBlockIndex] ?? block.blockText
+                const targetHtml = markdownToRichHtml(targetBlock)
+               const isFocused = document.activeElement === el
+               if (!isFocused && el.innerHTML !== targetHtml) {
+                 el.innerHTML = targetHtml
+                 }
+                }}
+                data-section-editor="true"
+                data-section-id={section.id}
+                data-block-index={block.sourceBlockIndex}
+                contentEditable={viewMode !== 'lectura'}
+                suppressContentEditableWarning
+                onFocus={() => {
+                 setSelectedId(section.id)
+                 activeSectionIdRef.current = section.id
+                }}
+                onKeyDown={(event) => {
+                 const sel = window.getSelection()
+                 const text = sel?.toString().trim() ?? ''
+                 if (event.key === '/' && !event.shiftKey) {
+                  const plain = (event.currentTarget.textContent ?? '').trim()
+                  if (!plain) {
+                   event.preventDefault()
+                   const rect = event.currentTarget.getBoundingClientRect()
+                   setInlineComposer({
+                    x: rect.left + 20,
+                    y: rect.top + 28,
+                    sectionId: section.id,
+                    blockIndex: block.sourceBlockIndex,
+                    mode: 'inline',
+                   })
+                   setInlinePrompt('')
+                  }
+                 }
+                 if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+                  event.preventDefault()
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  setInlineComposer({
+                   x: rect.left + rect.width / 2,
+                   y: rect.top + 36,
+                   sectionId: section.id,
+                   blockIndex: block.sourceBlockIndex,
+                   mode: event.shiftKey ? 'selection' : 'inline',
+                  })
+                  if (event.shiftKey && text) {
+                   selectedRangeSectionIdRef.current = section.id
+                   selectedRangeBlockIndexRef.current = block.sourceBlockIndex
+                  }
+                 }
+                }}
+                onInput={() => {
+                 markDirty()
+                 queueSectionContentSyncDebounced(section.id)
+                }}
+                onBlur={() => {
+                 flushSectionContentSyncDebounced(section.id)
+                 syncSectionEditorToState(section.id, { commitTypingHistory: true })
+                 scheduleRepagination('content')
+                }}
+                className="w-full border-0 bg-transparent font-serif text-[15px] text-[#201F1E] outline-none [&_h2]:mt-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h3]:mt-3 [&_h3]:text-xl [&_h3]:font-semibold [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6"
+                style={{
+                 minHeight: `${sectionIndex === sections.length - 1 && block.sourceBlockIndex === (sectionBlockDrafts[section.id]?.length ?? 1) - 1 ? 220 : 120}px`,
+                 lineHeight,
+                 fontFamily,
+                 fontSize: `${fontSizePt}pt`,
+                 ['--wordy-paragraph-gap' as string]: `${PARAGRAPH_GAP_REM[paragraphGap]}rem`,
+                }}
+                spellCheck
+                role="textbox"
+                aria-label={`Contenido del apartado ${section.title}`}
+               />
+               {activeDiff && (
+                <div className="mt-2 rounded-xl border border-[#DCE3EF] bg-[#F8FAFF] p-2.5">
+                 <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#64748B]">Diff IA pendiente</p>
+                 <p className="mt-1 rounded bg-[#FEE2E2] px-2 py-1 text-xs leading-relaxed text-[#991B1B] line-through">
+                  {activeDiff.originalText || '(vacío)'}
+                 </p>
+                 <p className="mt-1 rounded bg-[#DCFCE7] px-2 py-1 text-xs leading-relaxed text-[#166534] underline decoration-[#16A34A]/60">
+                  {activeDiff.proposedText}
+                 </p>
+                 <div className="mt-2 flex items-center justify-end gap-2">
+                  <button
+                   type="button"
+                   onClick={() => rejectInlineDiff(activeDiff.id)}
+                   className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#475569]"
+                  >
+                   <X className="h-3 w-3" />
+                   Rechazar
+                  </button>
+                  <button
+                   type="button"
+                   onClick={() => acceptInlineDiff(activeDiff.id)}
+                   className="inline-flex items-center gap-1 rounded-lg border border-[#86EFAC] bg-[#DCFCE7] px-2.5 py-1 text-[11px] font-semibold text-[#166534]"
+                  >
+                   <Check className="h-3 w-3" />
+                   Aceptar
+                  </button>
+                 </div>
+                </div>
+               )}
+              </div>
+             )
+            })}
            </div>
-          )
-         })}
+           <div className="pointer-events-none absolute bottom-4 right-5 text-[11px] font-medium text-[#9AA0A6]">
+            Página {pageIndex + 1}
+           </div>
+          </div>
+         ))}
+        </div>
        </div>
       </div>
-      <div className="mx-auto mt-4 flex max-w-[816px] justify-between gap-3 text-xs text-[#605E5C]">
+      <div className="mx-auto mt-4 flex justify-between gap-3 text-xs text-[#605E5C]" style={{ maxWidth: `${pageWidthPx}px` }}>
        <span>
         {name.trim().length < 3
          ? 'Añade al menos 3 caracteres al título para poder guardar.'
@@ -1758,38 +2646,157 @@ const markDirty = useCallback(() => {
      </div>
     </div>
    </div>
-  {selectionBubble && (
+  {selectionToolbar && (
    <div
-    className="fixed z-[120] -translate-x-1/2 -translate-y-full rounded-xl border border-primary/20 bg-white/95 p-1.5 shadow-[0_10px_25px_rgba(0,0,0,0.14)] backdrop-blur"
-    style={{ left: selectionBubble.x, top: selectionBubble.y }}
+    className="fixed z-[120] -translate-x-1/2 -translate-y-full rounded-2xl border border-[#1E293B]/40 bg-[#0F172A]/75 p-1.5 text-white shadow-[0_12px_30px_rgba(2,6,23,0.35)] backdrop-blur"
+    style={{ left: selectionToolbar.x, top: selectionToolbar.y }}
     onMouseDown={(e) => e.preventDefault()}
    >
-    <button
-     type="button"
-     className="block w-full rounded-lg border border-transparent bg-primary/5 px-2.5 py-2 text-left text-[11px] font-semibold text-primary transition hover:-translate-y-0.5 hover:border-primary/20 hover:bg-primary/10"
-     onClick={() =>
-      void queueAiRequest(
-       'Genera sugerencias para mejorar claridad y estilo de este fragmento.',
-       selectionBubble.text,
-       'suggest'
+    <div className="flex items-center gap-1">
+     <button
+      type="button"
+      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
+      onClick={() =>
+       void runInlineCommand(
+        { kind: 'quick', action: 'improve' },
+        'selection',
+        selectionToolbar.sectionId,
+        selectionToolbar.blockIndex,
+        selectionToolbar.text
+       )
+      }
+     >
+      <Sparkles className="h-3 w-3" /> Mejorar
+     </button>
+     {selectionToolbar.text.split(/\s+/).length >= 5 && (
+      <>
+       <button
+        type="button"
+        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
+        onClick={() =>
+         void runInlineCommand(
+          { kind: 'quick', action: 'shorten' },
+          'selection',
+          selectionToolbar.sectionId,
+          selectionToolbar.blockIndex,
+          selectionToolbar.text
+         )
+        }
+       >
+        <Shrink className="h-3 w-3" /> Acortar
+       </button>
+       <button
+        type="button"
+        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
+        onClick={() =>
+         void runInlineCommand(
+          { kind: 'quick', action: 'expand' },
+          'selection',
+          selectionToolbar.sectionId,
+          selectionToolbar.blockIndex,
+          selectionToolbar.text
+         )
+        }
+       >
+        <Expand className="h-3 w-3" /> Expandir
+       </button>
+      </>
+     )}
+     <button
+      type="button"
+      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
+      onClick={() =>
+       void runInlineCommand(
+        { kind: 'quick', action: 'proofread' },
+        'selection',
+        selectionToolbar.sectionId,
+        selectionToolbar.blockIndex,
+        selectionToolbar.text
+       )
+      }
+     >
+      <Check className="h-3 w-3" /> Corregir
+     </button>
+     <button
+      type="button"
+      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
+      onClick={() =>
+       void runInlineCommand(
+        { kind: 'quick', action: 'translate' },
+        'selection',
+        selectionToolbar.sectionId,
+        selectionToolbar.blockIndex,
+        selectionToolbar.text
+       )
+      }
+     >
+      <Languages className="h-3 w-3" /> Traducir
+     </button>
+     <button
+      type="button"
+      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
+      onClick={() =>
+       setInlineComposer({
+        x: selectionToolbar.x,
+        y: selectionToolbar.y + 12,
+        sectionId: selectionToolbar.sectionId,
+        blockIndex: selectionToolbar.blockIndex,
+        mode: 'selection',
+       })
+      }
+     >
+      <Command className="h-3 w-3" /> ...
+     </button>
+    </div>
+   </div>
+  )}
+  {inlineComposer && (
+   <div
+    className="fixed z-[130] w-[min(480px,92vw)] -translate-x-1/2 rounded-2xl border border-[#1E293B]/50 bg-[#0F172A]/80 p-3 text-white shadow-[0_16px_35px_rgba(2,6,23,0.45)] backdrop-blur"
+    style={{ left: inlineComposer.x, top: inlineComposer.y }}
+   >
+    <form
+     onSubmit={(e) => {
+      e.preventDefault()
+      void runInlineCommand(
+       { kind: 'custom', instruction: inlinePrompt },
+       inlineComposer.mode,
+       inlineComposer.sectionId,
+       inlineComposer.blockIndex,
+       selectionToolbar?.text
       )
-     }
+     }}
     >
-     Ver mejora IA de esta selección
-    </button>
-    <button
-     type="button"
-     className="mt-1 block w-full rounded-lg border border-transparent px-2.5 py-2 text-left text-[11px] font-semibold text-[#475569] transition hover:border-[#D1D1D1] hover:bg-[#F8FAFC]"
-     onClick={() =>
-      void queueAiRequest(
-       'Reescribe este fragmento con mejor redacción manteniendo intención.',
-       selectionBubble.text,
-       'rewrite'
-      )
-     }
-    >
-     Reescribir selección
-    </button>
+     <div className="flex items-center gap-2">
+      <Sparkles className="h-4 w-4 text-[#93C5FD]" />
+      <input
+       autoFocus
+       value={inlinePrompt}
+       onChange={(e) => setInlinePrompt(e.target.value)}
+       placeholder="Escribe un comando o pregunta..."
+       className="h-9 flex-1 rounded-lg border border-white/15 bg-white/10 px-2.5 text-xs text-white outline-none placeholder:text-white/60"
+      />
+      <button
+       type="submit"
+       disabled={!inlinePrompt.trim() || inlineProcessing}
+       className="rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50"
+      >
+       {inlineProcessing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Enter'}
+      </button>
+     </div>
+     <div className="mt-2 flex flex-wrap gap-1.5">
+      {['Expande', 'Formaliza', 'Agrega ejemplo', 'Simplifica'].map((chip) => (
+       <button
+        key={chip}
+        type="button"
+        onClick={() => setInlinePrompt(chip)}
+        className="rounded-full border border-white/20 px-2 py-0.5 text-[10px] text-white/90"
+       >
+        {chip}
+       </button>
+      ))}
+     </div>
+    </form>
    </div>
   )}
   </div>

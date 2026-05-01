@@ -5,8 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { ProjectEditorWorkspace } from '@/components/ProjectEditorWorkspace'
 import { getProject } from '@/lib/projectsStorage'
-import { projectHasRequiredBrief } from '@/lib/projectBrief'
-import { getProjectRequirementsStatus } from '@/lib/projectApi'
+import { resolveProjectFlowRoute } from '@/lib/projectRouting'
 
 export default function EditarProyectoPage() {
   const params = useParams()
@@ -25,17 +24,10 @@ export default function EditarProyectoPage() {
         router.replace('/proyectos')
         return
       }
-      if (!projectHasRequiredBrief(project)) {
-        try {
-          const requirements = await getProjectRequirementsStatus(id)
-          if (!requirements.hasRequirements) {
-            router.replace(`/proyectos/${id}/requisitos`)
-            return
-          }
-        } catch {
-          router.replace(`/proyectos/${id}/requisitos`)
-          return
-        }
+      const next = await resolveProjectFlowRoute(project)
+      if (next !== `/proyectos/${id}/editar`) {
+        router.replace(next)
+        return
       }
       setReady(true)
     }

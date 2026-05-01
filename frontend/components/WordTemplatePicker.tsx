@@ -111,7 +111,7 @@ function TemplateThumbnail({
    <div
     className={cn(
      'mb-2 flex aspect-[4/5] flex-col overflow-hidden rounded-md border bg-gradient-to-b shadow-sm transition',
-     'border-[#E1DFDD]',
+     'border-black/55',
      mode === 'select' &&
       (selected
        ? 'border-primary ring-2 ring-primary/35 shadow-md'
@@ -130,7 +130,7 @@ function TemplateThumbnail({
       </div>
      </div>
     </div>
-    <div className="flex items-center gap-1.5 border-t border-black/[0.06] bg-white/90 px-2 py-1.5">
+    <div className="flex items-center gap-1.5 border-t border-black/30 bg-white/90 px-2 py-1.5">
      <Icon className="h-3.5 w-3.5 shrink-0 text-[#605E5C]" strokeWidth={1.75} />
      <span className="truncate text-[11px] font-semibold text-[#323130]">{tpl.name}</span>
     </div>

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { LogOut, Plus, Settings, LayoutGrid, Pencil, User } from 'lucide-react'
+import { BadgeInfo, Bell, BookOpen, ExternalLink, Languages, LogOut, Settings, ShieldCheck, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/lib/AuthContext'
 import { cn } from '@/lib/utils'
@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 type Variant = 'app' | 'landing'
 
 const triggerBase =
-  'group flex items-stretch overflow-hidden rounded-lg border transition-all duration-200'
+  'group flex items-stretch overflow-visible transition-all duration-200'
 const triggerWidthDefault = 'max-w-[min(18rem,40vw)]'
 const triggerWidthFull = 'w-full min-w-0'
 
@@ -20,7 +20,7 @@ const triggerClosed = (variant: Variant, fullWidth: boolean) =>
     triggerBase,
     fullWidth ? triggerWidthFull : triggerWidthDefault,
     variant === 'landing'
-      ? 'border-slate-200/90 bg-white/95 shadow-sm hover:border-slate-300 hover:shadow'
+      ? 'border-transparent bg-transparent shadow-none hover:border-transparent hover:bg-transparent'
       : 'border-transparent bg-transparent shadow-none hover:border-transparent hover:bg-transparent'
   )
 
@@ -32,14 +32,14 @@ const triggerOpen = (fullWidth: boolean) =>
   )
 
 const menuPanel =
-  'w-72 overflow-hidden rounded-xl border-2 border-[#D8DCE3] bg-white/98 py-1 shadow-[0_16px_40px_-14px_rgba(15,23,42,0.24),0_4px_14px_-8px_rgba(15,23,42,0.14)] backdrop-blur'
+  'w-[min(38rem,calc(100vw-1.2rem))] overflow-hidden rounded-[28px] border border-[#D7DAE0] bg-[#F8F8F9] p-4 shadow-[0_24px_54px_-20px_rgba(15,23,42,0.35)] backdrop-blur'
 
 const itemClass =
-  'group flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[14px] font-medium leading-tight text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900'
+  'group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14px] font-medium leading-tight text-slate-700 transition-colors hover:bg-white hover:text-slate-900'
 
-const itemIconClass = 'h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-500'
+const itemIconClass = 'h-5 w-5 shrink-0 text-slate-500 group-hover:text-slate-700'
 
-const dividerClass = 'my-1 border-0 border-t border-[#E7EAF0]'
+const dividerClass = 'my-2 border-0 border-t border-[#D8DCE3]'
 
 export function UserProfileMenu({
   variant = 'app',
@@ -48,6 +48,7 @@ export function UserProfileMenu({
   menuAbove = false,
   avatarOnly = false,
   hideAvatar = false,
+  hideSettingsIcon = false,
 }: {
   variant?: Variant
   onItemSelect?: () => void
@@ -59,6 +60,8 @@ export function UserProfileMenu({
   avatarOnly?: boolean
   /** Oculta la foto/avatar en el trigger. */
   hideAvatar?: boolean
+  /** Oculta el ícono de ajustes del trigger. */
+  hideSettingsIcon?: boolean
 }) {
   const router = useRouter()
   const { user, logout, sessionReady } = useAuth()
@@ -79,8 +82,6 @@ export function UserProfileMenu({
     setOpen(false)
     onItemSelect?.()
   }
-
-  const closeOnly = () => setOpen(false)
 
   useEffect(() => {
     if (!open) return
@@ -172,7 +173,7 @@ export function UserProfileMenu({
             </p>
           </div>
         </div>
-        {!avatarOnly && (
+        {!avatarOnly && !hideSettingsIcon && (
           <div
             className={cn(
               'flex w-8 shrink-0 items-center justify-center border-l-0 bg-transparent text-slate-500 transition group-hover:text-primary',
@@ -206,7 +207,7 @@ export function UserProfileMenu({
               menuPanel
             )}
           >
-            <div className="border-b border-[#E7EAF0] bg-[#F8FAFC] px-3 py-3">
+            <div className="border-b border-[#D8DCE3] px-2 pb-3 pt-2">
               <div className="flex items-center gap-2.5">
                 <div
                   className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-black/5"
@@ -226,88 +227,64 @@ export function UserProfileMenu({
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-800">
+                  <p className="truncate text-[20px] font-semibold leading-tight text-slate-900">
                     {user?.name?.trim() || 'Tu cuenta'}
                   </p>
-                  <p className="truncate text-xs text-slate-500" title={user?.email ?? undefined}>
+                  <p className="truncate text-[16px] text-slate-600" title={user?.email ?? undefined}>
                     {user?.email}
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className={dividerClass} />
-
-            <div className="px-1 py-0.5">
-              <Link
-                href="/cuenta"
-                role="menuitem"
-                onClick={afterSelect}
-                className={cn(itemClass, 'font-medium text-slate-700')}
-              >
-                <Pencil className={itemIconClass} />
-                Editar perfil
+            <div className="px-1 py-2">
+              <Link href="/cuenta" role="menuitem" onClick={afterSelect} className={itemClass}>
+                <User className={itemIconClass} />
+                Información de la cuenta
               </Link>
-              <Link
-                href="/proyectos"
-                role="menuitem"
-                onClick={afterSelect}
-                className={itemClass}
-              >
-                <LayoutGrid className={itemIconClass} />
-                Mis proyectos
+              <Link href="/cuenta/contrasena" role="menuitem" onClick={afterSelect} className={itemClass}>
+                <ShieldCheck className={itemIconClass} />
+                Seguridad
               </Link>
-              <Link
-                href="/proyectos/nuevo"
-                role="menuitem"
-                onClick={afterSelect}
-                className={itemClass}
-              >
-                <Plus className={itemIconClass} />
-                Nuevo proyecto
+              <Link href="/cuenta/actividad" role="menuitem" onClick={afterSelect} className={itemClass}>
+                <BadgeInfo className={itemIconClass} />
+                Actividad de la cuenta
+              </Link>
+              <Link href="/cuenta/ajustes" role="menuitem" onClick={afterSelect} className={itemClass}>
+                <Bell className={itemIconClass} />
+                Ajustes de notificaciones
+              </Link>
+              <Link href="/cuenta/idioma" role="menuitem" onClick={afterSelect} className={cn(itemClass, 'justify-between')}>
+                <span className="inline-flex items-center gap-3">
+                  <Languages className={itemIconClass} />
+                  Idioma
+                </span>
+                <span className="text-slate-500">Español</span>
               </Link>
             </div>
 
             <div className={dividerClass} />
 
-            <div className="px-1 py-0.5">
+            <div className="px-1 py-1">
               <Link
-                href="/cuenta/ajustes"
-                role="menuitem"
+                href="/cuenta/aprendizaje"
+                className={cn(itemClass, 'justify-between')}
                 onClick={afterSelect}
-                className={itemClass}
               >
-                <Settings className={itemIconClass} />
-                Ajustes
+                <span className="inline-flex items-center gap-3">
+                  <BookOpen className={itemIconClass} />
+                  Centro de aprendizaje
+                </span>
+                <ExternalLink className="h-4 w-4 text-slate-500" />
               </Link>
             </div>
 
             <div className={dividerClass} />
 
-            <div className="px-1 py-0.5">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleLogout}
-                className={cn(
-                  itemClass,
-                  'font-medium text-red-600 hover:bg-red-50 hover:text-red-700'
-                )}
-              >
-                <LogOut className="h-3.5 w-3.5 shrink-0 text-red-500" />
-                Cerrar sesión
-              </button>
-            </div>
-
-            <div className={dividerClass} />
-
-            <div className="px-2 pb-2 pt-1">
-              <button
-                type="button"
-                onClick={closeOnly}
-                className="w-full rounded-md border border-[#E1E6EF] bg-white py-2 text-center text-[13px] font-medium text-slate-500 transition hover:bg-slate-50 hover:text-slate-700"
-              >
-                Cerrar
+            <div className="px-1 py-1">
+              <button type="button" role="menuitem" onClick={handleLogout} className={cn(itemClass, 'text-slate-800')}>
+                <LogOut className="h-5 w-5 shrink-0 text-slate-600" />
+                Salir
               </button>
             </div>
           </motion.div>
