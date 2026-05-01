@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Loader2, Sparkles, FileSearch, ListChecks, Wand2, ArrowRight } from 'lucide-react'
+import { Loader2, Sparkles, FileSearch, ListChecks, Wand2, ArrowRight, RotateCcw } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
   createPrepareJob,
@@ -11,12 +12,18 @@ import {
   getProjectRequirements,
   getProjectRequirementsStatus,
   type ReasoningEffort,
-  sendAiEditMessageStream,
+  sendAiEditMessageAsync,
   streamPrepareEvents,
+  waitForAiMessageOutcomes,
 } from '@/lib/projectApi'
 import { getGenerationPreferences } from '@/lib/generationPreferences'
 import { ApiError } from '@/lib/pbmApi'
-import { projectHasRequiredBrief } from '@/lib/projectBrief'
+import { PROJECT_BRIEF_SENTINEL, projectHasRequiredBrief } from '@/lib/projectBrief'
+import {
+  clearProjectCreationState,
+  getProjectCreationState,
+  setProjectCreationState,
+} from '@/lib/projectCreationState'
 
 type Phase = {
   id: string
@@ -46,6 +53,8 @@ const INTRO_SLIDES = [
   },
 ]
 
+const AUTO_RETRY_DELAYS_MS = [5000, 12000, 25000]
+
 export default function PreparandoProyectoPage() {
   const params = useParams()
   const router = useRouter()
@@ -65,10 +74,18 @@ export default function PreparandoProyectoPage() {
   const [totalSections, setTotalSections] = useState(0)
   const [plannedAiResponses, setPlannedAiResponses] = useState(0)
   const [completedAiResponses, setCompletedAiResponses] = useState(0)
+  const [runNonce, setRunNonce] = useState(0)
+  const [retryCountdownSec, setRetryCountdownSec] = useState<number | null>(null)
+  const [attemptNumber, setAttemptNumber] = useState(0)
   const composingRef = useRef(false)
   const cancelledByErrorRef = useRef(false)
   const pollingIntervalRef = useRef<number | undefined>(undefined)
+  const retryTimeoutRef = useRef<number | undefined>(undefined)
+  const retryCountdownIntervalRef = useRef<number | undefined>(undefined)
   const stopStreamRef = useRef<(() => void) | null>(null)
+  /** Evita doble POST /prepare y doble composición (p. ej. React Strict Mode). */
+  const prepareOrchestratedForProjectRef = useRef<string | null>(null)
+  const prevPrepareProjectIdRef = useRef<string | null>(null)
 
   const cancelProcess = useCallback((message: string) => {
     cancelledByErrorRef.current = true
@@ -76,12 +93,73 @@ export default function PreparandoProyectoPage() {
       window.clearInterval(pollingIntervalRef.current)
       pollingIntervalRef.current = undefined
     }
+    if (retryTimeoutRef.current) {
+      window.clearTimeout(retryTimeoutRef.current)
+      retryTimeoutRef.current = undefined
+    }
+    if (retryCountdownIntervalRef.current) {
+      window.clearInterval(retryCountdownIntervalRef.current)
+      retryCountdownIntervalRef.current = undefined
+    }
     stopStreamRef.current?.()
     stopStreamRef.current = null
     setPrepareFailed(message)
-    setStatusMessage('Proceso cancelado por error.')
+    setRetryCountdownSec(null)
+    setStatusMessage('Proceso pausado por error.')
     setActiveStageLabel('cancelado')
   }, [])
+
+  const scheduleRetry = useCallback(
+    (reason: string, nextAttempt: number) => {
+      cancelProcess(reason)
+      const delay = AUTO_RETRY_DELAYS_MS[nextAttempt - 1]
+      if (!delay) {
+        setProjectCreationState(projectId, {
+          phase: 'retry_wait',
+          attempt: nextAttempt,
+          lastError: reason,
+          nextRetryAt: null,
+          message: reason,
+        })
+        setStatusMessage('No se pudo completar. Puedes reintentar manualmente.')
+        return
+      }
+      const nextRetryAt = new Date(Date.now() + delay)
+      setRetryCountdownSec(Math.ceil(delay / 1000))
+      setProjectCreationState(projectId, {
+        phase: 'retry_wait',
+        attempt: nextAttempt,
+        lastError: reason,
+        nextRetryAt: nextRetryAt.toISOString(),
+        message: reason,
+      })
+      setStatusMessage(
+        `Falló el intento ${nextAttempt}. Reintentaremos automáticamente en ${Math.ceil(
+          delay / 1000
+        )}s.`
+      )
+      retryTimeoutRef.current = window.setTimeout(() => {
+        setPrepareFailed(null)
+        setRetryCountdownSec(null)
+        setAttemptNumber(nextAttempt)
+        setRunNonce((prev) => prev + 1)
+      }, delay)
+      retryCountdownIntervalRef.current = window.setInterval(() => {
+        setRetryCountdownSec((prev) => {
+          if (prev === null) return null
+          if (prev <= 1) {
+            if (retryCountdownIntervalRef.current) {
+              window.clearInterval(retryCountdownIntervalRef.current)
+              retryCountdownIntervalRef.current = undefined
+            }
+            return null
+          }
+          return prev - 1
+        })
+      }, 1000)
+    },
+    [cancelProcess, projectId]
+  )
 
   const toPrepareErrorMessage = useCallback((error: unknown) => {
     if (error instanceof ApiError) {
@@ -108,7 +186,12 @@ export default function PreparandoProyectoPage() {
 
   const composeDocumentBySections = useCallback(async () => {
     if (cancelledByErrorRef.current) return false
-    const project = await getProject(projectId)
+
+    let project = await getProject(projectId)
+    for (let syncAttempt = 0; syncAttempt < 10 && (!project?.sections?.length); syncAttempt += 1) {
+      await new Promise((r) => setTimeout(r, 400))
+      project = await getProject(projectId)
+    }
     if (!project?.sections?.length) return true
 
     const requirements = await getProjectRequirements(projectId).catch(() => null)
@@ -125,17 +208,39 @@ export default function PreparandoProyectoPage() {
       .join('\n')
 
     const sections = project.sections.map((s) => ({ ...s }))
-    setTotalSections(sections.length)
+    let sectionsForGeneration = sections.filter((s) => {
+      const body = s.body.trim()
+      if (!body) return true
+      if (s.title.trim().toLowerCase() === 'brief inicial') return false
+      return !body.includes(PROJECT_BRIEF_SENTINEL)
+    })
+    if (sectionsForGeneration.length === 0) {
+      sectionsForGeneration = [
+        {
+          id:
+            typeof crypto !== 'undefined' && 'randomUUID' in crypto
+              ? crypto.randomUUID()
+              : `sec_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+          title: 'Contenido principal',
+          body: '',
+        },
+      ]
+    }
+    const initialBodies = sections.map((s) => ({
+      id: s.id,
+      title: s.title,
+      body: s.body.trim(),
+    }))
+
+    setTotalSections(sectionsForGeneration.length)
     setCompletedSections(0)
-    const outline = sections.map((s, i) => `${i + 1}. ${s.title}`).join('\n')
-    let accumulated = ''
+    const outline = sectionsForGeneration.map((s, i) => `${i + 1}. ${s.title}`).join('\n')
 
     const generationPrefs = getGenerationPreferences(projectId)
     const extensiveMode = !!generationPrefs.extensiveMode
-    const sectionReasoningEffort: ReasoningEffort = extensiveMode ? 'high' : 'low'
+    const sectionReasoningEffort: ReasoningEffort = extensiveMode ? 'high' : 'medium'
     const sectionRequestTimeoutMs = extensiveMode ? 240000 : 120000
-    const requiredExtraPassesPerSection = extensiveMode ? 4 : 1
-    const totalPlannedResponses = sections.length * (3 + requiredExtraPassesPerSection)
+    const totalPlannedResponses = sectionsForGeneration.length
     setPlannedAiResponses(totalPlannedResponses)
     setCompletedAiResponses(0)
 
@@ -145,14 +250,6 @@ export default function PreparandoProyectoPage() {
         .trim()
         .split(/\s+/)
         .filter(Boolean).length
-
-    const countParagraphs = (text: string) => {
-      const blocks = (text || '')
-        .split(/\n{2,}/)
-        .map((b) => b.trim())
-        .filter(Boolean)
-      return blocks.filter((b) => !/^#{1,6}\s+/.test(b) && !/^\s*[-*]\s+/.test(b)).length
-    }
 
     const cleanSectionHeading = (text: string, title: string) => {
       const normalized = (text || '').trim()
@@ -170,7 +267,15 @@ export default function PreparandoProyectoPage() {
       return { title: nextTitle, body: cleaned || contentSource }
     }
 
-    const sendAiMessageWithRetry = async (
+    const docContextForSection = (sectionIndex: number, selfWorking: string) =>
+      initialBodies
+        .map((snap, j) => {
+          const body = j === sectionIndex ? selfWorking : snap.body
+          return `## ${snap.title}\n${body || '(vacío)'}`
+        })
+        .join('\n\n')
+
+    const queueAiMessageWithRetry = async (
       prompt: string,
       preferredEffort: ReasoningEffort,
       sectionLabel: string
@@ -194,154 +299,129 @@ export default function PreparandoProyectoPage() {
               `Reintentando generación de ${sectionLabel} con modo ${effort} (${attempt + 1}/${fallbackChain.length})…`
             )
           }
-          return await sendAiEditMessageStream(
-            {
-            projectId,
-            prompt,
-            reasoning: { effort },
-            timeoutMs: sectionRequestTimeoutMs,
-            },
-            {
-              onEvent: (event, payload) => {
-                if (event === 'message_started') {
-                  setActiveStageLabel('redactando en vivo')
-                }
-                if (event === 'message_delta') {
-                  if (payload.response) {
-                    const words = payload.response
-                      .replace(/[#>*`_-]/g, ' ')
-                      .trim()
-                      .split(/\s+/)
-                      .filter(Boolean).length
-                    setActiveSectionWords(words)
-                  }
-                  if (payload.delta?.trim()) {
-                    setStatusMessage(`Generando ${sectionLabel}: escribiendo en tiempo real...`)
-                  }
-                }
-                if (event === 'message_completed') {
-                  setStatusMessage(`Completado ${sectionLabel}, continuando con la siguiente solicitud...`)
-                }
-              },
+          setActiveStageLabel('cola IA')
+          setStatusMessage(`Encolando IA: ${sectionLabel} (${effort})…`)
+
+          let queuedId: string | null = null
+          for (let postTry = 0; postTry < 6; postTry += 1) {
+            try {
+              const queued = await sendAiEditMessageAsync({
+                projectId,
+                prompt,
+                reasoning: { effort },
+                timeoutMs: 45_000,
+              })
+              queuedId = queued.id
+              break
+            } catch (error) {
+              const rateLimited = error instanceof ApiError && error.status === 429
+              if (rateLimited && postTry < 5) {
+                await new Promise((r) => setTimeout(r, 900 * (postTry + 1)))
+                continue
+              }
+              throw error
             }
-          )
+          }
+          if (!queuedId) throw new ApiError('No se pudo encolar el mensaje de IA.', 'UNKNOWN', 500)
+          return queuedId
         } catch (error) {
           lastError = error
           const retryable =
             error instanceof ApiError &&
-            ['TIMEOUT', 'AI_PROVIDER_TIMEOUT', 'AI_PROVIDER_ERROR', 'NETWORK', 'UNKNOWN'].includes(
+            (['TIMEOUT', 'AI_PROVIDER_TIMEOUT', 'AI_PROVIDER_ERROR', 'NETWORK', 'UNKNOWN'].includes(
               error.code
-            )
+            ) ||
+              error.status === 429)
           if (!retryable || attempt === fallbackChain.length - 1) break
         }
       }
       throw lastError
     }
 
-    for (let i = 0; i < sections.length; i += 1) {
-      if (cancelledByErrorRef.current) return false
-      const section = sections[i]
+    const runOneSection = async (i: number) => {
+      if (cancelledByErrorRef.current) return
+      const section = sectionsForGeneration[i]
       const existing = section.body.trim()
 
-      setStatusMessage(`Redactando sección ${i + 1}/${sections.length}: ${section.title}`)
+      setStatusMessage(`Generando en paralelo ${i + 1}/${sectionsForGeneration.length}: ${section.title}`)
       setActiveSectionLabel(section.title)
       setActiveSectionWords(countWords(section.body))
-      setProgress(Math.max(76, Math.min(98, 76 + Math.round(((i + 1) / sections.length) * 22))))
+      setProgress(76 + Math.round(((i + 0.3) / Math.max(1, sectionsForGeneration.length)) * 22))
 
-      // Generación robusta por etapas con el mismo endpoint:
-      // 1) borrador base, 2) ampliación, 3) enriquecimiento final.
-      const stages = [
-        {
-          label: 'borrador',
-          instruction:
-            `Escribe un borrador sólido de esta sección en markdown, con subtítulos y párrafos claros.${extensiveMode ? ' Apunta a mínimo 7 párrafos desarrollados.' : ''} Devuelve formato: "Titulo sugerido: ...\\nContenido:\\n..."`,
-        },
-        {
-          label: 'ampliación',
-          instruction:
-            `Amplía esta misma sección con más detalle, ejemplos y desarrollo argumental.${extensiveMode ? ' Asegura mínimo 7 párrafos sustantivos.' : ''} Devuelve formato: "Titulo sugerido: ...\\nContenido:\\n..."`,
-        },
-        {
-          label: 'profundización',
-          instruction:
-            `Reescribe la sección completa integrando todo lo anterior, con mayor profundidad y coherencia.${extensiveMode ? ' Debe quedar con al menos 7 párrafos desarrollados.' : ''} Devuelve formato: "Titulo sugerido: ...\\nContenido:\\n..."`,
-        },
+      const sectionPref = generationPrefs.plannedSections.find(
+        (pref) => pref.title.trim().toLowerCase() === section.title.trim().toLowerCase()
+      )
+      const minParagraphs = sectionPref?.minParagraphs ?? (extensiveMode ? 7 : 3)
+      const prompt = [
+        'Eres un redactor experto.',
+        'Redacta la versión final y completa de esta sección en markdown.',
+        'Requisito de salida (obligatorio): el bloque bajo "Contenido:" debe tener como mínimo 8 renglones de texto corrido (8 líneas sustantivas con ideas; no cuentes líneas vacías ni encabezados). Si hace falta, amplía con detalle hasta cumplirlo.',
+        `Además: mínimo ${minParagraphs} párrafos sustantivos, con buena coherencia, desarrollo y transiciones.`,
+        'No incluyas explicaciones ni prefacios, solo markdown final de la sección.',
+        'Devuelve formato: "Titulo sugerido: ...\\nContenido:\\n..."',
+        '',
+        `Sección objetivo: ${section.title}`,
+        '',
+        'Estructura completa del documento:',
+        outline,
+        '',
+        context ? `Contexto del proyecto:\n${context}` : '',
+        `Estado del documento (todas las secciones; la tuya se actualiza en esta tarea):\n${docContextForSection(i, existing)}`,
+        existing ? `Versión actual de esta sección:\n${existing}` : '',
       ]
+        .filter(Boolean)
+        .join('\n')
 
-      let workingBody = existing
-      for (let s = 0; s < stages.length; s += 1) {
-        if (cancelledByErrorRef.current) return false
-        const stage = stages[s]
-        setStatusMessage(
-          `Redactando ${section.title} · ${stage.label} (${s + 1}/${stages.length})`
-        )
-        setActiveStageLabel(stage.label)
-
-        const prompt = [
-          'Eres un redactor experto.',
-          stage.instruction,
-          'No incluyas explicaciones ni prefacios, solo markdown final de la sección.',
-          '',
-          `Sección objetivo: ${section.title}`,
-          '',
-          'Estructura completa del documento:',
-          outline,
-          '',
-          context ? `Contexto del proyecto:\n${context}` : '',
-          accumulated ? `Secciones ya cerradas:\n${accumulated}` : '',
-          workingBody ? `Versión actual de esta sección:\n${workingBody}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n')
-
-        const message = await sendAiMessageWithRetry(prompt, sectionReasoningEffort, section.title)
-        setCompletedAiResponses((prev) => prev + 1)
-        const generated = extractAiSectionPayload(message.response || '', section.title)
-        if (generated.body) {
-          section.title = generated.title
-          workingBody = generated.body
-          setActiveSectionWords(countWords(workingBody))
-        }
-      }
-
-      // Orquestación determinística: tras cada respuesta, enviamos la siguiente
-      // hasta completar la secuencia total planeada para cada sección.
-      const minParagraphs = extensiveMode ? 7 : 3
-      for (let extraPass = 1; extraPass <= requiredExtraPassesPerSection; extraPass += 1) {
-        if (cancelledByErrorRef.current) return false
-        setStatusMessage(
-          `Extendiendo ${section.title} (${extraPass}/${requiredExtraPassesPerSection}) para mayor profundidad…`
-        )
-        const prompt = [
-          'Amplía esta sección y entrégala completa en markdown.',
-          `Requisito de salida: mínimo ${minParagraphs} párrafos sustantivos y alta profundidad argumental.`,
-          'Mantén tono formal, añade más desarrollo, ejemplos y transición entre ideas.',
-          `Sección: ${section.title}`,
-          context ? `Contexto:\n${context}` : '',
-          `Texto actual:\n${workingBody}`,
-          'Devuelve formato: "Titulo sugerido: ...\\nContenido:\\n..."',
-        ]
-          .filter(Boolean)
-          .join('\n')
-        const extra = await sendAiMessageWithRetry(prompt, sectionReasoningEffort, section.title)
-        setCompletedAiResponses((prev) => prev + 1)
-        const expanded = extractAiSectionPayload(extra.response || '', section.title)
-        if (expanded.body && countWords(expanded.body) >= countWords(workingBody)) {
-          section.title = expanded.title
-          workingBody = expanded.body
-          setActiveSectionWords(countWords(workingBody))
-        }
-      }
-
-      section.body = workingBody
-      accumulated += `## ${section.title}\n${workingBody}\n\n`
-      setCompletedSections(i + 1)
-      setActiveStageLabel('guardando')
-
-      await updateProject(projectId, {
-        sections: sections.map((s) => ({ id: s.id, title: s.title, body: s.body })),
-      })
+      const queuedId = await queueAiMessageWithRetry(prompt, sectionReasoningEffort, section.title)
+      return { sectionIndex: i, queuedId }
     }
+
+    setStatusMessage(`Encolando ${sectionsForGeneration.length} solicitudes en paralelo…`)
+    const queuedRequests = (await Promise.all(sectionsForGeneration.map((_, i) => runOneSection(i)))).filter(
+      Boolean
+    ) as Array<{ sectionIndex: number; queuedId: string }>
+
+    if (cancelledByErrorRef.current) return false
+
+    setActiveStageLabel('procesando en servidor')
+    setStatusMessage(`Procesando ${queuedRequests.length} solicitudes de IA en paralelo…`)
+    const outcomes = await waitForAiMessageOutcomes(
+      projectId,
+      queuedRequests.map((item) => item.queuedId),
+      {
+        pollMs: 450,
+        timeoutMs: sectionRequestTimeoutMs,
+      }
+    )
+
+    for (const item of queuedRequests) {
+      const final = outcomes.get(item.queuedId)
+      const text = (final?.response ?? '').trim()
+      if (!final || final.status !== 'done' || !text) {
+        throw new ApiError('La IA no devolvió contenido para una de las secciones.', 'UNKNOWN', 502)
+      }
+      const section = sectionsForGeneration[item.sectionIndex]
+      const generated = extractAiSectionPayload(text, section.title)
+      if (generated.body) {
+        section.title = generated.title
+        section.body = generated.body
+        setActiveSectionLabel(section.title)
+        setActiveSectionWords(countWords(section.body))
+        setCompletedAiResponses((prev) => prev + 1)
+        setCompletedSections((prev) => prev + 1)
+      }
+      setProgress(
+        76 + Math.round(((item.sectionIndex + 1) / Math.max(1, sectionsForGeneration.length)) * 22)
+      )
+    }
+
+    if (cancelledByErrorRef.current) return false
+
+    setCompletedSections(sectionsForGeneration.length)
+    setActiveStageLabel('guardando')
+    await updateProject(projectId, {
+      sections: sectionsForGeneration.map((s) => ({ id: s.id, title: s.title, body: s.body })),
+    })
 
     return true
   }, [extractMarkdown, projectId])
@@ -359,15 +439,17 @@ export default function PreparandoProyectoPage() {
       setActiveSectionLabel('Finalizado')
       setActiveStageLabel('completo')
       setProgress(100)
+      await updateProject(projectId, { status: 'draft' }).catch(() => null)
+      clearProjectCreationState(projectId)
       router.replace(`/proyectos/${projectId}/editar`)
     } catch (error) {
-      cancelProcess(
+      const message =
         error instanceof Error ? error.message : 'Error al generar contenido por secciones.'
-      )
+      scheduleRetry(message, attemptNumber + 1)
     } finally {
       composingRef.current = false
     }
-  }, [cancelProcess, composeDocumentBySections, projectId, router])
+  }, [attemptNumber, composeDocumentBySections, projectId, router, scheduleRetry])
 
   useEffect(() => {
     const load = async () => {
@@ -380,14 +462,43 @@ export default function PreparandoProyectoPage() {
         router.replace('/proyectos')
         return
       }
+      const creationState = getProjectCreationState(projectId)
+      if (creationState?.attempt) setAttemptNumber(creationState.attempt)
+      if (creationState?.phase === 'retry_wait' && creationState.nextRetryAt) {
+        const retryAtMs = new Date(creationState.nextRetryAt).getTime()
+        const remainingMs = retryAtMs - Date.now()
+        if (remainingMs > 0) {
+          setPrepareFailed(creationState.lastError || 'Último intento falló.')
+          setRetryCountdownSec(Math.ceil(remainingMs / 1000))
+          retryTimeoutRef.current = window.setTimeout(() => {
+            setPrepareFailed(null)
+            setRetryCountdownSec(null)
+            setRunNonce((prev) => prev + 1)
+          }, remainingMs)
+          retryCountdownIntervalRef.current = window.setInterval(() => {
+            setRetryCountdownSec((prev) => {
+              if (prev === null) return null
+              if (prev <= 1) return null
+              return prev - 1
+            })
+          }, 1000)
+        }
+      }
+      if (creationState?.phase === 'retry_wait' && !creationState.nextRetryAt) {
+        setPrepareFailed(creationState.lastError || 'Último intento falló.')
+      }
       try {
         const requirements = await getProjectRequirementsStatus(projectId)
-        if (!requirements.hasRequirements && !projectHasRequiredBrief(project)) {
+        const canContinueByLocalState =
+          !!creationState && ['creating', 'retry_wait'].includes(creationState.phase)
+        if (!requirements.hasRequirements && !projectHasRequiredBrief(project) && !canContinueByLocalState) {
           router.replace(`/proyectos/${projectId}/requisitos`)
           return
         }
       } catch {
-        if (!projectHasRequiredBrief(project)) {
+        const canContinueByLocalState =
+          !!creationState && ['creating', 'retry_wait'].includes(creationState.phase)
+        if (!projectHasRequiredBrief(project) && !canContinueByLocalState) {
           router.replace(`/proyectos/${projectId}/requisitos`)
           return
         }
@@ -399,11 +510,34 @@ export default function PreparandoProyectoPage() {
   }, [projectId, router])
 
   useEffect(() => {
+    const prev = prevPrepareProjectIdRef.current
+    if (prev !== null && prev !== projectId) {
+      prepareOrchestratedForProjectRef.current = null
+    }
+    prevPrepareProjectIdRef.current = projectId
+  }, [projectId])
+
+  useEffect(() => {
     if (booting || showIntro) return
+    if (retryCountdownSec !== null) return
+    const orchestrationKey = `${projectId}:${runNonce}`
+    if (prepareOrchestratedForProjectRef.current === orchestrationKey) return
+    prepareOrchestratedForProjectRef.current = orchestrationKey
+
     let cancelled = false
     cancelledByErrorRef.current = false
+    setPrepareFailed(null)
     pollingIntervalRef.current = undefined
     stopStreamRef.current = null
+    if (retryTimeoutRef.current) {
+      window.clearTimeout(retryTimeoutRef.current)
+      retryTimeoutRef.current = undefined
+    }
+    if (retryCountdownIntervalRef.current) {
+      window.clearInterval(retryCountdownIntervalRef.current)
+      retryCountdownIntervalRef.current = undefined
+    }
+    setRetryCountdownSec(null)
     const startPollingFallback = () => {
       pollingIntervalRef.current = window.setInterval(async () => {
         if (cancelled || cancelledByErrorRef.current) return
@@ -419,15 +553,28 @@ export default function PreparandoProyectoPage() {
             }
             void finalizeDraftAndOpenEditor()
           } else if (job.status === 'failed' || job.status === 'cancelled') {
-            cancelProcess(job.message || 'La preparación IA falló.')
+            scheduleRetry(job.message || 'La preparación IA falló.', attemptNumber + 1)
           }
         } catch (error) {
-          cancelProcess(error instanceof Error ? error.message : 'No se pudo consultar la preparación.')
+          scheduleRetry(
+            error instanceof Error ? error.message : 'No se pudo consultar la preparación.',
+            attemptNumber + 1
+          )
         }
       }, 1200)
     }
     const run = async () => {
       try {
+        setStatusMessage(`Iniciando intento ${attemptNumber + 1} de preparación…`)
+        setProjectCreationState(projectId, {
+          phase: 'creating',
+          attempt: attemptNumber,
+          lastError: null,
+          nextRetryAt: null,
+          progress: 6,
+          message: `Iniciando intento ${attemptNumber + 1}...`,
+        })
+        await updateProject(projectId, { status: 'review' }).catch(() => null)
         const generationPrefs = getGenerationPreferences(projectId)
         const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'medium'
         const createdJob = await createPrepareJob(projectId, {
@@ -436,13 +583,21 @@ export default function PreparandoProyectoPage() {
         })
         setStatusMessage(createdJob.message || 'Preparando...')
         setProgress(Math.max(0, Math.min(100, createdJob.progress || 0)))
+        setProjectCreationState(projectId, {
+          phase: 'creating',
+          attempt: attemptNumber,
+          lastError: null,
+          nextRetryAt: null,
+          progress: Math.max(0, Math.min(100, createdJob.progress || 0)),
+          message: createdJob.message || 'Preparando...',
+        })
       } catch (error) {
         if (error instanceof ApiError && error.code === 'REQUIREMENTS_REQUIRED') {
           setStatusMessage('Continuando con composición por secciones…')
           void finalizeDraftAndOpenEditor()
           return
         }
-        cancelProcess(toPrepareErrorMessage(error))
+        scheduleRetry(toPrepareErrorMessage(error), attemptNumber + 1)
         return
       }
       try {
@@ -453,13 +608,25 @@ export default function PreparandoProyectoPage() {
               setProgress(Math.max(0, Math.min(100, payload.progress)))
             }
             if (payload.message) setStatusMessage(payload.message)
+            setProjectCreationState(projectId, {
+              phase: 'creating',
+              attempt: attemptNumber,
+              lastError: null,
+              nextRetryAt: null,
+              progress:
+                typeof payload.progress === 'number'
+                  ? Math.max(0, Math.min(100, payload.progress))
+                  : undefined,
+              message: payload.message || null,
+            })
             if (event === 'completed') {
               void finalizeDraftAndOpenEditor()
             }
             if (event === 'failed') {
-              cancelProcess(
+              scheduleRetry(
                 payload.message ||
-                  'La IA no respondió correctamente durante la preparación. Intenta nuevamente.'
+                  'La IA no respondió correctamente durante la preparación. Intenta nuevamente.',
+                attemptNumber + 1
               )
             }
           },
@@ -481,7 +648,7 @@ export default function PreparandoProyectoPage() {
       stopStreamRef.current?.()
       stopStreamRef.current = null
     }
-  }, [booting, cancelProcess, finalizeDraftAndOpenEditor, projectId, router, showIntro, toPrepareErrorMessage])
+  }, [attemptNumber, booting, finalizeDraftAndOpenEditor, projectId, retryCountdownSec, runNonce, scheduleRetry, showIntro, toPrepareErrorMessage])
 
   const activePhaseIndex = useMemo(() => {
     return Math.min(
@@ -507,6 +674,28 @@ export default function PreparandoProyectoPage() {
     }
     return 'Tu documento se está armando sección por sección: entendemos requisitos, organizamos capítulos y redactamos contenido académico consistente.'
   }, [activeSectionLabel, activeStageLabel, prepareFailed])
+
+  const handleManualRetry = useCallback(() => {
+    if (retryTimeoutRef.current) {
+      window.clearTimeout(retryTimeoutRef.current)
+      retryTimeoutRef.current = undefined
+    }
+    if (retryCountdownIntervalRef.current) {
+      window.clearInterval(retryCountdownIntervalRef.current)
+      retryCountdownIntervalRef.current = undefined
+    }
+    setPrepareFailed(null)
+    setRetryCountdownSec(null)
+    setAttemptNumber((prev) => prev + 1)
+    setRunNonce((prev) => prev + 1)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (retryTimeoutRef.current) window.clearTimeout(retryTimeoutRef.current)
+      if (retryCountdownIntervalRef.current) window.clearInterval(retryCountdownIntervalRef.current)
+    }
+  }, [])
 
   if (booting) {
     return (
@@ -587,35 +776,88 @@ export default function PreparandoProyectoPage() {
                 <Sparkles className="h-3.5 w-3.5" />
                 Modo generación inteligente
               </div>
-              <div className="mt-1 flex flex-col items-center justify-center gap-3 rounded-xl border border-[#E6E6E6] bg-gradient-to-b from-white to-[#F8FBFF] p-5">
-                <div className="relative grid h-28 w-28 place-items-center">
-                  <motion.div
-                    className="absolute inset-0 rounded-full border-4 border-primary/20 border-t-primary"
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }}
-                  />
-                  <motion.div
-                    className="absolute inset-3 rounded-full border border-emerald-300/60"
-                    animate={{ scale: [1, 1.05, 1], opacity: [0.6, 1, 0.6] }}
-                    transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                  />
-                  <motion.div
-                    className="h-3 w-3 rounded-full bg-primary"
-                    animate={{ scale: [0.9, 1.2, 0.9], opacity: [0.65, 1, 0.65] }}
-                    transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
-                  />
-                </div>
-                <div className="text-center">
-                  <p className="text-sm font-semibold text-slate-700">
-                    Generando documento... {aiProgress}%
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Respuestas IA completadas: {completedAiResponses}/{plannedAiResponses || '...'}
-                  </p>
+              <div className="mt-1 rounded-xl border border-[#E6E6E6] bg-gradient-to-b from-white to-[#F8FBFF] p-5">
+                <div className="flex items-center gap-4">
+                  <div className="relative h-16 w-16 shrink-0">
+                    <motion.div
+                      className="absolute inset-0 rounded-full bg-gradient-to-br from-primary/20 via-[#185ABD]/20 to-primary/30 blur-[2px]"
+                      animate={{ scale: [0.95, 1.05, 0.95], opacity: [0.55, 0.95, 0.55] }}
+                      transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                    />
+                    <svg viewBox="0 0 120 120" className="relative h-16 w-16 -rotate-90">
+                      <circle cx="60" cy="60" r="48" stroke="#DFE7F4" strokeWidth="10" fill="none" />
+                      <motion.circle
+                        cx="60"
+                        cy="60"
+                        r="48"
+                        stroke="url(#loadProgress)"
+                        strokeWidth="10"
+                        strokeLinecap="round"
+                        fill="none"
+                        strokeDasharray={301.6}
+                        animate={{
+                          strokeDashoffset: 301.6 - (Math.max(2, aiProgress) / 100) * 301.6,
+                        }}
+                        transition={{ duration: 0.45, ease: 'easeOut' }}
+                      />
+                      <defs>
+                        <linearGradient id="loadProgress" x1="0" y1="0" x2="120" y2="120">
+                          <stop offset="0%" stopColor="#185ABD" />
+                          <stop offset="100%" stopColor="#42b883" />
+                        </linearGradient>
+                      </defs>
+                    </svg>
+                    <div className="absolute inset-0 grid place-items-center text-[11px] font-bold text-slate-700">
+                      {aiProgress}%
+                    </div>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-lg font-semibold tracking-tight text-slate-800">
+                      Generando documento... {aiProgress}%
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Respuestas IA completadas: {completedAiResponses}/{plannedAiResponses || '...'}
+                    </p>
+                    <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-200/80">
+                      <motion.div
+                        className="h-full rounded-full bg-gradient-to-r from-[#185ABD] via-[#2d6fd1] to-primary"
+                        initial={{ width: 0 }}
+                        animate={{ width: `${Math.max(6, aiProgress)}%` }}
+                        transition={{ ease: 'easeOut', duration: 0.35 }}
+                      />
+                    </div>
+                    <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
+                      <span className="inline-flex h-2 w-2 animate-pulse rounded-full bg-primary" />
+                      IA trabajando activamente en estructura y redacción
+                    </div>
+                  </div>
                 </div>
               </div>
               {prepareFailed && (
-                <p className="mt-2 text-sm font-semibold text-red-600">{prepareFailed}</p>
+                <div className="mt-3 space-y-3 rounded-lg border border-red-200 bg-red-50/70 p-3">
+                  <p className="text-sm font-semibold text-red-700">{prepareFailed}</p>
+                  <p className="text-xs text-red-700/90">
+                    {retryCountdownSec !== null
+                      ? `Reintento automático en ${retryCountdownSec}s.`
+                      : 'La creación sigue pendiente. Puedes lanzar un nuevo intento ahora.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleManualRetry}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#185ABD] px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reintentar ahora
+                    </button>
+                    <Link
+                      href="/proyectos"
+                      className="inline-flex items-center rounded-md border border-[#D1D1D1] bg-white px-3 py-1.5 text-xs font-semibold text-[#323130]"
+                    >
+                      Ir a proyectos
+                    </Link>
+                  </div>
+                </div>
               )}
               {!prepareFailed && (
                 <p className="mt-2 text-sm text-slate-600">{statusMessage}</p>

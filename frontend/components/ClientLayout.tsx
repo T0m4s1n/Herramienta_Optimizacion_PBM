@@ -15,7 +15,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
   const isWorkspaceApp =
     pathname.startsWith('/proyectos') || pathname.startsWith('/cuenta')
   const showHeader = !isAuthPage && !isWorkspaceApp
-  const mainTopPadding = isAuthPage || isWorkspaceApp ? '' : 'pt-16'
+  const mainTopPadding = isAuthPage || isWorkspaceApp ? '' : 'pt-20'
 
   return (
     <>

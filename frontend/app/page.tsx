@@ -88,13 +88,19 @@ export default function LandingPage() {
   document.documentElement.classList.toggle('dark', theme === 'dark')
  }, [theme])
 
- const navItems = [
-  { label: 'Productos', hasDropdown: true },
-  { label: 'Soluciones', hasDropdown: true },
-  { label: 'Recursos', hasDropdown: true },
-  { label: 'Precios', hasDropdown: false },
-  { label: 'Empresa', hasDropdown: true },
- ]
+ const navItems = sessionReady && isAuthenticated
+  ? [
+    { label: 'Proyectos', href: '/proyectos' },
+    { label: 'Nuevo', href: '/proyectos/nuevo' },
+    { label: 'Cuenta', href: '/cuenta' },
+    { label: 'Soporte', href: '/support' },
+   ]
+  : [
+    { label: 'Explorar', href: '/explorar' },
+    { label: 'Características', href: '#caracteristicas' },
+    { label: 'Integraciones', href: '#ecosistema' },
+    { label: 'Ayuda', href: '/help' },
+   ]
 
  const partners = [
  { name: 'Google', Icon: FaGoogle, color: '#4285F4' },
@@ -141,17 +147,18 @@ export default function LandingPage() {
      </Link>
 
      {/* Center: Nav Items */}
-     <div className="hidden lg:flex items-center gap-8">
-      {navItems.map((item, i) => (
-       <button 
-        key={i} 
-        className={cn('group flex items-center gap-1 text-sm font-semibold transition-colors', isDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900')}
+     <div className="hidden lg:flex items-center gap-6">
+      {navItems.map((item) => (
+       <Link
+        key={item.label}
+        href={item.href}
+        className={cn(
+          'group flex items-center gap-1 text-sm font-semibold transition-colors',
+          isDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+        )}
        >
         {item.label}
-        {item.hasDropdown && (
-         <ChevronDown className="h-4 w-4 text-slate-400 transition-transform group-hover:rotate-180" />
-        )}
-       </button>
+       </Link>
       ))}
      </div>
 
@@ -512,7 +519,7 @@ export default function LandingPage() {
    </section>
 
    {/* ECOSISTEMA DE PARTNERS */}
-   <section className="relative overflow-hidden bg-[#F1F5F9] py-20 lg:py-28">
+   <section id="ecosistema" className="relative overflow-hidden bg-[#F1F5F9] py-20 lg:py-28">
     <GranularBackground />
     <div className="pointer-events-none absolute inset-0 bg-white/45" />
     <div className="container relative z-10 mx-auto mb-14 px-6 lg:mb-20 lg:px-20">
@@ -670,11 +677,15 @@ export default function LandingPage() {
        </div>
       </div>
      <div className="flex flex-col gap-6">
-      {navItems.map((item, i) => (
-       <button key={i} className="text-2xl font-bold text-slate-900 text-left flex justify-between items-center">
+      {navItems.map((item) => (
+       <Link
+        key={item.label}
+        href={item.href}
+        onClick={() => setIsMobileMenuOpen(false)}
+        className="text-2xl font-bold text-slate-900 text-left flex justify-between items-center"
+       >
         {item.label}
-        {item.hasDropdown && <ChevronDown className="h-6 w-6" />}
-       </button>
+       </Link>
       ))}
       <div className="grid grid-cols-2 gap-8 mb-12 text-left">
        <div className="space-y-2">

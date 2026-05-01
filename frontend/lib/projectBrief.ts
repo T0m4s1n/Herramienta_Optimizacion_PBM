@@ -9,12 +9,28 @@ export function projectHasRequiredBrief(project: Pick<Project, 'sections'> | nul
   )
 }
 
+export function projectHasGeneratedContent(
+  project: Pick<Project, 'sections'> | null | undefined
+): boolean {
+  if (!project?.sections?.length) return false
+  return project.sections.some((s) => {
+    const body = (s.body || '').trim()
+    if (!body) return false
+    if (body.includes(PROJECT_BRIEF_SENTINEL)) return false
+    const words = body
+      .replace(/[#>*`_-]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean).length
+    return words >= 20
+  })
+}
+
 export function projectPrimaryRoute(
   project: Pick<Project, 'id' | 'sections'>
 ): string {
-  // Siempre abrimos editor; si aún faltan requisitos, la página de editor
-  // redirige de forma segura usando estado real del backend.
-  return `/proyectos/${project.id}/editar`
+  // El estado real se resuelve en /proyectos/[id] para evitar abrir una
+  // pantalla incorrecta cuando hay generación en curso.
+  return `/proyectos/${project.id}`
 }
 
 export type ProjectDashboardState = 'requirements_pending' | 'draft' | 'review' | 'ready'

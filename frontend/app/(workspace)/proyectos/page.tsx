@@ -56,25 +56,70 @@ function relativeUpdated(iso: string): string {
   return new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short' })
 }
 
+function projectPreviewPhrase(project: Project): string {
+  const phrasesByTemplate: Record<Project['template'], string[]> = {
+    blank: [
+      'Idea abierta: organiza tu primer esquema.',
+      'Lienzo flexible para desarrollar tu argumento.',
+      'Documento base listo para tomar forma.',
+    ],
+    report: [
+      'Informe en construcción con enfoque técnico.',
+      'Análisis en desarrollo: completa hallazgos clave.',
+      'Reporte activo: estructura y evidencias en edición.',
+    ],
+    proposal: [
+      'Propuesta en progreso: define valor y alcance.',
+      'Documento comercial en construcción.',
+      'Argumento de propuesta en fase de refinamiento.',
+    ],
+    wiki: [
+      'Base documental en crecimiento por apartados.',
+      'Contenido de referencia en edición continua.',
+      'Wiki en progreso: organiza conceptos y fuentes.',
+    ],
+    thesis: [
+      'Borrador académico en desarrollo por secciones.',
+      'Documento de tesis en avance estructural.',
+      'Investigación en edición: mejora marco y resultados.',
+    ],
+    memo: [
+      'Acta en progreso: consolida acuerdos y tareas.',
+      'Minuta en construcción con puntos clave.',
+      'Resumen de reunión en edición activa.',
+    ],
+    carta: [
+      'Carta en redacción: ajusta tono y cierre.',
+      'Documento formal en fase de revisión.',
+      'Mensaje principal en construcción.',
+    ],
+  }
+  const options = phrasesByTemplate[project.template] ?? ['Documento en progreso.']
+  const seed = Array.from(project.id).reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
+  return options[seed % options.length]
+}
+
 function WordDocPreview({ project }: { project: Project }) {
   const title = project.name.trim() || 'Sin título'
   return (
-    <div className="relative flex aspect-[4/3] flex-col overflow-hidden rounded-t-md bg-[#EDEBE9] p-2 sm:p-3">
+    <div className="relative flex aspect-[4/3] flex-col overflow-hidden rounded-t-xl bg-gradient-to-br from-slate-100 via-slate-50 to-slate-100 p-2.5 sm:p-3">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_78%_20%,rgba(24,90,189,0.08),transparent_44%)]" />
       <div
         className={cn(
-          'flex h-full flex-col rounded-sm border border-black bg-white shadow-sm',
-          'ring-1 ring-black/[0.04]'
+          'relative flex h-full flex-col rounded-md border border-slate-300 bg-white shadow-[0_10px_22px_-18px_rgba(15,23,42,0.55)]',
+          'ring-1 ring-black/[0.03]'
         )}
       >
-        <div className="border-b border-black px-2 py-1.5 sm:px-3 sm:py-2">
+        <div className="border-b border-slate-200 px-2 py-1.5 sm:px-3 sm:py-2">
           <p className="line-clamp-2 font-serif text-[10px] font-semibold leading-snug text-slate-800 sm:text-[11px]">
             {title}
           </p>
         </div>
         <div className="flex flex-1 flex-col gap-1 px-2 py-2 sm:gap-1.5 sm:px-3 sm:py-3">
           {[72, 88, 64, 92, 56].map((w, i) => (
-            <div key={i} className="h-0.5 rounded-full bg-slate-100" style={{ width: `${w}%` }} />
+            <div key={i} className="h-0.5 rounded-full bg-slate-200/80" style={{ width: `${w}%` }} />
           ))}
+          <p className="mt-1 text-[10px] font-medium text-slate-500">{projectPreviewPhrase(project)}</p>
         </div>
       </div>
     </div>
@@ -105,7 +150,7 @@ function ProjectGridCard({
       <button
         type="button"
         title="Eliminar proyecto"
-        className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-md border border-black bg-white/95 text-[#605E5C] opacity-0 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+        className="absolute right-2.5 top-2.5 z-20 flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white/95 text-[#605E5C] opacity-0 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
         onClick={(e) => onDelete(e, project)}
       >
         <Trash2 className="h-3.5 w-3.5" />
@@ -135,19 +180,21 @@ function ProjectGridCard({
         onTouchEnd={clearLongPressTimer}
         onTouchCancel={clearLongPressTimer}
         onTouchMove={clearLongPressTimer}
-        className="flex h-full flex-col overflow-hidden rounded-lg border border-black bg-white shadow-sm transition hover:border-primary/35 hover:shadow-md"
+        className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-300/90 bg-white shadow-[0_6px_18px_-12px_rgba(15,23,42,0.45)] transition hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[0_14px_28px_-18px_rgba(24,90,189,0.42)]"
       >
         <WordDocPreview project={project} />
-        <div className="flex h-[92px] flex-col justify-between border-t border-[#F3F2F1] px-2.5 py-2 sm:px-3">
+        <div className="flex h-[96px] flex-col justify-between border-t border-slate-200 px-3 py-2.5">
           <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[#323130]">{project.name}</p>
-            <span className={cn('shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', statusStyles(status))}>
+            <p className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[#323130]">{project.name}</p>
+            <span className={cn('shrink-0 rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', statusStyles(status))}>
               {STATUS_LABEL[status]}
             </span>
           </div>
-          <div className="mt-1 flex min-h-[16px] items-center gap-x-1.5 text-[11px] text-[#605E5C]">
-            <span>{relativeUpdated(project.updatedAt)}</span>
-            <span className="truncate text-[10px] opacity-90">· {templateLabel[project.template]}</span>
+          <div className="mt-1 flex min-h-[16px] items-center gap-x-2 text-[11px] text-[#605E5C]">
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+              {relativeUpdated(project.updatedAt)}
+            </span>
+            <span className="truncate text-[10px] opacity-90">{templateLabel[project.template]}</span>
           </div>
         </div>
       </Link>
@@ -253,11 +300,18 @@ export default function ProyectosPage() {
     return { activeItems: active, archivedItems: archived }
   }, [items])
 
-  const filteredListItems = useMemo(() => {
+  const latestFourItems = useMemo(() => {
     if (!activeItems) return null
+    return [...activeItems]
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .slice(0, 4)
+  }, [activeItems])
+
+  const filteredListItems = useMemo(() => {
+    if (!latestFourItems) return null
     const q = listSearch.trim().toLowerCase()
-    if (!q) return activeItems
-    return activeItems.filter((p) => {
+    if (!q) return latestFourItems
+    return latestFourItems.filter((p) => {
       const status = getProjectDashboardState(p)
       return (
         p.name.toLowerCase().includes(q) ||
@@ -265,10 +319,10 @@ export default function ProyectosPage() {
         STATUS_LABEL[status].toLowerCase().includes(q)
       )
     })
-  }, [activeItems, listSearch])
+  }, [latestFourItems, listSearch])
 
   return (
-    <div className="min-h-full bg-[#FAFAFA]">
+    <div className="grid-paper-bg min-h-full">
       <div className="mx-auto max-w-[1280px] px-4 py-5 sm:px-8 sm:py-6 lg:px-10">
         <motion.header
           initial={{ opacity: 0, y: 8 }}
@@ -303,10 +357,13 @@ export default function ProyectosPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.12, duration: 0.34, ease: 'easeOut' }}
         >
-          <div className="mb-3 flex items-end justify-between gap-3">
-            <h2 id="recent-heading" className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">
-              Mis proyectos
-            </h2>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h2 id="recent-heading" className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">
+                Mis proyectos
+              </h2>
+              <p className="text-xs text-[#7A7876]">Tus últimos documentos activos, listos para continuar.</p>
+            </div>
           </div>
 
           {items === null && (
@@ -343,9 +400,9 @@ export default function ProyectosPage() {
             </div>
           )}
 
-          {activeItems && activeItems.length > 0 && (
-            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {activeItems.map((p) => (
+          {latestFourItems && latestFourItems.length > 0 && (
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {latestFourItems.map((p) => (
                 <ProjectGridCard
                   key={p.id}
                   project={p}
@@ -361,7 +418,7 @@ export default function ProyectosPage() {
             </ul>
           )}
 
-          {activeItems && activeItems.length > 0 && (
+          {latestFourItems && latestFourItems.length > 0 && (
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#605E5C]">

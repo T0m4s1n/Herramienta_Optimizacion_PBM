@@ -1,45 +1,36 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import {
+  ChevronRight,
+  CircleHelp,
+  FolderOpen,
+  LifeBuoy,
   LayoutGrid,
   Plus,
-  Settings,
-  User,
   Menu,
-  X,
   Rocket,
+  Settings,
+  Clock3,
+  User,
+  X,
 } from 'lucide-react'
 import { UserProfileMenu } from '@/components/UserProfileMenu'
-import { cn } from '@/lib/utils'
-import { deleteProject, listProjects } from '@/lib/projectsStorage'
+import { listProjects } from '@/lib/projectsStorage'
 import type { Project } from '@/lib/projectTypes'
-import { useAuth } from '@/lib/AuthContext'
-import { getProjectDashboardState, projectPrimaryRoute } from '@/lib/projectBrief'
-import { isProjectArchived, setProjectArchived } from '@/lib/projectArchive'
+import {
+  clearProjectCreationState,
+  getAllProjectCreationStates,
+  setProjectCreationState,
+  type ProjectCreationState,
+} from '@/lib/projectCreationState'
+import { getPrepareStatus } from '@/lib/projectApi'
+import { updateProject } from '@/lib/projectsStorage'
+import { cn } from '@/lib/utils'
 
 const EDITOR_PATH = /^\/proyectos\/[^/]+\/editar\/?$/
-
-function relativeUpdated(iso: string): string {
- const t = new Date(iso).getTime()
- const sec = Math.max(0, Math.round((Date.now() - t) / 1000))
- if (sec < 45) return 'Hace un momento'
- const min = Math.floor(sec / 60)
- if (min < 60) return min <= 1 ? 'Hace 1 min' : `Hace ${min} min`
- const h = Math.floor(min / 60)
- if (h < 24) return h === 1 ? 'Hace 1 h' : `Hace ${h} h`
- const d = Math.floor(h / 24)
- return d === 1 ? 'Ayer' : `Hace ${d} días`
-}
-
-const DASHBOARD_STATUS_LABEL = {
-  requirements_pending: 'Requisitos',
-  draft: 'Borrador',
-  review: 'En revisión',
-  ready: 'Listo',
-} as const
 
 function SidebarNav({
   onNavigate,
@@ -49,99 +40,191 @@ function SidebarNav({
   className?: string
 }) {
   const pathname = usePathname() || ''
-  const isInicio = pathname === '/proyectos' || pathname === '/proyectos/'
-  const isNuevo = pathname.startsWith('/proyectos/nuevo')
-  const isPerfil = pathname === '/cuenta'
-  const isAjustes = pathname.startsWith('/cuenta/ajustes')
-
-  const item = (active: boolean) =>
-    cn(
-      'flex items-center gap-3 rounded-md px-3 py-2.5 text-[13px] transition-all duration-200',
-      active
-        ? 'bg-white font-semibold text-slate-900 shadow-sm ring-1 ring-[#E1DFDD]'
-        : 'text-[#323130] hover:translate-x-0.5 hover:bg-white/60 hover:text-slate-900 hover:shadow-sm'
-    )
+  const items: Array<{
+    id: string
+    href: string
+    label: string
+    icon: ComponentType<{ className?: string; strokeWidth?: number }>
+    badge?: string
+    chevron?: boolean
+  }> = [
+    { id: 'home', href: '/proyectos', label: 'Inicio', icon: LayoutGrid },
+    { id: 'new-project', href: '/proyectos/nuevo', label: 'Nuevo proyecto', icon: Plus },
+    { id: 'projects', href: '/proyectos', label: 'Mis proyectos', icon: FolderOpen, chevron: true },
+    { id: 'account', href: '/cuenta', label: 'Cuenta', icon: User },
+    { id: 'help', href: '/help', label: 'Ayuda', icon: CircleHelp },
+    { id: 'support', href: '/support', label: 'Soporte', icon: LifeBuoy },
+    { id: 'settings', href: '/cuenta/ajustes', label: 'Ajustes', icon: Settings, chevron: true },
+  ] as const
 
   return (
-    <nav className={cn('flex flex-col gap-0.5', className)} onClick={onNavigate}>
-      <Link href="/proyectos" className={item(isInicio)}>
-        <LayoutGrid className="h-[18px] w-[18px] shrink-0 text-[#605E5C]" strokeWidth={1.75} />
-        Inicio
-      </Link>
-      <Link href="/proyectos/nuevo" className={item(isNuevo)}>
-        <Plus className="h-[18px] w-[18px] shrink-0 text-[#605E5C]" strokeWidth={1.75} />
-        Nuevo proyecto
-      </Link>
-      <div className="my-2 h-px bg-[#E1DFDD]" />
-      <Link href="/cuenta" className={item(isPerfil)}>
-        <User className="h-[18px] w-[18px] shrink-0 text-[#605E5C]" strokeWidth={1.75} />
-        Perfil
-      </Link>
-      <Link href="/cuenta/ajustes" className={item(isAjustes)}>
-        <Settings className="h-[18px] w-[18px] shrink-0 text-[#605E5C]" strokeWidth={1.75} />
-        Ajustes
-      </Link>
+    <nav className={cn('flex flex-col gap-1', className)} onClick={onNavigate}>
+      {items.map((item) => {
+        const active =
+          item.href === '/proyectos'
+            ? pathname === '/proyectos' || pathname === '/proyectos/'
+            : pathname === item.href || pathname.startsWith(`${item.href}/`)
+        const Icon = item.icon
+        return (
+          <Link
+            key={item.id}
+            href={item.href}
+            className={cn(
+              'group flex items-center gap-3 rounded-xl px-3 py-3 text-[14px] transition-all duration-200',
+              active ? 'bg-[#ECECEC] font-semibold text-slate-900' : 'text-[#323130] hover:bg-white/80'
+            )}
+          >
+            <Icon className="h-[18px] w-[18px] shrink-0 text-[#5f5f5f]" strokeWidth={1.9} />
+            <span className="truncate">{item.label}</span>
+            {item.badge && (
+              <span className="ml-auto rounded-full bg-[#EEE8FF] px-2 py-0.5 text-[11px] font-semibold text-[#7556C8]">
+                {item.badge}
+              </span>
+            )}
+            {item.chevron && <ChevronRight className="ml-auto h-4 w-4 text-[#7b7b7b]" />}
+          </Link>
+        )
+      })}
     </nav>
+  )
+}
+
+function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
+  const pathname = usePathname() || ''
+  const [recent, setRecent] = useState<Project[]>([])
+  const [creationById, setCreationById] = useState<Record<string, ProjectCreationState>>({})
+
+  useEffect(() => {
+    let mounted = true
+    const load = async () => {
+      const items = await listProjects()
+      if (!mounted) return
+      const sorted = [...items]
+        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+        .slice(0, 4)
+      setRecent(sorted)
+    }
+    void load()
+    const onChanged = () => {
+      void load()
+    }
+    const syncCreation = () => {
+      setCreationById(getAllProjectCreationStates())
+    }
+    syncCreation()
+    window.addEventListener('wordy-projects-changed', onChanged)
+    window.addEventListener('wordy-project-creation-state-changed', syncCreation)
+    const poll = window.setInterval(async () => {
+      const map = getAllProjectCreationStates()
+      const activeIds = Object.entries(map)
+        .filter(([, state]) => state.phase === 'creating')
+        .map(([id]) => id)
+      if (!activeIds.length) return
+      await Promise.all(
+        activeIds.map(async (projectId) => {
+          try {
+            const job = await getPrepareStatus(projectId)
+            if (job.status === 'done') {
+              clearProjectCreationState(projectId)
+              await updateProject(projectId, { status: 'draft' }).catch(() => null)
+              return
+            }
+            if (job.status === 'failed' || job.status === 'cancelled') {
+              setProjectCreationState(projectId, {
+                phase: 'retry_wait',
+                attempt: map[projectId]?.attempt ?? 1,
+                lastError: job.message || 'La preparación falló.',
+                nextRetryAt: null,
+                progress: Math.max(0, Math.min(100, job.progress || 0)),
+                message: job.message || 'La preparación falló.',
+              })
+              return
+            }
+            setProjectCreationState(projectId, {
+              phase: 'creating',
+              attempt: map[projectId]?.attempt ?? 0,
+              lastError: null,
+              nextRetryAt: null,
+              progress: Math.max(0, Math.min(100, job.progress || 0)),
+              message: job.message || 'Preparando...',
+            })
+          } catch {
+            // Mantener último estado local si no hay conectividad temporal.
+          }
+        })
+      )
+    }, 1800)
+    return () => {
+      mounted = false
+      window.removeEventListener('wordy-projects-changed', onChanged)
+      window.removeEventListener('wordy-project-creation-state-changed', syncCreation)
+      window.clearInterval(poll)
+    }
+  }, [])
+
+  if (!recent.length) return null
+
+  return (
+    <div className="mt-4 border-t border-[#D8D8D8] pt-4">
+      <p className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.14em] text-[#8A8886]">
+        Recientes
+      </p>
+      <div className="space-y-1" onClick={onNavigate}>
+        {recent.map((project) => {
+          const href = `/proyectos/${project.id}`
+          const active = pathname === href || pathname.startsWith(`${href}/`)
+          const creation = creationById[project.id]
+          const isCreating = creation?.phase === 'creating'
+          const isRetryWait = creation?.phase === 'retry_wait'
+          const progress = Math.max(0, Math.min(100, creation?.progress ?? 0))
+          return (
+            <div key={project.id} className="rounded-lg">
+              <Link
+                href={href}
+                className={cn(
+                  'flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12px] transition-colors',
+                  active ? 'bg-[#ECECEC] font-semibold text-slate-900' : 'text-[#4B5563] hover:bg-white/80'
+                )}
+              >
+                <Clock3 className={cn('h-3.5 w-3.5 shrink-0 text-[#7b7b7b]', isCreating && 'animate-pulse text-primary')} />
+                <span className="truncate">{project.name}</span>
+                {(isCreating || isRetryWait) && (
+                  <span className="ml-auto text-[10px] font-bold text-slate-500">
+                    {isCreating ? `${progress}%` : 'pausado'}
+                  </span>
+                )}
+              </Link>
+              {(isCreating || isRetryWait) && (
+                <div className="px-2.5 pb-2">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-[width] duration-500',
+                        isCreating ? 'bg-gradient-to-r from-primary to-emerald-400' : 'bg-amber-400'
+                      )}
+                      style={{ width: `${isCreating ? progress : 100}%` }}
+                    />
+                  </div>
+                  <p className="mt-1 line-clamp-1 text-[10px] text-slate-500">
+                    {creation?.message || (isCreating ? 'Preparando en segundo plano...' : 'Esperando reintento')}
+                  </p>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
   )
 }
 
 export function ProyectosShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || ''
-  const router = useRouter()
-  const { user } = useAuth()
   const [mobileNav, setMobileNav] = useState(false)
-  const [recent, setRecent] = useState<Project[]>([])
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; project: Project } | null>(null)
-  const [suppressTapProjectId, setSuppressTapProjectId] = useState<string | null>(null)
-  const longPressTimerRef = useRef<number | null>(null)
   const currentFlow = pathname.match(/^\/proyectos\/([^/]+)\/(requisitos|preparando|editar)\/?$/)
   const inProjectFlow = !!currentFlow
   const inRequirements = currentFlow?.[2] === 'requisitos'
   const inPreparing = currentFlow?.[2] === 'preparando'
-
-  useEffect(() => {
-    const refresh = () => {
-      void listProjects().then((items) => setRecent(items.filter((p) => !isProjectArchived(p.id)).slice(0, 4)))
-    }
-    refresh()
-    window.addEventListener('wordy-projects-changed', refresh)
-    window.addEventListener('wordy-project-archive-changed', refresh)
-    window.addEventListener('wordy-project-requirements-changed', refresh)
-    window.addEventListener('storage', refresh)
-    return () => {
-      window.removeEventListener('wordy-projects-changed', refresh)
-      window.removeEventListener('wordy-project-archive-changed', refresh)
-      window.removeEventListener('wordy-project-requirements-changed', refresh)
-      window.removeEventListener('storage', refresh)
-    }
-  }, [user?.email])
-
-  useEffect(() => {
-    if (!ctxMenu) return
-    const close = () => setCtxMenu(null)
-    window.addEventListener('click', close)
-    window.addEventListener('contextmenu', close)
-    return () => {
-      window.removeEventListener('click', close)
-      window.removeEventListener('contextmenu', close)
-    }
-  }, [ctxMenu])
-
-  const clearLongPressTimer = () => {
-    if (longPressTimerRef.current) {
-      window.clearTimeout(longPressTimerRef.current)
-      longPressTimerRef.current = null
-    }
-  }
-
-  const startLongPress = (project: Project, x: number, y: number) => {
-    clearLongPressTimer()
-    longPressTimerRef.current = window.setTimeout(() => {
-      setCtxMenu({ x, y, project })
-      setSuppressTapProjectId(project.id)
-      longPressTimerRef.current = null
-    }, 450)
-  }
 
   if (EDITOR_PATH.test(pathname)) {
     return <>{children}</>
@@ -152,69 +235,30 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
       {/* Escritorio: sidebar fija */}
       <aside
         className={cn(
-          'fixed left-0 top-0 z-40 hidden h-screen w-[232px] flex-col border-r-2 border-[#C8C6C4] bg-[#F3F3F3] md:flex'
+          'fixed left-0 top-0 z-40 hidden h-screen w-[248px] flex-col border-r border-[#D8D8D8] bg-[#F5F5F5] md:flex'
         )}
       >
-        <div className="border-b-2 border-[#C8C6C4] px-3 py-4">
+        <div className="border-b border-[#D8D8D8] px-4 py-5">
           <Link
             href="/proyectos"
-            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[#323130] transition hover:bg-white/50"
+            className="flex items-center gap-2 rounded-md px-1 py-1 text-[#171717] transition hover:bg-white/50"
           >
-            <Rocket className="h-6 w-6 shrink-0 text-primary" strokeWidth={1.75} />
-            <span className="text-lg font-bold tracking-tight">Wordy</span>
+            <Rocket className="h-7 w-7 shrink-0 text-primary" strokeWidth={1.9} />
+            <span className="text-[26px] font-black tracking-tight">Wordy</span>
           </Link>
         </div>
-        <div className="flex-1 overflow-y-auto px-2 py-3">
-          <div className="border-b border-[#E1DFDD] pb-3">
-            <p className="px-2 text-[10px] font-black uppercase tracking-[0.18em] text-[#605E5C]">
-              Recientes
-            </p>
-            <div className="mt-2 space-y-1">
-              {recent.length === 0 ? (
-                <p className="px-2 text-xs text-[#8A8886]">Sin proyectos recientes</p>
-              ) : (
-                recent.map((p) => (
-                  <Link
-                    key={p.id}
-                    href={projectPrimaryRoute(p)}
-                    onClick={(e) => {
-                      if (suppressTapProjectId === p.id) {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setSuppressTapProjectId(null)
-                      }
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault()
-                      setCtxMenu({ x: e.clientX, y: e.clientY, project: p })
-                    }}
-                    onTouchStart={(e) => {
-                      const t = e.touches[0]
-                      if (!t) return
-                      startLongPress(p, t.clientX, t.clientY)
-                    }}
-                    onTouchEnd={clearLongPressTimer}
-                    onTouchCancel={clearLongPressTimer}
-                    onTouchMove={clearLongPressTimer}
-                    className="block rounded-md px-2 py-2 transition-all duration-200 hover:translate-x-0.5 hover:bg-white/70 hover:shadow-sm"
-                    title={p.name}
-                  >
-                    <p className="truncate text-[12px] font-semibold text-[#323130]">
-                      {p.name || 'Sin título'}
-                    </p>
-                    <div className="mt-0.5 flex items-center gap-1.5">
-                      <p className="text-[10px] font-semibold text-[#605E5C]">
-                        {DASHBOARD_STATUS_LABEL[getProjectDashboardState(p)]}
-                      </p>
-                      <span className="text-[10px] text-[#C8C6C4]">·</span>
-                      <p className="text-[10px] text-[#8A8886]">{relativeUpdated(p.updatedAt)}</p>
-                    </div>
-                  </Link>
-                ))
-              )}
-            </div>
-          </div>
-          <SidebarNav className="mt-3" />
+        <div className="flex-1 overflow-y-auto px-3 py-4">
+          <SidebarNav />
+          <RecentProjects />
+        </div>
+        <div className="border-t border-[#D8D8D8] p-3">
+          <Link
+            href="/cuenta"
+            className="flex items-center gap-2 rounded-xl px-3 py-2 text-[14px] font-medium text-[#323130] hover:bg-white"
+          >
+            <User className="h-[18px] w-[18px] text-[#5f5f5f]" />
+            Perfil y preferencias
+          </Link>
         </div>
       </aside>
 
@@ -229,13 +273,13 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
       />
       <aside
         className={cn(
-          'fixed left-0 top-0 z-50 flex h-screen w-[min(280px,88vw)] flex-col border-r-2 border-[#C8C6C4] bg-[#F3F3F3] transition-transform duration-200 ease-out md:hidden',
+          'fixed left-0 top-0 z-50 flex h-screen w-[min(286px,88vw)] flex-col border-r border-[#D8D8D8] bg-[#F5F5F5] transition-transform duration-200 ease-out md:hidden',
           mobileNav ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <div className="flex items-center justify-between border-b-2 border-[#C8C6C4] px-3 py-3">
+        <div className="flex items-center justify-between border-b border-[#D8D8D8] px-4 py-4">
           <Link href="/proyectos" className="flex items-center gap-2 font-bold" onClick={() => setMobileNav(false)}>
-            <Rocket className="h-6 w-6 text-primary" />
+            <Rocket className="h-7 w-7 text-primary" />
             Wordy
           </Link>
           <button
@@ -247,151 +291,44 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-2 py-3">
-          <div className="border-b border-[#E1DFDD] pb-3">
-                {inProjectFlow && (
-                  <div className="mb-3 rounded-md border border-[#D1E9D9] bg-[#EEF9F1] px-2.5 py-2">
-                    <p className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-700">
-                      Flujo actual
-                    </p>
-                    <p className="mt-1 text-xs font-semibold text-emerald-900">
-                      {inRequirements
-                        ? 'Completa requisitos previos'
-                        : inPreparing
-                          ? 'Preparando con IA'
-                          : 'Edición de documento'}
-                    </p>
-                  </div>
-                )}
-            <p className="px-2 text-[10px] font-black uppercase tracking-[0.18em] text-[#605E5C]">
-              Recientes
-            </p>
-            <div className="mt-2 space-y-1">
-              {recent.length === 0 ? (
-                <p className="px-2 text-xs text-[#8A8886]">Sin proyectos recientes</p>
-              ) : (
-                recent.map((p) => (
-                  <Link
-                    key={p.id}
-                    href={projectPrimaryRoute(p)}
-                    onClick={(e) => {
-                      if (suppressTapProjectId === p.id) {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setSuppressTapProjectId(null)
-                      } else {
-                        setMobileNav(false)
-                      }
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault()
-                      setCtxMenu({ x: e.clientX, y: e.clientY, project: p })
-                    }}
-                    onTouchStart={(e) => {
-                      const t = e.touches[0]
-                      if (!t) return
-                      startLongPress(p, t.clientX, t.clientY)
-                    }}
-                    onTouchEnd={clearLongPressTimer}
-                    onTouchCancel={clearLongPressTimer}
-                    onTouchMove={clearLongPressTimer}
-                    className="block rounded-md px-2 py-2 transition-all duration-200 hover:translate-x-0.5 hover:bg-white/70 hover:shadow-sm"
-                    title={p.name}
-                  >
-                    <p className="truncate text-[12px] font-semibold text-[#323130]">{p.name || 'Sin título'}</p>
-                    <div className="mt-0.5 flex items-center gap-1.5">
-                      <p className="text-[10px] font-semibold text-[#605E5C]">
-                        {DASHBOARD_STATUS_LABEL[getProjectDashboardState(p)]}
-                      </p>
-                      <span className="text-[10px] text-[#C8C6C4]">·</span>
-                      <p className="text-[10px] text-[#8A8886]">{relativeUpdated(p.updatedAt)}</p>
-                    </div>
-                  </Link>
-                ))
-              )}
+        <div className="flex-1 overflow-y-auto px-3 py-4">
+          {inProjectFlow && (
+            <div className="mb-3 rounded-xl border border-[#D1E9D9] bg-[#EEF9F1] px-3 py-2.5">
+              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-700">
+                Flujo actual
+              </p>
+              <p className="mt-1 text-xs font-semibold text-emerald-900">
+                {inRequirements
+                  ? 'Completa requisitos previos'
+                  : inPreparing
+                    ? 'Preparando con IA'
+                    : 'Edición de documento'}
+              </p>
             </div>
-          </div>
-          <SidebarNav className="mt-3" onNavigate={() => setMobileNav(false)} />
+          )}
+          <SidebarNav onNavigate={() => setMobileNav(false)} />
+          <RecentProjects onNavigate={() => setMobileNav(false)} />
         </div>
       </aside>
 
-      <div className="flex min-h-screen flex-1 flex-col md:pl-[232px]">
-        <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-2 border-b-2 border-[#C8C6C4] bg-[#F3F3F3] px-3">
-          <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Abrir menú"
-            className="rounded-md p-2 text-[#323130] hover:bg-white/70 md:hidden"
-            onClick={() => setMobileNav(true)}
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <Link href="/proyectos" className="text-sm font-bold text-[#323130] md:hidden">
-            Wordy
-          </Link>
-          {inProjectFlow && (
-            <span className="hidden rounded bg-white px-2 py-1 text-[10px] font-semibold text-[#605E5C] sm:inline">
-              {inRequirements ? 'Requisitos' : inPreparing ? 'Preparando' : 'Editor'}
-            </span>
-          )}
-          </div>
+      <div className="relative flex min-h-screen flex-1 flex-col md:pl-[248px]">
+        <button
+          type="button"
+          aria-label="Abrir menú"
+          className="fixed left-3 top-2 z-30 rounded-xl border border-[#D8D8D8] bg-white/90 p-2 text-[#323130] shadow-sm backdrop-blur hover:bg-white md:hidden"
+          onClick={() => setMobileNav(true)}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <div className="fixed right-3 top-2 z-30 md:right-4">
           <UserProfileMenu
             variant="app"
+            hideSettingsIcon
             onItemSelect={() => setMobileNav(false)}
           />
-        </header>
-        <div className="flex-1">{children}</div>
-      </div>
-      {ctxMenu && (
-        <div
-          className="fixed z-[120] min-w-[190px] overflow-hidden rounded-md border border-[#E1DFDD] bg-white p-1 shadow-xl"
-          style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
-            onClick={() => {
-              router.push(projectPrimaryRoute(ctxMenu.project))
-              setCtxMenu(null)
-            }}
-          >
-            Abrir
-          </button>
-          <button
-            type="button"
-            className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
-            onClick={() => {
-              router.push(`/proyectos/${ctxMenu.project.id}/requisitos`)
-              setCtxMenu(null)
-            }}
-          >
-            Editar requisitos
-          </button>
-          <button
-            type="button"
-            className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
-            onClick={() => {
-              setProjectArchived(ctxMenu.project.id, !isProjectArchived(ctxMenu.project.id))
-              setCtxMenu(null)
-            }}
-          >
-            {isProjectArchived(ctxMenu.project.id) ? 'Desarchivar' : 'Archivar'}
-          </button>
-          <button
-            type="button"
-            className="block w-full rounded px-2 py-2 text-left text-sm text-red-600 hover:bg-red-50"
-            onClick={async () => {
-              await deleteProject(ctxMenu.project.id)
-              setCtxMenu(null)
-              const items = await listProjects()
-              setRecent(items.filter((p) => !isProjectArchived(p.id)).slice(0, 4))
-            }}
-          >
-            Eliminar
-          </button>
         </div>
-      )}
+        <div className="flex-1 pt-0">{children}</div>
+      </div>
     </div>
   )
 }

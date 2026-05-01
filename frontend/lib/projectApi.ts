@@ -25,6 +25,11 @@ export type ProjectRequirements = ProjectRequirementsPayload & {
   updatedAt: string
 }
 
+export type RequirementsAutofillPayload = {
+  attachmentIds: string[]
+  mergeMode?: 'suggest' | 'overwrite_empty' | 'overwrite_all'
+}
+
 export type RequirementsStatus = {
   hasRequirements: boolean
   missingFields: string[]
@@ -63,6 +68,46 @@ export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | '
 
 type ReasoningPayload = {
   effort?: ReasoningEffort
+}
+
+/** Botones rápidos de la barra de selección en el editor (POST …/ai/document-selection). */
+export const DOCUMENT_SELECTION_QUICK_ACTIONS = ['improve', 'shorten', 'expand', 'proofread', 'translate'] as const
+
+export type DocumentSelectionQuickAction = (typeof DOCUMENT_SELECTION_QUICK_ACTIONS)[number]
+
+export type DocumentSelectionAssistAction = DocumentSelectionQuickAction | 'custom'
+
+export type DocumentSelectionAssistContext = {
+  sectionTitle: string
+  /** Fragmento de markdown/HTML antes de la selección (recorte). */
+  before: string
+  /** Fragmento después de la selección. */
+  after: string
+  documentName: string
+  paperSize?: string
+}
+
+export type DocumentSelectionAssistRequest = {
+  projectId: string
+  sectionId: string
+  blockIndex: number
+  selectedText: string
+  action: DocumentSelectionAssistAction
+  /** Obligatorio cuando `action === 'custom'`. */
+  customInstruction?: string
+  context: DocumentSelectionAssistContext
+  timeoutMs?: number
+}
+
+export type DocumentSelectionAssistResult = {
+  replacementText: string
+  message?: AiMessageResponse
+}
+
+/** True si el servidor aún no expone `POST …/ai/document-selection` (el front usa fallback a `ai/messages`). */
+export function isDocumentSelectionAssistEndpointMissing(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false
+  return error.status === 404 || error.status === 405 || error.status === 501
 }
 
 export async function getProjectRequirements(projectId: string): Promise<ProjectRequirements | null> {
@@ -158,6 +203,48 @@ export async function deleteRequirementAttachment(projectId: string, attachmentI
   })
 }
 
+export async function getRequirementAttachmentContent(
+  projectId: string,
+  attachmentId: string,
+  options?: { mode?: 'preview' | 'full'; maxChars?: number }
+) {
+  const query = new URLSearchParams()
+  if (options?.mode) query.set('mode', options.mode)
+  if (options?.maxChars) query.set('maxChars', String(options.maxChars))
+  const qs = query.toString()
+  try {
+    const data = await pbmFetch<{
+      attachmentId: string
+      mode: 'preview' | 'full'
+      content: string
+      truncated?: boolean
+    }>(
+      `/api/projects/${encodeURIComponent(projectId)}/requirements/attachments/${encodeURIComponent(attachmentId)}/content${qs ? `?${qs}` : ''}`
+    )
+    return data
+  } catch {
+    return null
+  }
+}
+
+export async function autofillRequirementsFromAttachments(
+  projectId: string,
+  payload: RequirementsAutofillPayload
+) {
+  try {
+    const data = await pbmFetch<ProjectRequirementsPayload & { sources?: Array<{ attachmentId: string; confidence?: number }> }>(
+      `/api/projects/${encodeURIComponent(projectId)}/requirements/autofill`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    )
+    return data
+  } catch {
+    return null
+  }
+}
+
 export async function createPrepareJob(
   projectId: string,
   options?: { reasoning?: ReasoningPayload; timeoutMs?: number }
@@ -176,6 +263,72 @@ export async function getPrepareStatus(projectId: string) {
   return data.job
 }
 
+function buildAiMessagePayload(input: {
+  prompt: string
+  selectedText?: string
+  reasoning?: ReasoningPayload
+}) {
+  return {
+    prompt: input.prompt,
+    scope: input.selectedText?.trim()
+      ? { mode: 'selection' as const, selectedText: input.selectedText.trim() }
+      : { mode: 'document' as const },
+    ...(input.reasoning?.effort ? { reasoning: { effort: input.reasoning.effort } } : {}),
+  }
+}
+
+/**
+ * Asistencia estructurada sobre texto seleccionado en el documento (mejorar, acortar, etc.).
+ * Ruta dedicada para que el backend aplique prompts y límites distintos a los del chat genérico.
+ */
+export async function requestDocumentSelectionAssist(
+  input: DocumentSelectionAssistRequest
+): Promise<DocumentSelectionAssistResult> {
+  if (input.action === 'custom' && !input.customInstruction?.trim()) {
+    throw new ApiError('Falta la instrucción para la acción personalizada.', 'INVALID', 400)
+  }
+  const body: Record<string, unknown> = {
+    sectionId: input.sectionId,
+    blockIndex: input.blockIndex,
+    selectedText: input.selectedText,
+    action: input.action,
+    context: {
+      sectionTitle: input.context.sectionTitle,
+      before: input.context.before,
+      after: input.context.after,
+      documentName: input.context.documentName,
+      ...(input.context.paperSize ? { paperSize: input.context.paperSize } : {}),
+    },
+  }
+  if (input.action === 'custom' && input.customInstruction?.trim()) {
+    body.customInstruction = input.customInstruction.trim()
+  }
+  const data = await pbmFetch<{
+    replacementText?: string
+    proposedText?: string
+    output?: string
+    message?: AiMessageResponse
+  }>(`/api/projects/${encodeURIComponent(input.projectId)}/ai/document-selection`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    timeoutMs: input.timeoutMs ?? 120_000,
+  })
+  const fromFields =
+    typeof data.replacementText === 'string' && data.replacementText.trim()
+      ? data.replacementText.trim()
+      : typeof data.proposedText === 'string' && data.proposedText.trim()
+        ? data.proposedText.trim()
+        : typeof data.output === 'string' && data.output.trim()
+          ? data.output.trim()
+          : ''
+  const fromMessage = data.message?.response?.trim() ?? ''
+  const replacementText = fromFields || fromMessage
+  if (!replacementText) {
+    throw new ApiError('El backend no devolvió texto para reemplazar la selección.', 'UNKNOWN', 502)
+  }
+  return { replacementText, message: data.message }
+}
+
 export async function sendAiEditMessage(input: {
   projectId: string
   prompt: string
@@ -183,13 +336,7 @@ export async function sendAiEditMessage(input: {
   reasoning?: ReasoningPayload
   timeoutMs?: number
 }) {
-  const payload = {
-    prompt: input.prompt,
-    scope: input.selectedText?.trim()
-      ? { mode: 'selection' as const, selectedText: input.selectedText.trim() }
-      : { mode: 'document' as const },
-    ...(input.reasoning?.effort ? { reasoning: { effort: input.reasoning.effort } } : {}),
-  }
+  const payload = buildAiMessagePayload(input)
   const data = await pbmFetch<{ message: AiMessageResponse }>(
     `/api/projects/${encodeURIComponent(input.projectId)}/ai/messages`,
     {
@@ -199,6 +346,83 @@ export async function sendAiEditMessage(input: {
     }
   )
   return data.message
+}
+
+/** Encola el mensaje en el backend (`?async=1`, 202) y retorna el registro en estado `queued`. */
+export async function sendAiEditMessageAsync(input: {
+  projectId: string
+  prompt: string
+  selectedText?: string
+  reasoning?: ReasoningPayload
+  timeoutMs?: number
+}) {
+  const payload = buildAiMessagePayload(input)
+  const data = await pbmFetch<{ message: AiMessageResponse }>(
+    `/api/projects/${encodeURIComponent(input.projectId)}/ai/messages?async=1`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: input.timeoutMs ?? 45_000,
+    }
+  )
+  return data.message
+}
+
+export async function listProjectAiMessages(projectId: string) {
+  const data = await pbmFetch<{ messages: AiMessageResponse[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/ai/messages`,
+    { timeoutMs: 30_000 }
+  )
+  return data.messages ?? []
+}
+
+/** Espera hasta que todos los mensajes indicados estén `done` o `failed` (consulta lista). */
+export async function waitForAiMessageOutcomes(
+  projectId: string,
+  messageIds: readonly string[],
+  options?: { pollMs?: number; timeoutMs?: number }
+): Promise<Map<string, AiMessageResponse>> {
+  if (messageIds.length === 0) return new Map()
+  const pollMs = options?.pollMs ?? 450
+  const timeoutMs = options?.timeoutMs ?? 600_000
+  const deadline = Date.now() + timeoutMs
+  const want = new Set(messageIds)
+
+  while (Date.now() < deadline) {
+    const messages = await listProjectAiMessages(projectId)
+    const byId = new Map<string, AiMessageResponse>()
+    for (const m of messages) {
+      if (want.has(m.id)) byId.set(m.id, m)
+    }
+
+    const terminal = (m: AiMessageResponse) => m.status === 'done' || m.status === 'failed'
+    const allPresent = messageIds.every((id) => {
+      const m = byId.get(id)
+      return m !== undefined && terminal(m)
+    })
+    if (allPresent) {
+      const failed = messageIds
+        .map((id) => byId.get(id))
+        .find((m) => m?.status === 'failed')
+      if (failed) {
+        throw new ApiError(
+          failed.errorCode
+            ? `La IA no completó el trabajo (${failed.errorCode}).`
+            : 'La IA no completó el trabajo.',
+          (failed.errorCode as ApiErrorCode | undefined) ?? 'AI_PROVIDER_ERROR',
+          502
+        )
+      }
+      return byId
+    }
+    await new Promise((r) => setTimeout(r, pollMs))
+  }
+
+  throw new ApiError(
+    'La IA tardó demasiado en completar una o más solicitudes.',
+    'AI_PROVIDER_TIMEOUT',
+    408
+  )
 }
 
 type AiMessageStreamEvent = 'message_started' | 'message_delta' | 'message_completed' | 'message_failed'
@@ -227,13 +451,7 @@ export async function sendAiEditMessageStream(
   if (!token) {
     throw new ApiError('Debes iniciar sesión para usar IA.', 'UNAUTHORIZED', 401)
   }
-  const payload = {
-    prompt: input.prompt,
-    scope: input.selectedText?.trim()
-      ? { mode: 'selection' as const, selectedText: input.selectedText.trim() }
-      : { mode: 'document' as const },
-    ...(input.reasoning?.effort ? { reasoning: { effort: input.reasoning.effort } } : {}),
-  }
+  const payload = buildAiMessagePayload(input)
   const base = (process.env.NEXT_PUBLIC_PBM_API_BASE?.trim() || 'https://impartial-cooperation-production-3e2b.up.railway.app').replace(/\/+$/, '')
   const controller = new AbortController()
   const timeout = globalThis.setTimeout(() => controller.abort('timeout'), input.timeoutMs ?? 120000)
@@ -244,7 +462,8 @@ export async function sendAiEditMessageStream(
       {
         method: 'POST',
         headers: {
-          Accept: 'text/event-stream',
+          // Incluir */* para evitar 406 por negociación estricta del contenido en algunos proxies/CDN.
+          Accept: 'text/event-stream, application/json;q=0.1, */*;q=0.05',
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },

@@ -11,15 +11,20 @@ import {
   ChevronRight,
   CheckCircle2,
   Paperclip,
+  FileText,
+  Eye,
+  Wand2,
   X,
 } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import { PROJECT_BRIEF_SENTINEL } from '@/lib/projectBrief'
 import {
   deleteRequirementAttachment,
+  getRequirementAttachmentContent,
   getProjectRequirements,
   getProjectRequirementsStatus,
   putProjectRequirements,
+  autofillRequirementsFromAttachments,
   uploadRequirementAttachment,
   type RequirementAttachment,
 } from '@/lib/projectApi'
@@ -27,6 +32,7 @@ import {
   getGenerationPreferences,
   setGenerationPreferences,
 } from '@/lib/generationPreferences'
+import { setProjectCreationState } from '@/lib/projectCreationState'
 
 function buildBriefBody(input: {
   contexto: string
@@ -67,6 +73,47 @@ function buildBriefBody(input: {
   ].join('\n')
 }
 
+type ParsedReferenceInput = {
+  contexto?: string
+  historias?: string
+  documentos?: string
+  ideas?: string
+  objetivo?: string
+  audiencia?: string
+  tono?: string
+}
+
+function parseReferenceTxt(raw: string): ParsedReferenceInput {
+  const text = raw.replace(/\r\n/g, '\n').trim()
+  if (!text) return {}
+  const normalized = `\n${text}`
+  const pickBlock = (labels: string[]) => {
+    const keyPattern = labels
+      .map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|')
+    const regex = new RegExp(
+      `\\n(?:${keyPattern})\\s*:\\s*([\\s\\S]*?)(?=\\n(?:contexto|historias|antecedentes|documentos|referencias|ideas|objetivo|audiencia|tono)\\s*:|$)`,
+      'i'
+    )
+    const match = normalized.match(regex)
+    return (match?.[1] ?? '').trim()
+  }
+
+  const parsed: ParsedReferenceInput = {
+    contexto: pickBlock(['contexto']),
+    historias: pickBlock(['historias', 'antecedentes']),
+    documentos: pickBlock(['documentos', 'referencias']),
+    ideas: pickBlock(['ideas']),
+    objetivo: pickBlock(['objetivo']),
+    audiencia: pickBlock(['audiencia']),
+    tono: pickBlock(['tono']),
+  }
+
+  const hasStructured = Object.values(parsed).some((value) => !!value)
+  if (!hasStructured) return { documentos: text }
+  return parsed
+}
+
 export default function RequisitosProyectoPage() {
   const params = useParams()
   const router = useRouter()
@@ -86,6 +133,14 @@ export default function RequisitosProyectoPage() {
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [submitError, setSubmitError] = useState('')
   const [extensiveMode, setExtensiveMode] = useState(false)
+  const [txtImportNotice, setTxtImportNotice] = useState('')
+  const [txtDropActive, setTxtDropActive] = useState(false)
+  const [autofillLoading, setAutofillLoading] = useState(false)
+  const [readingAttachmentId, setReadingAttachmentId] = useState<string | null>(null)
+  const [attachmentPreview, setAttachmentPreview] = useState<{
+    title: string
+    content: string
+  } | null>(null)
   const completedCount = [contexto, historias, documentos, ideas, objetivo, audiencia, tono].filter(
     (x) => x.trim().length > 0
   ).length
@@ -94,6 +149,169 @@ export default function RequisitosProyectoPage() {
     if (bytes < 1024) return `${bytes} B`
     if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+
+  const mergeField = (current: string, nextValue?: string) => {
+    const next = (nextValue ?? '').trim()
+    if (!next) return current
+    const base = current.trim()
+    if (!base) return next
+    if (base.toLowerCase().includes(next.toLowerCase())) return current
+    return `${base}\n\n${next}`
+  }
+
+  const handleReferenceTxtImport = async (file: File) => {
+    setSubmitError('')
+    setTxtImportNotice('')
+    try {
+      const raw = await file.text()
+      const parsed = parseReferenceTxt(raw)
+      setContexto((prev) => mergeField(prev, parsed.contexto))
+      setHistorias((prev) => mergeField(prev, parsed.historias))
+      setDocumentos((prev) => mergeField(prev, parsed.documentos))
+      setIdeas((prev) => mergeField(prev, parsed.ideas))
+      setObjetivo((prev) => mergeField(prev, parsed.objetivo))
+      setAudiencia((prev) => mergeField(prev, parsed.audiencia))
+      setTono((prev) => mergeField(prev, parsed.tono))
+      const touchedCount = Object.values(parsed).filter((v) => (v ?? '').trim().length > 0).length
+      setTxtImportNotice(
+        touchedCount > 1
+          ? `TXT procesado correctamente. Se actualizaron ${touchedCount} campos del brief.`
+          : 'TXT agregado en referencias. Puedes editar los campos antes de continuar.'
+      )
+    } catch {
+      setSubmitError('No se pudo leer el archivo TXT. Verifica el formato e intenta nuevamente.')
+    }
+  }
+
+  const applyParsedToForm = (parsed: ParsedReferenceInput) => {
+    setContexto((prev) => mergeField(prev, parsed.contexto))
+    setHistorias((prev) => mergeField(prev, parsed.historias))
+    setDocumentos((prev) => mergeField(prev, parsed.documentos))
+    setIdeas((prev) => mergeField(prev, parsed.ideas))
+    setObjetivo((prev) => mergeField(prev, parsed.objetivo))
+    setAudiencia((prev) => mergeField(prev, parsed.audiencia))
+    setTono((prev) => mergeField(prev, parsed.tono))
+  }
+
+  const runAutofillFromAttachments = async () => {
+    if (!projectId || autofillLoading) return
+    setSubmitError('')
+    setTxtImportNotice('')
+    setAutofillLoading(true)
+    try {
+      const savedIds = attachments.map((a) => a.id)
+      const apiResult = await autofillRequirementsFromAttachments(projectId, {
+        attachmentIds: savedIds,
+        mergeMode: 'overwrite_empty',
+      })
+      if (apiResult) {
+        applyParsedToForm(apiResult)
+        setTxtImportNotice('Autollenado aplicado desde anexos (API). Revisa y ajusta antes de continuar.')
+        return
+      }
+
+      // Fallback local: procesa solo archivos de texto aún no subidos.
+      const readablePending = pendingFiles.filter((f) =>
+        /\.(txt|md|csv)$/i.test(f.name)
+      )
+      if (!readablePending.length) {
+        if (attachments.length) {
+          setDocumentos((prev) =>
+            mergeField(
+              prev,
+              attachments.map((a) => `${a.filename} (${a.mimeType || 'archivo'})`).join('\n')
+            )
+          )
+          setTxtImportNotice('API no disponible. Se agregó resumen de anexos por fallback local.')
+        } else {
+          setSubmitError('No hay anexos de texto para autollenado local.')
+        }
+        return
+      }
+      for (const file of readablePending) {
+        const raw = await file.text()
+        applyParsedToForm(parseReferenceTxt(raw))
+      }
+      setTxtImportNotice(
+        `Autollenado local aplicado con ${readablePending.length} anexo(s) de texto (fallback).`
+      )
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'No se pudo autollenar desde anexos.')
+    } finally {
+      setAutofillLoading(false)
+    }
+  }
+
+  const readSavedAttachment = async (file: RequirementAttachment) => {
+    if (!projectId) return
+    setSubmitError('')
+    setReadingAttachmentId(file.id)
+    try {
+      const fromApi = await getRequirementAttachmentContent(projectId, file.id, {
+        mode: 'preview',
+        maxChars: 12000,
+      })
+      if (fromApi?.content?.trim()) {
+        setAttachmentPreview({ title: file.filename, content: fromApi.content })
+        return
+      }
+      setAttachmentPreview({
+        title: file.filename,
+        content:
+          `No se pudo obtener contenido textual de este anexo desde API.\n\n` +
+          `Tipo: ${file.mimeType || 'desconocido'}\n` +
+          `Tamaño: ${formatBytes(file.sizeBytes)}\n\n` +
+          `Cuando backend implemente el endpoint de lectura, aquí verás el texto extraído.`,
+      })
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'No se pudo leer el anexo.')
+    } finally {
+      setReadingAttachmentId(null)
+    }
+  }
+
+  const readPendingAttachment = async (file: File) => {
+    setSubmitError('')
+    setReadingAttachmentId(`${file.name}-${file.lastModified}`)
+    try {
+      if (/\.(txt|md|csv)$/i.test(file.name) || file.type.startsWith('text/')) {
+        const content = await file.text()
+        setAttachmentPreview({
+          title: file.name,
+          content: content.slice(0, 16000) || '(archivo vacío)',
+        })
+      } else {
+        setAttachmentPreview({
+          title: file.name,
+          content:
+            `Este formato aún no tiene lectura local.\n\n` +
+            `Tipo: ${file.type || 'desconocido'}\n` +
+            `Tamaño: ${formatBytes(file.size)}\n\n` +
+            `Fallback actual: lectura local solo para TXT/MD/CSV.`,
+        })
+      }
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'No se pudo leer el archivo local.')
+    } finally {
+      setReadingAttachmentId(null)
+    }
+  }
+
+  const handleTxtDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setTxtDropActive(false)
+    const file = Array.from(e.dataTransfer.files ?? []).find((f) => {
+      const byType = f.type === 'text/plain'
+      const byExt = f.name.toLowerCase().endsWith('.txt')
+      return byType || byExt
+    })
+    if (!file) {
+      setSubmitError('El archivo arrastrado no es .txt válido.')
+      return
+    }
+    void handleReferenceTxtImport(file)
   }
 
   useEffect(() => {
@@ -169,9 +387,25 @@ export default function RequisitosProyectoPage() {
           (a) => `${a.filename} · ${formatBytes(a.sizeBytes)} · ${a.mimeType || 'tipo-desconocido'}`
         ),
       })
+      const generationPrefs = getGenerationPreferences(projectId)
+      const plannedSectionPayload = generationPrefs.plannedSections
+        .map((s) => ({ title: s.title.trim(), body: '' }))
+        .filter((s) => s.title.length > 0)
       // No enviamos un id fijo no-UUID para evitar 500 en backend al persistir sections.
-      const sectionPayload = [{ title: 'Brief inicial', body: sectionBody }]
-      void updateProject(projectId, { sections: sectionPayload })
+      const sectionPayload = [
+        { title: 'Brief inicial', body: sectionBody },
+        ...plannedSectionPayload,
+      ]
+      await updateProject(projectId, {
+        sections: sectionPayload,
+        status: 'review',
+      })
+      setProjectCreationState(projectId, {
+        phase: 'creating',
+        attempt: 0,
+        lastError: null,
+        nextRetryAt: null,
+      })
       setAttachments(allAttachments)
       setPendingFiles([])
       if (!savedRequirements) {
@@ -293,13 +527,77 @@ export default function RequisitosProyectoPage() {
               />
             </label>
 
+            <div
+              className={`rounded-lg border px-4 py-3 transition ${
+                txtDropActive
+                  ? 'border-primary bg-primary/[0.06] ring-2 ring-primary/20'
+                  : 'border-[#E1DFDD] bg-white/75'
+              }`}
+              onDragOver={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                if (!txtDropActive) setTxtDropActive(true)
+              }}
+              onDragEnter={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setTxtDropActive(true)
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setTxtDropActive(false)
+              }}
+              onDrop={handleTxtDrop}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] text-[#605E5C]">
+                    <FileText className="h-3.5 w-3.5" />
+                    Importar referencias desde TXT
+                  </p>
+                  <p className="mt-1 text-xs text-[#8A8886]">
+                    Arrastra y suelta un `.txt` aquí, o cárgalo con el botón. Si trae bloques como Contexto:, Objetivo:, Audiencia:, etc., se completa automáticamente.
+                  </p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center rounded-md border border-[#D2D0CE] bg-white px-3 py-2 text-xs font-semibold text-[#323130] hover:border-primary/40 hover:text-primary">
+                  Cargar .txt
+                  <input
+                    type="file"
+                    className="hidden"
+                    accept=".txt,text/plain"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      void handleReferenceTxtImport(file)
+                      e.currentTarget.value = ''
+                    }}
+                  />
+                </label>
+              </div>
+              {txtImportNotice && (
+                <p className="mt-2 text-xs font-medium text-emerald-700">{txtImportNotice}</p>
+              )}
+            </div>
+
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886]">
                   <Paperclip className="h-3.5 w-3.5" />
                   Adjuntar archivos
                 </p>
-                <span className="text-xs text-[#8A8886]">PDF · Word · Excel · PPT · TXT · CSV</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void runAutofillFromAttachments()}
+                    disabled={autofillLoading || (attachments.length === 0 && pendingFiles.length === 0)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#D2D0CE] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#323130] hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {autofillLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
+                    Autollenar desde anexos
+                  </button>
+                  <span className="text-xs text-[#8A8886]">PDF · Word · Excel · PPT · TXT · CSV</span>
+                </div>
               </div>
               <label className="flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-[#C8C6C4] bg-[#FAFAFA] px-4 py-6 text-center hover:border-primary/40 hover:bg-primary/[0.03]">
                 <input
@@ -345,6 +643,19 @@ export default function RequisitosProyectoPage() {
                         <button
                           type="button"
                           className="ml-3 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
+                          onClick={() => void readSavedAttachment(file)}
+                          aria-label={`Leer ${file.filename}`}
+                          title="Leer anexo"
+                        >
+                          {readingAttachmentId === file.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="ml-1 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
                           onClick={async () => {
                             try {
                               await deleteRequirementAttachment(projectId, file.id)
@@ -380,6 +691,19 @@ export default function RequisitosProyectoPage() {
                         <button
                           type="button"
                           className="ml-3 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
+                          onClick={() => void readPendingAttachment(file)}
+                          aria-label={`Leer ${file.name}`}
+                          title="Leer anexo local"
+                        >
+                          {readingAttachmentId === `${file.name}-${file.lastModified}` ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="ml-1 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
                           onClick={() =>
                             setPendingFiles((prev) =>
                               prev.filter(
@@ -503,6 +827,41 @@ export default function RequisitosProyectoPage() {
         </motion.form>
       </motion.div>
       <AnimatePresence>
+        {attachmentPreview && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/35 p-4"
+            onClick={() => setAttachmentPreview(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 8, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ duration: 0.18 }}
+              className="w-full max-w-3xl overflow-hidden rounded-xl border border-[#D1D1D1] bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-[#E1DFDD] px-4 py-3">
+                <p className="truncate text-sm font-semibold text-[#323130]">{attachmentPreview.title}</p>
+                <button
+                  type="button"
+                  onClick={() => setAttachmentPreview(null)}
+                  className="rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
+                  aria-label="Cerrar vista de anexo"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="max-h-[65vh] overflow-y-auto bg-[#FAFAFA] p-4">
+                <pre className="whitespace-pre-wrap text-xs leading-relaxed text-[#323130]">
+                  {attachmentPreview.content}
+                </pre>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
         {saving && (
           <motion.div
             initial={{ opacity: 0 }}

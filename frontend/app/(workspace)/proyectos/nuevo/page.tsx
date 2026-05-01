@@ -4,9 +4,10 @@ import { useState, useEffect, useId, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion'
 import {
   Plus,
+  Minus,
   ArrowRight,
   Rocket,
   Loader2,
@@ -14,6 +15,7 @@ import {
   Search,
   Zap,
   Sparkles,
+  GripVertical,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Link from 'next/link'
@@ -22,6 +24,7 @@ import { createProject } from '@/lib/projectsStorage'
 import { isProjectTemplateId, type ProjectTemplateId } from '@/lib/projectTypes'
 import { WordTemplatePicker, WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
 import { listAvailableTemplateIds } from '@/lib/templatesApi'
+import { setGenerationPreferences, type PlannedSectionPreference } from '@/lib/generationPreferences'
 
 const projectSchema = z.object({
   name: z.string().min(3, 'El nombre del proyecto debe tener al menos 3 caracteres'),
@@ -44,12 +47,132 @@ const CREATING_HINTS = [
   'Sincronizando datos iniciales...',
 ]
 
+type SectionDraft = {
+  id: string
+  title: string
+  minParagraphs: number
+}
+
+const MIN_PARAGRAPHS = 1
+const MAX_PARAGRAPHS = 12
+
+function newDraftSection(seed = ''): SectionDraft {
+  const id =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `sec_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  return { id, title: seed, minParagraphs: 3 }
+}
+
+function SectionDraftRow({
+  row,
+  index,
+  canRemove,
+  onTitleChange,
+  onParagraphsChange,
+  onRemove,
+}: {
+  row: SectionDraft
+  index: number
+  canRemove: boolean
+  onTitleChange: (id: string, title: string) => void
+  onParagraphsChange: (id: string, value: number) => void
+  onRemove: (id: string) => void
+}) {
+  const dragControls = useDragControls()
+
+  return (
+    <Reorder.Item
+      value={row}
+      dragListener={false}
+      dragControls={dragControls}
+      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+      whileDrag={{
+        scale: 1.02,
+        zIndex: 20,
+        boxShadow: '0 18px 44px -12px rgba(15, 23, 42, 0.22)',
+        borderRadius: 12,
+      }}
+      className={cn(
+        'relative grid gap-3 rounded-lg border border-slate-200 bg-slate-50/50 p-3 sm:grid-cols-[auto_1fr_auto_auto]'
+      )}
+    >
+      <button
+        type="button"
+        className="flex touch-none items-start justify-center rounded-md pt-6 text-slate-400 hover:bg-slate-200/50 hover:text-slate-600 sm:pt-7"
+        aria-label="Arrastrar para reordenar"
+        title="Arrastrar para reordenar"
+        onPointerDown={(e) => dragControls.start(e)}
+      >
+        <GripVertical className="h-5 w-5 shrink-0" strokeWidth={2} />
+      </button>
+      <div>
+        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          Sección {index + 1}
+        </label>
+        <input
+          value={row.title}
+          onChange={(e) => onTitleChange(row.id, e.target.value)}
+          placeholder="Ej. Marco teórico"
+          className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-primary/40 focus:outline-none"
+        />
+      </div>
+
+      <div className="sm:w-[190px]">
+        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Mín. párrafos</label>
+        <div className="mt-1 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onParagraphsChange(row.id, row.minParagraphs - 1)}
+            className="rounded-md border border-slate-200 bg-white p-2 text-slate-500 hover:text-slate-700"
+            aria-label="Reducir mínimo de párrafos"
+          >
+            <Minus className="h-4 w-4" />
+          </button>
+          <input
+            type="number"
+            min={MIN_PARAGRAPHS}
+            max={MAX_PARAGRAPHS}
+            value={row.minParagraphs}
+            onChange={(e) => onParagraphsChange(row.id, Number(e.target.value))}
+            className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-center text-sm text-slate-800 focus:border-primary/40 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => onParagraphsChange(row.id, row.minParagraphs + 1)}
+            className="rounded-md border border-slate-200 bg-white p-2 text-slate-500 hover:text-slate-700"
+            aria-label="Aumentar mínimo de párrafos"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-end justify-end sm:justify-start">
+        <button
+          type="button"
+          onClick={() => onRemove(row.id)}
+          disabled={!canRemove}
+          className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-500 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          Quitar
+        </button>
+      </div>
+    </Reorder.Item>
+  )
+}
+
 export default function NewProjectPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [creatingHintIndex, setCreatingHintIndex] = useState(0)
   const [selectedTemplate, setSelectedTemplate] = useState<ProjectTemplateId>('blank')
+  const [sectionsDraft, setSectionsDraft] = useState<SectionDraft[]>([
+    newDraftSection('Introducción'),
+    newDraftSection('Desarrollo'),
+    newDraftSection('Conclusiones'),
+  ])
   const [nameFocused, setNameFocused] = useState(false)
   const [suggestionIndex, setSuggestionIndex] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
@@ -102,12 +225,20 @@ export default function NewProjectPage() {
       (t) => t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q)
     )
   }, [templateSearch, allowedTemplates])
-  const selectedTemplateId = watch('template') ?? 'blank'
-
   const showNameGhost = !nameValue.trim() && !nameFocused
 
   const onSubmit = async (data: ProjectValues) => {
     setSubmitError('')
+    const plannedSections: PlannedSectionPreference[] = sectionsDraft
+      .map((row) => ({
+        title: row.title.trim(),
+        minParagraphs: Math.max(MIN_PARAGRAPHS, Math.min(MAX_PARAGRAPHS, Math.floor(row.minParagraphs || 0))),
+      }))
+      .filter((row) => row.title.length > 0)
+    if (plannedSections.length === 0) {
+      setSubmitError('Agrega al menos una sección con título antes de continuar.')
+      return
+    }
     setIsLoading(true)
     setIsCreating(true)
     if (!isProjectTemplateId(data.template)) {
@@ -129,6 +260,7 @@ export default function NewProjectPage() {
       setSubmitError('No pudimos crear el proyecto en este momento. Intenta de nuevo.')
       return
     }
+    setGenerationPreferences(created.id, { plannedSections })
     router.replace(`/proyectos/${created.id}/requisitos`)
   }
 
@@ -136,6 +268,24 @@ export default function NewProjectPage() {
     setSelectedTemplate(id)
     setValue('template', id, { shouldValidate: true })
     setSubmitError('')
+  }
+
+  const updateSectionTitle = (id: string, nextTitle: string) => {
+    setSectionsDraft((prev) => prev.map((row) => (row.id === id ? { ...row, title: nextTitle } : row)))
+  }
+
+  const updateSectionParagraphs = (id: string, value: number) => {
+    const parsed = Number.isFinite(value) ? value : 3
+    const bounded = Math.max(MIN_PARAGRAPHS, Math.min(MAX_PARAGRAPHS, Math.floor(parsed)))
+    setSectionsDraft((prev) => prev.map((row) => (row.id === id ? { ...row, minParagraphs: bounded } : row)))
+  }
+
+  const addSectionDraft = () => {
+    setSectionsDraft((prev) => [...prev, newDraftSection('Nueva sección')])
+  }
+
+  const removeSectionDraft = (id: string) => {
+    setSectionsDraft((prev) => (prev.length <= 1 ? prev : prev.filter((row) => row.id !== id)))
   }
 
   useEffect(() => {
@@ -332,6 +482,54 @@ export default function NewProjectPage() {
                   </motion.p>
                 )}
               </AnimatePresence>
+            </div>
+          </section>
+
+          <section className="space-y-6">
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">Estructura</p>
+              <h2 className="text-xl font-semibold tracking-tight text-[#323130] sm:text-2xl">
+                Define secciones y mínimo por sección
+              </h2>
+              <p className="text-sm text-[#605E5C]">
+                Esto guía a la IA antes de generar el documento para que respete la profundidad esperada. Arrastra
+                las filas para cambiar el orden.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#E1DFDD] bg-white p-4 shadow-sm sm:p-6">
+              <Reorder.Group
+                axis="y"
+                values={sectionsDraft}
+                onReorder={setSectionsDraft}
+                className="flex flex-col gap-3"
+              >
+                {sectionsDraft.map((row, idx) => (
+                  <SectionDraftRow
+                    key={row.id}
+                    row={row}
+                    index={idx}
+                    canRemove={sectionsDraft.length > 1}
+                    onTitleChange={updateSectionTitle}
+                    onParagraphsChange={updateSectionParagraphs}
+                    onRemove={removeSectionDraft}
+                  />
+                ))}
+              </Reorder.Group>
+
+              <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
+                <p className="text-xs text-slate-500">
+                  Rango permitido: {MIN_PARAGRAPHS} a {MAX_PARAGRAPHS} párrafos por sección.
+                </p>
+                <button
+                  type="button"
+                  onClick={addSectionDraft}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Agregar sección
+                </button>
+              </div>
             </div>
           </section>
 

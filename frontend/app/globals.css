@@ -49,6 +49,183 @@ body {
   overflow-x: hidden;
 }
 
+.grid-paper-bg {
+  --grid-hue: 210;
+  --grid-gap: 12px;
+  --grid-opacity: 0.14;
+  --grid-border: 16px;
+  --grid-bg: hsl(var(--grid-hue) 44% 96%);
+  --grid-minor: hsl(var(--grid-hue) 50% 24% / calc(var(--grid-opacity) * 0.09));
+  --grid-major: hsl(var(--grid-hue) 55% 20% / calc(var(--grid-opacity) * 0.2));
+  --grid-cross: hsl(var(--grid-hue) 55% 25% / calc(var(--grid-opacity) * 0.75));
+  --paper-lines-y: linear-gradient(var(--grid-minor) 0px 1px, transparent 1px var(--grid-gap));
+  --paper-lines-x: linear-gradient(to right, var(--grid-minor) 0px 1px, transparent 1px var(--grid-gap));
+  --paper-lines-y-major: linear-gradient(var(--grid-major) 0px 1px, transparent 1px calc(var(--grid-gap) * 5));
+  --paper-lines-x-major: linear-gradient(to right, var(--grid-major) 0px 1px, transparent 1px calc(var(--grid-gap) * 5));
+  --paper-cross-y: linear-gradient(var(--grid-cross) 0px 1px, transparent 1px calc(var(--grid-gap) * 5));
+  --paper-cross-x: linear-gradient(to right, var(--grid-cross) 0px 1px, transparent 1px calc(var(--grid-gap) * 5));
+  --paper-cross-mask: radial-gradient(
+    circle at center,
+    transparent calc(var(--grid-gap) / 2),
+    var(--grid-bg) calc(var(--grid-gap) / 2) 100%
+  );
+  --paper-gradient:
+    var(--paper-lines-y),
+    var(--paper-lines-x),
+    var(--paper-lines-y-major),
+    var(--paper-lines-x-major),
+    var(--paper-cross-mask),
+    var(--paper-cross-y),
+    var(--paper-cross-x);
+  background-size:
+    var(--grid-gap) var(--grid-gap),
+    var(--grid-gap) var(--grid-gap),
+    calc(var(--grid-gap) * 5) calc(var(--grid-gap) * 5),
+    calc(var(--grid-gap) * 5) calc(var(--grid-gap) * 5),
+    calc(var(--grid-gap) * 5) calc(var(--grid-gap) * 5),
+    calc(var(--grid-gap) * 5) calc(var(--grid-gap) * 5),
+    calc(var(--grid-gap) * 5) calc(var(--grid-gap) * 5);
+  background-repeat: repeat;
+  background-position:
+    var(--grid-border) var(--grid-border),
+    var(--grid-border) var(--grid-border),
+    var(--grid-border) var(--grid-border),
+    var(--grid-border) var(--grid-border),
+    calc(var(--grid-border) - var(--grid-gap) * 2.5) calc(var(--grid-border) - var(--grid-gap) * 2.5),
+    var(--grid-border) var(--grid-border),
+    var(--grid-border) var(--grid-border);
+  background-color: var(--grid-bg);
+  background-image: var(--paper-gradient);
+  box-shadow:
+    inset 0 0 0 var(--grid-border) var(--grid-bg),
+    inset 0 0 0 calc(var(--grid-border) + 1px) var(--grid-cross);
+  transition: background-size 180ms ease, background-position 180ms ease;
+}
+
+.editor-navbar {
+  --nav-radius: 18px;
+  --nav-primary: #406ff3;
+  --nav-text: #64748b;
+  position: relative;
+  border-radius: var(--nav-radius);
+  background: #f8fafc;
+  padding: 0.6rem 0;
+  box-shadow:
+    0 18px 44px -28px rgba(15, 23, 42, 0.55),
+    0 2px 12px rgba(15, 23, 42, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.editor-navbar__menu {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.editor-navbar__item {
+  position: relative;
+  z-index: 2;
+}
+
+.editor-navbar__link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  width: 74px;
+  color: var(--nav-text);
+  transition: color 90ms linear, transform 90ms linear;
+}
+
+.editor-navbar__link svg {
+  color: currentColor;
+}
+
+.editor-navbar__link span {
+  position: absolute;
+  left: 100%;
+  transform: translateX(-1.75rem);
+  margin-left: 0.8rem;
+  opacity: 0;
+  pointer-events: none;
+  color: var(--nav-primary);
+  background: #fff;
+  border-radius: 16px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(64, 111, 243, 0.12);
+  transition: 250ms ease all;
+}
+
+.editor-navbar__link:hover,
+.editor-navbar__link:focus-visible {
+  color: #4569d6;
+}
+
+.editor-navbar__link.is-selected {
+  color: #5f718f;
+}
+
+.editor-navbar__link.is-visual-active {
+  color: #fff;
+}
+
+.editor-navbar__link:hover span,
+.editor-navbar__link:focus-visible span,
+.editor-navbar__link.is-visual-active span {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.editor-navbar__gooey {
+  position: absolute;
+  left: 9px;
+  top: 8px;
+  width: 56px;
+  height: 40px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #4c74ef 0%, #3f6ce9 100%);
+  box-shadow:
+    0 10px 22px rgba(64, 111, 243, 0.34),
+    0 0 0 1px rgba(255, 255, 255, 0.22) inset;
+  z-index: 1;
+  will-change: transform;
+  transition: box-shadow 180ms ease;
+}
+
+.editor-navbar__gooey::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+.editor-navbar:has(.editor-navbar__link:hover) .editor-navbar__gooey,
+.editor-navbar:has(.editor-navbar__link:focus-visible) .editor-navbar__gooey {
+  box-shadow:
+    0 14px 28px rgba(64, 111, 243, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.28) inset;
+}
+
+.editor-ai-chat-shell {
+  background: transparent;
+}
+
+.editor-ai-chat-list {
+  scrollbar-width: thin;
+  scrollbar-color: #c7d5ec transparent;
+}
+
+[data-section-editor='true'] p {
+  margin-block: var(--wordy-paragraph-gap, 0.75rem);
+}
+
 html {
   scroll-behavior: smooth;
 }
