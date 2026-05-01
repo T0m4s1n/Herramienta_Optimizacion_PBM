@@ -1,0 +1,187 @@
+WORDY - BACKEND GAP REAL (NUEVAS RUTAS) 2026-05-01
+
+Fuente de verdad usada para este diagnostico
+- Frontend revisado: `frontend/lib/projectApi.ts`, `frontend/lib/projectsStorage.ts`, `frontend/lib/templatesApi.ts`, `frontend/components/ProjectEditorWorkspace.tsx`.
+- Backend revisado: `backend/projects/urls.py`, `backend/projects/views.py`, `backend/projects/ai_views.py`, `backend/projects/models.py`, `backend/projects/templates.py`, tests en `backend/projects/tests/*`.
+
+================================================================
+0) CONCLUSION EJECUTIVA
+================================================================
+
+El backend YA cubre correctamente:
+- `/api/templates`
+- `/api/projects` (GET/POST)
+- `/api/projects/{id}` (GET/PATCH/DELETE)
+- `/api/projects/{id}/requirements` (GET/PUT)
+- `/api/projects/{id}/requirements/status` (GET)
+- `/api/projects/{id}/requirements/attachments` (POST)
+- `/api/projects/{id}/requirements/attachments/{attachmentId}` (DELETE)
+- `/api/projects/{id}/prepare` (POST)
+- `/api/projects/{id}/prepare/status` (GET)
+- `/api/projects/{id}/prepare/events` (GET SSE)
+- `/api/projects/{id}/ai/messages` (GET/POST sync/async/stream)
+
+Rutas que el FRONTEND actualmente llama y NO existen en backend:
+1) `GET /api/projects/{id}/requirements/attachments/{attachmentId}/content`
+2) `POST /api/projects/{id}/requirements/autofill`
+3) `POST /api/projects/{id}/ai/document-selection`
+
+Estas son las NUEVAS RUTAS reales a implementar.
+
+================================================================
+1) NUEVA RUTA #1
+================================================================
+
+GET /api/projects/{projectId}/requirements/attachments/{attachmentId}/content
+
+Motivo
+- El front la usa en `getRequirementAttachmentContent(...)` para mostrar texto extraido del adjunto (preview/full).
+
+Request
+- Auth: Bearer requerido.
+- Query opcional:
+  - `mode=preview|full`
+  - `maxChars=<int>`
+
+Response esperada (200)
+{
+  "attachmentId": "uuid",
+  "mode": "preview",
+  "content": "texto extraido",
+  "truncated": false
+}
+
+Notas de implementacion
+- Si `mode` no viene, usar `preview` por defecto.
+- Si no se puede extraer texto, devolver `content: ""` y `truncated: false` (o error de negocio consistente), pero evitar romper contrato JSON.
+- Debe validar propiedad del proyecto por usuario autenticado.
+
+================================================================
+2) NUEVA RUTA #2
+================================================================
+
+POST /api/projects/{projectId}/requirements/autofill
+
+Motivo
+- El front la usa en `autofillRequirementsFromAttachments(...)` para sugerir/completar campos de requisitos a partir de adjuntos.
+
+Request
+- Auth: Bearer requerido.
+- Body JSON:
+{
+  "attachmentIds": ["uuid1", "uuid2"],
+  "mergeMode": "suggest | overwrite_empty | overwrite_all"
+}
+
+Response esperada (200)
+{
+  "contexto": "...",
+  "historias": "...",
+  "documentos": "...",
+  "ideas": "...",
+  "objetivo": "...",
+  "audiencia": "...",
+  "tono": "...",
+  "sources": [
+    { "attachmentId": "uuid1", "confidence": 0.92 }
+  ]
+}
+
+Notas de implementacion
+- `mergeMode` es opcional (defecto recomendado: `suggest`).
+- Este endpoint puede devolver solo sugerencia (sin persistir), porque el front tolera ese flujo.
+- Validar que todos los `attachmentIds` pertenecen al mismo proyecto/usuario.
+
+================================================================
+3) NUEVA RUTA #3
+================================================================
+
+POST /api/projects/{projectId}/ai/document-selection
+
+Motivo
+- Barra flotante de seleccion (Mejorar/Acortar/Expandir/Corregir/Traducir y comando libre) en `ProjectEditorWorkspace`.
+- Actualmente hay fallback a `/ai/messages`, pero esta ruta dedicada mejora trazabilidad y prompting estructurado.
+
+Request
+- Auth: Bearer requerido.
+- Body JSON:
+{
+  "sectionId": "uuid",
+  "blockIndex": 0,
+  "selectedText": "texto seleccionado",
+  "action": "improve | shorten | expand | proofread | translate | custom",
+  "customInstruction": "solo cuando action=custom",
+  "context": {
+    "sectionTitle": "string",
+    "before": "hasta 300 chars",
+    "after": "hasta 300 chars",
+    "documentName": "string",
+    "paperSize": "carta | oficio"
+  }
+}
+
+Response esperada (200)
+- El front acepta cualquiera de estos campos (en este orden):
+  1. `replacementText`
+  2. `proposedText`
+  3. `output`
+  4. `message.response`
+
+Ejemplo recomendado:
+{
+  "replacementText": "texto final para reemplazar la seleccion",
+  "message": {
+    "id": "uuid",
+    "projectId": "uuid",
+    "role": "assistant",
+    "prompt": "...",
+    "response": "texto final para reemplazar la seleccion",
+    "scope": {
+      "mode": "selection",
+      "selectedText": "texto seleccionado"
+    },
+    "status": "done",
+    "createdAt": "ISO-8601",
+    "updatedAt": "ISO-8601",
+    "errorCode": null
+  }
+}
+
+Notas de implementacion
+- Si aun no se implementa, frontend usa fallback cuando recibe 404/405/501.
+- Conviene persistir auditoria como `AIMessage` con `scope_mode=selection`.
+
+================================================================
+4) AJUSTES DE CONTRATO (NO SON RUTAS NUEVAS, PERO DEBES ALINEAR)
+================================================================
+
+1) `POST /api/projects/{id}/prepare`
+- Backend real hoy responde `202 Accepted`.
+- Mantener asi y documentar `202` (no `200`).
+
+2) `POST /api/projects/{id}/requirements/attachments`
+- Backend real hoy responde `201 Created`.
+- Mantener asi y documentar `201` (no `200`).
+
+3) `POST /api/projects/{id}/ai/messages?stream=1`
+- Backend emite `messageId`; frontend stream parser usa campo `id` como opcional.
+- Recomendado (compat): incluir ambos en eventos de stream:
+  - `messageId` (actual)
+  - `id` (alias)
+
+================================================================
+5) ORDEN RECOMENDADO DE IMPLEMENTACION
+================================================================
+
+1. `GET .../attachments/{attachmentId}/content` (desbloquea lectura de adjuntos)
+2. `POST .../requirements/autofill` (desbloquea sugerencias desde adjuntos)
+3. `POST .../ai/document-selection` (mejora UX de edicion por seleccion)
+
+================================================================
+6) DEFINICION DE DONE (REAL)
+================================================================
+
+- Existen y responden las 3 rutas nuevas de este documento.
+- Frontend deja de caer a fallback en seleccion cuando `document-selection` esta activo.
+- Adjuntos permiten preview/full content.
+- Autofill devuelve payload utilizable por frontend sin errores de shape.

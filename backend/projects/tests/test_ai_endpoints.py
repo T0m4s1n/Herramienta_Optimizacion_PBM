@@ -74,6 +74,49 @@ class ProjectAIEndpointsTestCase(TestCase):
         del_res = self.auth.delete(f"/api/projects/{pid}/requirements/attachments/{att['id']}")
         self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
 
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_attachment_content_endpoint(self):
+        project = self.create_project()
+        pid = project["id"]
+
+        payload = SimpleUploadedFile("brief.txt", b"Linea 1\nLinea 2\nLinea 3", content_type="text/plain")
+        up = self.auth.post(f"/api/projects/{pid}/requirements/attachments", {"file": payload}, format="multipart")
+        self.assertEqual(up.status_code, status.HTTP_201_CREATED)
+        att_id = up.json()["attachment"]["id"]
+
+        res = self.auth.get(f"/api/projects/{pid}/requirements/attachments/{att_id}/content?mode=preview&maxChars=12")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        data = res.json()
+        self.assertEqual(data["attachmentId"], att_id)
+        self.assertEqual(data["mode"], "preview")
+        self.assertIn("content", data)
+        self.assertIn("truncated", data)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_requirements_autofill_endpoint(self):
+        project = self.create_project()
+        pid = project["id"]
+
+        payload = SimpleUploadedFile(
+            "source.md",
+            b"Objetivo: mejorar redaccion academica. Audiencia: estudiantes universitarios.",
+            content_type="text/markdown",
+        )
+        up = self.auth.post(f"/api/projects/{pid}/requirements/attachments", {"file": payload}, format="multipart")
+        self.assertEqual(up.status_code, status.HTTP_201_CREATED)
+        att_id = up.json()["attachment"]["id"]
+
+        res = self.auth.post(
+            f"/api/projects/{pid}/requirements/autofill",
+            {"attachmentIds": [att_id], "mergeMode": "suggest"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        data = res.json()
+        for key in ["contexto", "historias", "documentos", "ideas", "objetivo", "audiencia", "tono", "sources"]:
+            self.assertIn(key, data)
+        self.assertEqual(data["sources"][0]["attachmentId"], att_id)
+
     def test_prepare_requires_requirements(self):
         project = self.create_project()
         pid = project["id"]
@@ -291,6 +334,35 @@ class ProjectAIEndpointsTestCase(TestCase):
         )
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(res.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_ai_document_selection_endpoint(self):
+        project = self.create_project()
+        pid = project["id"]
+
+        with patch("projects.ai_messages.chat_completion") as chat:
+            chat.return_value = AIProviderResult(text="Texto mejorado final.")
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/document-selection",
+                {
+                    "sectionId": "11111111-1111-1111-1111-111111111111",
+                    "blockIndex": 0,
+                    "selectedText": "texto original",
+                    "action": "improve",
+                    "context": {
+                        "sectionTitle": "INTRODUCCION",
+                        "before": "contexto antes",
+                        "after": "contexto despues",
+                        "documentName": "Mi tesis",
+                        "paperSize": "carta",
+                    },
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            payload = res.json()
+            self.assertEqual(payload["replacementText"], "Texto mejorado final.")
+            self.assertIn("message", payload)
+            self.assertEqual(payload["message"]["scope"]["mode"], "selection")
 
     def test_ai_rate_limit_enforced(self):
         import os
