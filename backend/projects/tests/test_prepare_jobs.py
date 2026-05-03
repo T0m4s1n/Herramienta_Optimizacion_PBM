@@ -1,0 +1,223 @@
+"""Coverage for projects.prepare_jobs."""
+
+import tempfile
+import uuid
+from datetime import timedelta
+from unittest.mock import MagicMock, patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from accounts.models import User
+from projects.ai_provider import AIProviderError, AIProviderResult
+from projects.models import PrepareJob, Project, ProjectRequirements, ProjectSection, RequirementAttachment
+from projects.prepare_jobs import (
+    _apply_draft_to_project,
+    _set_job_state,
+    _user_prompt_for_prepare,
+    enqueue_prepare_job,
+    run_prepare_job,
+)
+
+
+class SetJobStateTestCase(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(email="u@example.com", password="Password123!", name="U")
+        self.project = Project.objects.create(
+            owner=self.user,
+            name="P",
+            template=Project.TEMPLATE_BLANK,
+            status=Project.STATUS_DRAFT,
+        )
+        self.job = PrepareJob.objects.create(project=self.project, status=PrepareJob.STATUS_QUEUED)
+
+    def test_updates_all_fields(self):
+        started = timezone.now()
+        finished = timezone.now() + timedelta(minutes=1)
+        _set_job_state(
+            job_id=self.job.id,
+            status=PrepareJob.STATUS_RUNNING,
+            phase=PrepareJob.PHASE_DOCS,
+            progress=150,
+            message="msg",
+            error_code="E",
+            started_at=started,
+            finished_at=finished,
+        )
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, PrepareJob.STATUS_RUNNING)
+        self.assertEqual(self.job.phase, PrepareJob.PHASE_DOCS)
+        self.assertEqual(self.job.progress, 100)
+        self.assertEqual(self.job.message, "msg")
+        self.assertEqual(self.job.error_code, "E")
+        self.assertEqual(self.job.started_at, started)
+        self.assertEqual(self.job.finished_at, finished)
+
+    def test_negative_progress_clamped_to_zero(self):
+        _set_job_state(job_id=self.job.id, progress=-5)
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.progress, 0)
+
+    def test_no_updates_when_all_none(self):
+        old_msg = self.job.message
+        _set_job_state(job_id=self.job.id)
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.message, old_msg)
+
+
+class UserPromptForPrepareTestCase(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(email="u2@example.com", password="Password123!", name="U")
+        self.project = Project.objects.create(
+            owner=self.user,
+            name="Nombre",
+            template=Project.TEMPLATE_REPORT,
+            status=Project.STATUS_DRAFT,
+        )
+        ProjectSection.objects.create(project=self.project, title="Sec A", body="")
+        ProjectSection.objects.create(project=self.project, title="Sec B", body="")
+
+    def test_prompt_without_requirements(self):
+        text = _user_prompt_for_prepare(self.project)
+        self.assertIn("Nombre", text)
+        self.assertIn("report", text)
+        self.assertIn("Sec A", text)
+        self.assertIn("Sec B", text)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_prompt_with_requirements_and_attachments(self):
+        req = ProjectRequirements.objects.create(
+            project=self.project,
+            objetivo="obj",
+            contexto="ctx",
+            historias="h",
+            documentos="d",
+            ideas="i",
+            audiencia="aud",
+            tono="formal",
+        )
+        f = SimpleUploadedFile("f.txt", b"x", content_type="text/plain")
+        RequirementAttachment.objects.create(
+            requirements=req,
+            file=f,
+            filename="f.txt",
+            mime_type="text/plain",
+            size_bytes=1,
+        )
+        self.project.refresh_from_db()
+        text = _user_prompt_for_prepare(self.project)
+        self.assertIn("obj", text)
+        self.assertIn("Adjuntos:", text)
+        self.assertIn("f.txt", text)
+
+
+class ApplyDraftTestCase(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(email="u3@example.com", password="Password123!", name="U")
+        self.project = Project.objects.create(
+            owner=self.user,
+            name="P",
+            template=Project.TEMPLATE_BLANK,
+            status=Project.STATUS_DRAFT,
+        )
+
+    def test_no_sections_noop(self):
+        _apply_draft_to_project(self.project, "draft")
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.status, Project.STATUS_DRAFT)
+
+    def test_applies_draft_to_first_section_and_sets_ready(self):
+        ProjectSection.objects.create(project=self.project, title="A", body="")
+        ProjectSection.objects.create(project=self.project, title="B", body="")
+        _apply_draft_to_project(self.project, "  full draft  ")
+        first = ProjectSection.objects.filter(project=self.project).order_by("id").first()
+        self.assertIsNotNone(first)
+        self.assertEqual(first.body, "  full draft  ")
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.status, Project.STATUS_READY)
+        self.assertIn("full draft", self.project.content)
+
+
+class RunPrepareJobTestCase(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(email="u4@example.com", password="Password123!", name="U")
+        self.project = Project.objects.create(
+            owner=self.user,
+            name="P",
+            template=Project.TEMPLATE_BLANK,
+            status=Project.STATUS_DRAFT,
+        )
+        ProjectSection.objects.create(project=self.project, title="S1", body="")
+        self.job = PrepareJob.objects.create(
+            project=self.project,
+            status=PrepareJob.STATUS_QUEUED,
+            reasoning_effort="low",
+        )
+
+    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch("projects.prepare_jobs.reasoning_completion")
+    def test_run_prepare_job_success(self, mock_reasoning):
+        mock_reasoning.return_value = AIProviderResult(text="Borrador IA")
+
+        run_prepare_job(self.job.id)
+
+        self.job.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.job.status, PrepareJob.STATUS_DONE)
+        self.assertEqual(self.job.progress, 100)
+        self.assertEqual(self.project.status, Project.STATUS_READY)
+        self.assertEqual(self.project.content.strip(), "Borrador IA")
+
+    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch("projects.prepare_jobs.reasoning_completion")
+    def test_run_prepare_job_ai_provider_error(self, mock_reasoning):
+        mock_reasoning.side_effect = AIProviderError("AI_DOWN", "down")
+
+        run_prepare_job(self.job.id)
+
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
+        self.assertEqual(self.job.error_code, "AI_DOWN")
+
+    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch("projects.prepare_jobs.reasoning_completion")
+    def test_run_prepare_job_generic_exception(self, mock_reasoning):
+        mock_reasoning.side_effect = RuntimeError("boom")
+
+        run_prepare_job(self.job.id)
+
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
+        self.assertEqual(self.job.error_code, "PROCESSING_FAILED")
+
+    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    def test_run_prepare_job_missing_job_returns_early(self):
+        missing_id = uuid.uuid4()
+        run_prepare_job(missing_id)
+        self.assertFalse(PrepareJob.objects.filter(id=missing_id).exists())
+
+
+class EnqueuePrepareJobTestCase(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(email="u5@example.com", password="Password123!", name="U")
+        self.project = Project.objects.create(
+            owner=self.user,
+            name="P",
+            template=Project.TEMPLATE_BLANK,
+            status=Project.STATUS_DRAFT,
+        )
+        self.job = PrepareJob.objects.create(project=self.project, status=PrepareJob.STATUS_QUEUED)
+
+    @patch("projects.prepare_jobs.threading.Thread")
+    def test_enqueue_starts_daemon_thread(self, mock_thread_cls):
+        mock_thread = MagicMock()
+        mock_thread_cls.return_value = mock_thread
+
+        enqueue_prepare_job(self.job.id)
+
+        mock_thread_cls.assert_called_once()
+        kwargs = mock_thread_cls.call_args.kwargs
+        self.assertTrue(kwargs.get("daemon"))
+        self.assertEqual(kwargs.get("args"), (self.job.id,))
+        mock_thread.start.assert_called_once()

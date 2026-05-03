@@ -63,6 +63,11 @@ class AccountsApiTestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(response.json()["error"]["code"], "INVALID_CREDENTIALS")
 
+    def test_login_unknown_email(self):
+        response = self.login(email="nobody@example.com", password="Password123!")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.json()["error"]["code"], "INVALID_CREDENTIALsS")
+
     def test_login_validation_error(self):
         response = self.client.post("/api/auth/login", {"email": "user@example.com"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

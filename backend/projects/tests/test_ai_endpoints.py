@@ -1,4 +1,5 @@
 import tempfile
+import uuid
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -8,7 +9,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from backend.ai_config import reload_ai_config
-from projects.ai_provider import AIProviderResult, AIProviderStreamChunk
+from projects.ai_provider import AIProviderError, AIProviderResult, AIProviderStreamChunk
 from projects.models import PrepareJob
 
 
@@ -396,3 +397,312 @@ class ProjectAIEndpointsTestCase(TestCase):
         else:
             os.environ["AI_RATE_LIMIT"] = old
         reload_ai_config()
+
+    def _foreign_project_id(self) -> str:
+        other = APIClient()
+        suffix = uuid.uuid4().hex[:10]
+        email = f"foreign_{suffix}@example.com"
+        other.post(
+            "/api/auth/register",
+            {"email": email, "name": "F", "password": "Password123!"},
+            format="json",
+        )
+        tok = other.post(
+            "/api/auth/login",
+            {"email": email, "password": "Password123!"},
+            format="json",
+        ).json()["token"]
+        oc = APIClient()
+        oc.credentials(HTTP_AUTHORIZATION=f"Bearer {tok}")
+        return oc.post("/api/projects", {"name": "Foreign", "template": "blank"}, format="json").json()["project"]["id"]
+
+    def test_ai_endpoints_not_found_for_foreign_project(self):
+        fid = self._foreign_project_id()
+        paths = [
+            ("get", f"/api/projects/{fid}/requirements"),
+            ("get", f"/api/projects/{fid}/requirements/status"),
+            ("post", f"/api/projects/{fid}/requirements/autofill"),
+            ("post", f"/api/projects/{fid}/prepare"),
+            ("get", f"/api/projects/{fid}/prepare/status"),
+            ("get", f"/api/projects/{fid}/prepare/events"),
+            ("get", f"/api/projects/{fid}/ai/messages"),
+            ("post", f"/api/projects/{fid}/ai/messages"),
+            ("post", f"/api/projects/{fid}/ai/document-selection"),
+            ("get", f"/api/projects/{fid}/ai/messages/events"),
+        ]
+        for method, path in paths:
+            if method == "get":
+                if "events" in path:
+                    res = self.auth.get(path, HTTP_ACCEPT="text/event-stream")
+                else:
+                    res = self.auth.get(path)
+            else:
+                payload = (
+                    {"attachmentIds": [str(uuid.uuid4())], "mergeMode": "suggest"}
+                    if "autofill" in path
+                    else {"prompt": "x", "scope": {"mode": "document"}}
+                    if "document-selection" not in path
+                    else {"selectedText": "t", "action": "improve", "context": {}}
+                )
+                res = self.auth.post(path, payload, format="json")
+            self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND, msg=path)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_attachment_post_missing_file(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(f"/api/projects/{pid}/requirements/attachments", {}, format="multipart")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res.json()["error"]["code"], "VALIDATION_ERROR")
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_attachment_post_file_too_large(self):
+        project = self.create_project()
+        pid = project["id"]
+        huge = SimpleUploadedFile(
+            "big.pdf",
+            b"x" * (10 * 1024 * 1024 + 1),
+            content_type="application/pdf",
+        )
+        res = self.auth.post(f"/api/projects/{pid}/requirements/attachments", {"file": huge}, format="multipart")
+        self.assertEqual(res.status_code, status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+        self.assertEqual(res.json()["error"]["code"], "FILE_TOO_LARGE")
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_attachment_post_unsupported_media(self):
+        project = self.create_project()
+        pid = project["id"]
+        bad = SimpleUploadedFile("x.html", b"<html/>", content_type="text/html")
+        res = self.auth.post(f"/api/projects/{pid}/requirements/attachments", {"file": bad}, format="multipart")
+        self.assertEqual(res.status_code, status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
+        self.assertEqual(res.json()["error"]["code"], "UNSUPPORTED_MEDIA")
+
+    def test_attachment_delete_not_found(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.delete(f"/api/projects/{pid}/requirements/attachments/{uuid.uuid4()}")
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_attachment_content_invalid_mode(self):
+        project = self.create_project()
+        pid = project["id"]
+        up = self.auth.post(
+            f"/api/projects/{pid}/requirements/attachments",
+            {"file": SimpleUploadedFile("a.txt", b"hi", content_type="text/plain")},
+            format="multipart",
+        )
+        att_id = up.json()["attachment"]["id"]
+        res = self.auth.get(f"/api/projects/{pid}/requirements/attachments/{att_id}/content?mode=bad")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_attachment_content_invalid_max_chars(self):
+        project = self.create_project()
+        pid = project["id"]
+        up = self.auth.post(
+            f"/api/projects/{pid}/requirements/attachments",
+            {"file": SimpleUploadedFile("a.txt", b"hi", content_type="text/plain")},
+            format="multipart",
+        )
+        att_id = up.json()["attachment"]["id"]
+        res = self.auth.get(f"/api/projects/{pid}/requirements/attachments/{att_id}/content?maxChars=nan")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_requirements_get_not_found_when_missing(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.get(f"/api/projects/{pid}/requirements")
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(res.json()["error"]["code"], "REQUIREMENTS_NOT_FOUND")
+
+    def test_autofill_validation_attachment_ids_not_list(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(f"/api/projects/{pid}/requirements/autofill", {"attachmentIds": "x"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_autofill_validation_merge_mode(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/requirements/autofill",
+            {"attachmentIds": ["00000000-0000-0000-0000-000000000001"], "mergeMode": "bad"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_autofill_no_valid_attachments(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/requirements/autofill",
+            {"attachmentIds": [str(uuid.uuid4())], "mergeMode": "suggest"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_autofill_merge_overwrite_empty_keeps_nonempty_fields(self):
+        project = self.create_project()
+        pid = project["id"]
+        self.auth.put(
+            f"/api/projects/{pid}/requirements",
+            {"objetivo": "Obj fijo", "contexto": "Ctx fijo", "historias": "H"},
+            format="json",
+        )
+        up = self.auth.post(
+            f"/api/projects/{pid}/requirements/attachments",
+            {"file": SimpleUploadedFile("src.md", b"texto largo " * 50, content_type="text/markdown")},
+            format="multipart",
+        )
+        att_id = up.json()["attachment"]["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/requirements/autofill",
+            {"attachmentIds": [att_id], "mergeMode": "overwrite_empty"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        data = res.json()
+        self.assertEqual(data["objetivo"], "Obj fijo")
+        self.assertEqual(data["contexto"], "Ctx fijo")
+
+    def test_prepare_status_not_found(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.get(f"/api/projects/{pid}/prepare/status")
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(res.json()["error"]["code"], "PROCESSING_NOT_FOUND")
+
+    def test_prepare_events_snapshot_failed(self):
+        project = self.create_project()
+        pid = project["id"]
+        self.auth.put(f"/api/projects/{pid}/requirements", {"objetivo": "O", "contexto": "C"}, format="json")
+        with patch("projects.ai_views.enqueue_prepare_job"):
+            r1 = self.auth.post(f"/api/projects/{pid}/prepare", format="json")
+            job_id = r1.json()["job"]["id"]
+        PrepareJob.objects.filter(id=job_id).update(
+            status=PrepareJob.STATUS_FAILED,
+            progress=80,
+            message="Error",
+            error_code="X",
+        )
+        sse = self.auth.get(f"/api/projects/{pid}/prepare/events", HTTP_ACCEPT="text/event-stream")
+        first = next(iter(sse.streaming_content)).decode("utf-8")
+        self.assertIn("event: failed", first)
+
+    def test_prepare_events_snapshot_cancelled(self):
+        project = self.create_project()
+        pid = project["id"]
+        self.auth.put(f"/api/projects/{pid}/requirements", {"objetivo": "O", "contexto": "C"}, format="json")
+        with patch("projects.ai_views.enqueue_prepare_job"):
+            r1 = self.auth.post(f"/api/projects/{pid}/prepare", format="json")
+            job_id = r1.json()["job"]["id"]
+        PrepareJob.objects.filter(id=job_id).update(status=PrepareJob.STATUS_CANCELLED, progress=50)
+        sse = self.auth.get(f"/api/projects/{pid}/prepare/events", HTTP_ACCEPT="text/event-stream")
+        first = next(iter(sse.streaming_content)).decode("utf-8")
+        self.assertIn("event: failed", first)
+
+    def test_ai_messages_list_ok(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.get(f"/api/projects/{pid}/ai/messages")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.json()["messages"], [])
+
+    def test_ai_messages_post_empty_prompt(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/messages",
+            {"prompt": "  ", "scope": {"mode": "document"}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_ai_messages_post_invalid_scope_mode(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/messages",
+            {"prompt": "hi", "scope": {"mode": "invalid"}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res.json()["error"]["code"], "AI_MESSAGE_INVALID_SCOPE")
+
+    def test_ai_messages_stream_provider_error(self):
+        project = self.create_project()
+        pid = project["id"]
+
+        def _raise_provider(**kwargs):
+            raise AIProviderError("PROV_ERR", "e")
+
+        with patch("projects.ai_views.chat_completion_stream", new=_raise_provider):
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/messages?stream=1",
+                {"prompt": "Hola", "scope": {"mode": "document"}},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            body = b"".join(res.streaming_content).decode("utf-8")
+        self.assertIn("message_failed", body)
+        self.assertIn("PROV_ERR", body)
+        from projects.models import AIMessage
+
+        msg = AIMessage.objects.order_by("-created_at").first()
+        self.assertEqual(msg.status, AIMessage.STATUS_FAILED)
+        self.assertEqual(msg.error_code, "PROV_ERR")
+
+    def test_ai_document_selection_empty_selected_text(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/document-selection",
+            {"selectedText": "  ", "action": "improve", "context": {}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_ai_document_selection_invalid_action(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/document-selection",
+            {"selectedText": "x", "action": "nope", "context": {}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_ai_document_selection_custom_without_instruction(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/document-selection",
+            {"selectedText": "x", "action": "custom", "context": {}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_ai_document_selection_context_not_object(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/document-selection",
+            {"selectedText": "x", "action": "improve", "context": "not-a-dict"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_ai_document_selection_empty_replacement(self):
+        project = self.create_project()
+        pid = project["id"]
+        with patch("projects.ai_messages.chat_completion") as chat:
+            chat.return_value = AIProviderResult(text="   ")
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/document-selection",
+                {"selectedText": "orig", "action": "improve", "context": {}},
+                format="json",
+            )
+        self.assertEqual(res.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(res.json()["error"]["code"], "AI_PROVIDER_ERROR")

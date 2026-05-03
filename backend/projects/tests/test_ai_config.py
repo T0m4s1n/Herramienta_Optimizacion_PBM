@@ -1,8 +1,18 @@
 import tempfile
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
-from backend.ai_config import ConfigError, EnvVar, load_ai_config
+from backend.ai_config import (
+    ConfigError,
+    EnvVar,
+    _parse_float,
+    _parse_int,
+    _parse_url,
+    get_ai_config,
+    load_ai_config,
+    reload_ai_config,
+)
 
 
 class AIConfigTestCase(TestCase):
@@ -90,3 +100,79 @@ class AIConfigTestCase(TestCase):
             )
             self.assertEqual(cfg.rate_limit_per_min, 120)
             self.assertEqual(cfg.max_tokens, 4096)
+
+    def test_parse_int_invalid_text(self):
+        with self.assertRaises(ConfigError) as ctx:
+            _parse_int("N", "abc")
+        self.assertIn("integer", str(ctx.exception).lower())
+
+    def test_parse_float_invalid_text(self):
+        with self.assertRaises(ConfigError) as ctx:
+            _parse_float("N", "x")
+        self.assertIn("float", str(ctx.exception).lower())
+
+    def test_parse_url_invalid_scheme(self):
+        with self.assertRaises(ConfigError):
+            _parse_url(EnvVar.AI_API_URL, "ftp://example.com")
+
+    def test_parse_url_empty(self):
+        with self.assertRaises(ConfigError):
+            _parse_url(EnvVar.AI_API_URL, "")
+
+    def test_invalid_prepare_reasoning_effort(self):
+        with tempfile.TemporaryDirectory() as td:
+            base_dir = Path(td)
+            env = {
+                EnvVar.ENVIRONMENT: "development",
+                EnvVar.AI_API_KEY: "k",
+                EnvVar.AI_API_URL: "https://example.com/v1",
+                EnvVar.AI_MODEL_NAME: "m",
+                EnvVar.AI_TIMEOUT: "1000",
+                EnvVar.AI_RATE_LIMIT: "10",
+                EnvVar.AI_MAX_TOKENS: "10",
+                EnvVar.AI_TEMPERATURE: "0.2",
+                EnvVar.AI_PREPARE_REASONING_EFFORT: "ultra",
+            }
+            with self.assertRaises(ConfigError) as ctx:
+                load_ai_config(base_dir=base_dir, environ=env)
+            self.assertIn("AI_PREPARE_REASONING_EFFORT", str(ctx.exception))
+
+    def test_invalid_environment(self):
+        with tempfile.TemporaryDirectory() as td:
+            base_dir = Path(td)
+            env = {
+                EnvVar.ENVIRONMENT: "prod",
+                EnvVar.AI_API_KEY: "k",
+                EnvVar.AI_API_URL: "https://example.com/v1",
+                EnvVar.AI_MODEL_NAME: "m",
+                EnvVar.AI_TIMEOUT: "1000",
+                EnvVar.AI_RATE_LIMIT: "10",
+                EnvVar.AI_MAX_TOKENS: "10",
+                EnvVar.AI_TEMPERATURE: "0.2",
+            }
+            with self.assertRaises(ConfigError) as ctx:
+                load_ai_config(base_dir=base_dir, environ=env)
+            self.assertIn("ENVIRONMENT", str(ctx.exception))
+
+
+class GetAIConfigCacheTestCase(TestCase):
+    def tearDown(self):
+        reload_ai_config()
+
+    def test_get_ai_config_returns_cached_when_auto_reload_false(self):
+        reload_ai_config()
+        first = get_ai_config(auto_reload=False)
+        second = get_ai_config(auto_reload=False)
+        self.assertIs(first, second)
+
+    @patch("backend.ai_config._dotenv_mtimes")
+    def test_get_ai_config_reload_when_mtimes_change(self, mock_mtimes):
+        mock_mtimes.side_effect = [(1.0, None), (1.0, None), (99.0, None), (99.0, None)]
+        reload_ai_config()
+        calls_after_reload = mock_mtimes.call_count
+        self.assertGreaterEqual(calls_after_reload, 1)
+        cfg1 = get_ai_config(auto_reload=True)
+        self.assertIsNotNone(cfg1.api_key)
+        cfg2 = get_ai_config(auto_reload=True)
+        self.assertIsNotNone(cfg2.api_key)
+        self.assertGreater(mock_mtimes.call_count, calls_after_reload)

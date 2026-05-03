@@ -115,6 +115,13 @@ class ProjectsApiTestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
 
+    def test_update_project_invalid_template(self):
+        created = self.auth.post("/api/projects", {"name": "P1", "template": "blank"}, format="json").json()["project"]
+        project_id = created["id"]
+        response = self.auth.patch(f"/api/projects/{project_id}", {"template": "not-a-template"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
     def test_update_project_invalid_sections_payload(self):
         created = self.auth.post("/api/projects", {"name": "P1", "template": "blank"}, format="json").json()["project"]
         project_id = created["id"]
