@@ -38,6 +38,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+/backend/db.sqlite3
 
 # local backend notes/spec docs (avoid accidental commits)
 BACKEND_API_POINTS*.txt

@@ -1,4 +1,4 @@
-const DEFAULT_API_BASE = 'https://impartial-cooperation-production-3e2b.up.railway.app'
+const DEFAULT_API_BASE = 'http://127.0.0.1:8000'
 const TOKEN_KEY = 'wordy_api_token_v1'
 
 export type ApiErrorCode =
