@@ -5,6 +5,16 @@
 - `frontend/` — Next.js 16.2.4 (App Router), Tailwind v4, `@/*` alias → `frontend/*`
 - `backend/` — Django 5.1 + DRF 3.15, two Django apps: `accounts` (auth) and `projects` (core business + AI)
 
+## Agent skills para desarrollo
+
+- Este repo incluye skills en `.agents/skills/` para acelerar tareas comunes durante el desarrollo.
+- Al iniciar una tarea, prioriza elegir una skill según el tipo de trabajo:
+  - Frontend/UI: `frontend-design`, `shadcn`, `ui-ux-pro-max`, `next-best-practices`
+  - Backend/API: `django-patterns`, `api-design-principles`
+  - Descubrimiento y diseño: `brainstorming`, `extract-design-system`, `find-skills`
+  - Documentos Office: `docx`, `xlsx`
+- Si una tarea no encaja con una skill específica, usa flujo normal y documenta decisiones clave en PR/commits.
+
 ## Dev commands
 
 ```bash

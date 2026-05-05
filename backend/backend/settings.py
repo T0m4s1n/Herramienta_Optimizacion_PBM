@@ -55,7 +55,19 @@ if "test" in sys.argv:
 
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,.railway.app").split(",") if h.strip()]
 
-CORS_ALLOWED_ORIGINS = [o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
+_default_cors = "http://localhost:3000,https://herramientaoptimizacionpbm-production.up.railway.app"
+CORS_ALLOWED_ORIGINS = [o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", _default_cors).split(",") if o.strip()]
+GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+GITHUB_OAUTH_CLIENT_ID = os.getenv("GITHUB_OAUTH_CLIENT_ID", "").strip()
+GITHUB_OAUTH_CLIENT_SECRET = os.getenv("GITHUB_OAUTH_CLIENT_SECRET", "").strip()
+_default_oauth_redirects = (
+    "http://localhost:3000/auth/callback,"
+    "https://herramientaoptimizacionpbm-production.up.railway.app/auth/callback"
+)
+OAUTH_REDIRECT_URIS = [
+    u.strip() for u in os.getenv("OAUTH_REDIRECT_URIS", _default_oauth_redirects).split(",") if u.strip()
+]
 
 # Application definition
 

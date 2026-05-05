@@ -15,10 +15,11 @@ const GithubIcon = ({ className }: { className?: string }) => (
 )
 import { useAuth } from '@/lib/AuthContext'
 import { useRouter } from 'next/navigation'
-import { cn, isLocalhost } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import Link from 'next/link'
 import GranularBackground from '@/components/GranularBackground'
 import { loginWithPassword } from '@/lib/authAccounts'
+import { startGithubOAuth, startGoogleOAuth } from '@/lib/oauthRedirect'
 
 const loginSchema = z.object({
   email: z.string().email('Correo electrónico inválido'),
@@ -30,15 +31,10 @@ type LoginValues = z.infer<typeof loginSchema>
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [isDevHost, setIsDevHost] = useState(false)
   const [resetOkBanner, setResetOkBanner] = useState(false)
   const [deletedOkBanner, setDeletedOkBanner] = useState(false)
   const { login } = useAuth()
   const router = useRouter()
-
-  useEffect(() => {
-    setIsDevHost(isLocalhost())
-  }, [])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -83,9 +79,22 @@ export default function LoginPage() {
     router.push(nextAfterLogin)
   }
 
-  const devSocialLogin = (provider: 'google' | 'github') => {
-    if (!isDevHost) return
-    setError('root', { message: `Login con ${provider} no disponible en esta versión.` })
+  const runSocialLogin = (provider: 'google' | 'github') => {
+    clearErrors('root')
+    const next =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('next') || undefined
+        : undefined
+    const ok =
+      provider === 'google' ? startGoogleOAuth(next) : startGithubOAuth(next)
+    if (!ok) {
+      setError('root', {
+        message:
+          provider === 'google'
+            ? 'Google OAuth no está configurado en el frontend (NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID).'
+            : 'GitHub OAuth no está configurado en el frontend (NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID).',
+      })
+    }
   }
 
   return (
@@ -111,10 +120,9 @@ export default function LoginPage() {
           <div className="space-y-4 mb-8">
             <button
               type="button"
-              onClick={() => devSocialLogin('google')}
-              disabled={!isDevHost}
-              title={isDevHost ? 'Simulación de login en localhost' : 'OAuth en producción (pendiente)'}
-              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => runSocialLogin('google')}
+              title="Iniciar sesión con Google"
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
               <svg className="h-5 w-5" viewBox="0 0 24 24">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
@@ -126,10 +134,9 @@ export default function LoginPage() {
             </button>
             <button
               type="button"
-              onClick={() => devSocialLogin('github')}
-              disabled={!isDevHost}
-              title={isDevHost ? 'Simulación de login en localhost' : 'OAuth en producción (pendiente)'}
-              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => runSocialLogin('github')}
+              title="Iniciar sesión con GitHub"
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
               <GithubIcon className="h-5 w-5" />
               GitHub

@@ -22,6 +22,26 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
 
+class SocialLoginSerializer(serializers.Serializer):
+    provider = serializers.ChoiceField(choices=("google", "github"))
+    idToken = serializers.CharField(required=False, allow_blank=False)
+    accessToken = serializers.CharField(required=False, allow_blank=False)
+
+    def validate(self, attrs):
+        provider = attrs.get("provider")
+        if provider == "google" and not attrs.get("idToken"):
+            raise serializers.ValidationError({"idToken": "This field is required for Google login."})
+        if provider == "github" and not attrs.get("accessToken"):
+            raise serializers.ValidationError({"accessToken": "This field is required for GitHub login."})
+        return attrs
+
+
+class OAuthExchangeSerializer(serializers.Serializer):
+    provider = serializers.ChoiceField(choices=("google", "github"))
+    code = serializers.CharField()
+    redirectUri = serializers.URLField()
+
+
 class PreferencesSerializer(serializers.ModelSerializer):
     weeklyDigest = serializers.BooleanField(source="weekly_digest")
 

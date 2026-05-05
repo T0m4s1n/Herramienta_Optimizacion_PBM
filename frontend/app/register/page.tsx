@@ -1,17 +1,18 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
 import { motion } from 'framer-motion'
 import { ArrowLeft, Check, Eye, EyeOff, Loader2 } from 'lucide-react'
-import { cn, isLocalhost } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/AuthContext'
 import GranularBackground from '@/components/GranularBackground'
 import { registerStoredAccount } from '@/lib/authAccounts'
+import { startGoogleOAuth } from '@/lib/oauthRedirect'
 import { securePasswordSchema } from '@/lib/passwordPolicy'
 
 const registerSchema = z.object({
@@ -31,13 +32,8 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [focusedField, setFocusedField] = useState<string | null>(null)
-  const [isDevHost, setIsDevHost] = useState(false)
   const { login } = useAuth()
   const router = useRouter()
-
-  useEffect(() => {
-    setIsDevHost(isLocalhost())
-  }, [])
 
   const {
     register,
@@ -70,9 +66,13 @@ export default function RegisterPage() {
     router.push('/proyectos/nuevo')
   }
 
-  const devGoogleRegister = () => {
-    if (!isDevHost) return
-    setError('root', { message: 'Registro con Google no disponible en esta versión.' })
+  const registerWithGoogle = () => {
+    if (!startGoogleOAuth('/proyectos/nuevo')) {
+      setError('root', {
+        message:
+          'Google OAuth no está configurado en el frontend (NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID).',
+      })
+    }
   }
 
   const features = [
@@ -139,13 +139,17 @@ export default function RegisterPage() {
               </div>
 
               <div className="mt-8 space-y-6">
+                {errors.root && (
+                  <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-center text-xs font-semibold text-red-700">
+                    {errors.root.message}
+                  </p>
+                )}
                 {/* Google Auth */}
                 <button
                   type="button"
-                  onClick={devGoogleRegister}
-                  disabled={!isDevHost}
-                  title={isDevHost ? 'Simulación de registro en localhost' : 'OAuth en producción (pendiente)'}
-                  className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-300 py-3 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={registerWithGoogle}
+                  title="Registrarse o entrar con Google"
+                  className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-300 py-3 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50"
                 >
                   <svg className="h-5 w-5" viewBox="0 0 24 24">
                     <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
