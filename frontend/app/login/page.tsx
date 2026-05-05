@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
 import { motion } from 'framer-motion'
-import { Eye, EyeOff, Rocket, Loader2, ArrowRight } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, Loader2, Rocket, Sparkles } from 'lucide-react'
 
 // Custom GitHub Icon since it might not be exported as 'Github' in some versions
 const GithubIcon = ({ className }: { className?: string }) => (
@@ -253,32 +253,25 @@ export default function LoginPage() {
               La herramienta definitiva que combina simplicidad con potencia. 
               Organiza, colabora y escala tus proyectos como nunca antes.
             </p>
-            
-            <div className="grid grid-cols-2 gap-8 mb-12">
-              <div className="space-y-2">
-                <p className="text-3xl font-bold text-white">99.9%</p>
-                <p className="text-sm text-white/50">Tiempo de actividad garantizado</p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-3xl font-bold text-white">24/7</p>
-                <p className="text-sm text-white/50">Soporte experto dedicado</p>
-              </div>
-            </div>
 
-            <Link 
-              href="/explorar" 
-              className="group inline-flex items-center gap-3 text-white font-bold transition-all hover:text-primary"
-            >
-              <span className="border-b-2 border-white group-hover:border-primary pb-1 transition-colors">
-                Explora el ecosistema
-              </span>
-              <motion.div
-                animate={{ x: [0, 5, 0] }}
-                transition={{ duration: 1.5, repeat: Infinity }}
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.35 }}>
+              <Link
+                href="/explorar"
+                className={cn(
+                  'group/eco relative inline-flex items-center gap-3 overflow-hidden rounded-2xl px-6 py-3.5',
+                  'border border-white/15 bg-white/[0.07] font-semibold text-white shadow-lg shadow-black/25',
+                  'backdrop-blur-md transition-all hover:border-primary/45 hover:bg-white/[0.12] hover:text-primary',
+                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+                )}
               >
-                <ArrowRight className="h-6 w-6" />
-              </motion.div>
-            </Link>
+                <Sparkles className="h-4 w-4 text-primary opacity-90 transition-transform group-hover/eco:rotate-12" aria-hidden />
+                <span className="tracking-wide">Explora cómo otros usan Wordy</span>
+                <motion.span className="text-primary transition-transform group-hover/eco:translate-x-1" aria-hidden>
+                  <ArrowRight className="h-5 w-5" />
+                </motion.span>
+                <span className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-r from-transparent via-white/[0.07] to-transparent opacity-0 transition-opacity group-hover/eco:opacity-100" />
+              </Link>
+            </motion.div>
           </motion.div>
         </div>
 
