@@ -689,17 +689,24 @@ const renderedPageCount = Math.max(1, pagedSectionBlocks.length)
 const pageCanvasMinHeight =
  Math.max(1, renderedPageCount) * pageHeightPx + Math.max(0, renderedPageCount - 1) * PAGE_GAP_PX
 
-useEffect(() => {
- const saved = lastCursorRef.current
- if (!saved) return
- const key = `${saved.sectionId}__${saved.blockIndex}`
- const el = sectionBlockEditorRefs.current[key]
- if (!el) return
- const raf = window.requestAnimationFrame(() => {
-  setCaretOffsetInElement(el, saved.offset)
- })
- return () => window.cancelAnimationFrame(raf)
-}, [repaginationVersion, pagedSectionBlocks])
+ /** Firma estable (string) para re-ejecutar el caret tras repaginar sin deps de tamaño inconsistente durante HMR. */
+ const caretLayoutSig = useMemo(
+  () =>
+   `${repaginationVersion}|${pagedSectionBlocks.map((pg) => pg.map((b) => b.virtualKey).join('|')).join('¶')}`,
+  [repaginationVersion, pagedSectionBlocks]
+ )
+
+ useEffect(() => {
+  const saved = lastCursorRef.current
+  if (!saved) return
+  const key = `${saved.sectionId}__${saved.blockIndex}`
+  const el = sectionBlockEditorRefs.current[key]
+  if (!el) return
+  const raf = window.requestAnimationFrame(() => {
+   setCaretOffsetInElement(el, saved.offset)
+  })
+  return () => window.cancelAnimationFrame(raf)
+ }, [caretLayoutSig])
 
  const updateSection = (id: string, patch: Partial<Pick<ProjectSection, 'title' | 'body'>>) => {
   setSections((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))
