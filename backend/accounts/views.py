@@ -1,6 +1,7 @@
 import secrets
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -18,6 +19,7 @@ from .serializers import (
     LoginSerializer,
     MeResponseSerializer,
     OkResponseSerializer,
+    OAuthExchangeSerializer,
     PreferencesSerializer,
     ProfileUpdateSerializer,
     RegisterResponseSerializer,
@@ -26,7 +28,16 @@ from .serializers import (
     ResetRequestResponseSerializer,
     ResetRequestSerializer,
     ResetValidateResponseSerializer,
+    SocialLoginSerializer,
     UserPublicSerializer,
+)
+from .social_auth import (
+    SocialIdentity,
+    exchange_github_access_token,
+    exchange_google_authorization_code,
+    fetch_github_identity,
+    is_network_error,
+    verify_google_id_token,
 )
 
 
@@ -39,6 +50,33 @@ def new_session(user: User):
     expires_at = timezone.now() + timedelta(days=7)
     Session.objects.create(token=token, user=user, expires_at=expires_at)
     return token
+
+
+def _social_login_from_identity(identity: SocialIdentity):
+    with transaction.atomic():
+        user = User.objects.filter(email=identity.email).first()
+        if user is None:
+            user = User.objects.create_user(
+                email=identity.email,
+                password=None,
+                name=identity.name,
+                avatar_url=identity.avatar_url,
+            )
+            Preferences.objects.get_or_create(user=user)
+        else:
+            updated = False
+            if identity.avatar_url and not user.avatar_url:
+                user.avatar_url = identity.avatar_url
+                updated = True
+            if identity.name and not user.name:
+                user.name = identity.name
+                updated = True
+            if updated:
+                user.save()
+
+        token = new_session(user=user)
+
+    return Response({"user": UserPublicSerializer(user).data, "token": token}, status=status.HTTP_200_OK)
 
 
 class RegisterView(APIView):
@@ -88,13 +126,114 @@ class LoginView(APIView):
         try:
             user = User.objects.get(email=email)
         except User.DoesNotExist:
-            return error_response("INVALID_CREDENTIALsS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
+            return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
 
         if not user.check_password(password):
             return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
 
         token = new_session(user=user)
         return Response({"user": UserPublicSerializer(user).data, "token": token}, status=status.HTTP_200_OK)
+
+
+class SocialLoginView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        operation_id="auth_social_login",
+        request=SocialLoginSerializer,
+        responses={200: LoginResponseSerializer},
+    )
+    def post(self, request):
+        serializer = SocialLoginSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        provider = serializer.validated_data["provider"]
+        try:
+            if provider == "google":
+                expected_client_id = (getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "") or "").strip()
+                if not expected_client_id:
+                    return error_response(
+                        "PROVIDER_NOT_ENABLED",
+                        "Google login is not configured on the server",
+                        status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
+                identity = verify_google_id_token(
+                    serializer.validated_data["idToken"],
+                    expected_client_id=expected_client_id,
+                )
+            else:
+                identity = fetch_github_identity(serializer.validated_data["accessToken"])
+        except ValueError:
+            return error_response("SOCIAL_AUTH_FAILED", "Invalid social login token", status.HTTP_401_UNAUTHORIZED)
+        except Exception as err:
+            if is_network_error(err):
+                return error_response(
+                    "SOCIAL_PROVIDER_UNAVAILABLE",
+                    "Social provider is temporarily unavailable",
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            return error_response("SOCIAL_AUTH_FAILED", "Social login failed", status.HTTP_401_UNAUTHORIZED)
+
+        return _social_login_from_identity(identity)
+
+
+class OAuthExchangeView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        operation_id="auth_oauth_exchange",
+        request=OAuthExchangeSerializer,
+        responses={200: LoginResponseSerializer},
+    )
+    def post(self, request):
+        serializer = OAuthExchangeSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        redirect_uri = str(serializer.validated_data["redirectUri"]).strip()
+        allowed = getattr(settings, "OAUTH_REDIRECT_URIS", []) or []
+        if redirect_uri not in allowed:
+            return error_response("INVALID_REDIRECT", "Redirect URI is not allowed", status.HTTP_400_BAD_REQUEST)
+
+        provider = serializer.validated_data["provider"]
+        code = serializer.validated_data["code"]
+
+        try:
+            if provider == "google":
+                client_id = (getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "") or "").strip()
+                client_secret = (getattr(settings, "GOOGLE_OAUTH_CLIENT_SECRET", "") or "").strip()
+                if not client_id or not client_secret:
+                    return error_response(
+                        "PROVIDER_NOT_ENABLED",
+                        "Google OAuth is not fully configured on the server",
+                        status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
+                id_token = exchange_google_authorization_code(code, redirect_uri, client_id, client_secret)
+                identity = verify_google_id_token(id_token, expected_client_id=client_id)
+            else:
+                client_id = (getattr(settings, "GITHUB_OAUTH_CLIENT_ID", "") or "").strip()
+                client_secret = (getattr(settings, "GITHUB_OAUTH_CLIENT_SECRET", "") or "").strip()
+                if not client_id or not client_secret:
+                    return error_response(
+                        "PROVIDER_NOT_ENABLED",
+                        "GitHub OAuth is not fully configured on the server",
+                        status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
+                access_token = exchange_github_access_token(code, redirect_uri, client_id, client_secret)
+                identity = fetch_github_identity(access_token)
+        except ValueError:
+            return error_response("SOCIAL_AUTH_FAILED", "OAuth code exchange failed", status.HTTP_401_UNAUTHORIZED)
+        except Exception as err:
+            if is_network_error(err):
+                return error_response(
+                    "SOCIAL_PROVIDER_UNAVAILABLE",
+                    "Social provider is temporarily unavailable",
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            return error_response("SOCIAL_AUTH_FAILED", "OAuth login failed", status.HTTP_401_UNAUTHORIZED)
+
+        return _social_login_from_identity(identity)
 
 
 class MeView(APIView):

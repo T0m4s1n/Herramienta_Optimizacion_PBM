@@ -28,6 +28,33 @@ export async function registerStoredAccount(input: {
   }
 }
 
+export async function exchangeOAuthCode(input: {
+  provider: 'google' | 'github'
+  code: string
+  redirectUri: string
+}): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; reason: 'SOCIAL_AUTH_FAILED' | 'PROVIDER_NOT_ENABLED' | 'UNKNOWN' }> {
+  try {
+    const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/oauth/exchange', {
+      method: 'POST',
+      auth: false,
+      body: JSON.stringify({
+        provider: input.provider,
+        code: input.code,
+        redirectUri: input.redirectUri,
+      }),
+    })
+    return { ok: true, user: data.user, token: data.token }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'PROVIDER_NOT_ENABLED') {
+      return { ok: false, reason: 'PROVIDER_NOT_ENABLED' }
+    }
+    if (err instanceof ApiError && err.code === 'SOCIAL_AUTH_FAILED') {
+      return { ok: false, reason: 'SOCIAL_AUTH_FAILED' }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
+}
+
 export async function loginWithPassword(input: {
   email: string
   password: string

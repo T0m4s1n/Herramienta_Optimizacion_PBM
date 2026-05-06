@@ -1,8 +1,10 @@
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
+from unittest.mock import patch
 
 from accounts.models import PasswordResetToken, Preferences, Session, User
+from accounts.social_auth import SocialIdentity
 from projects.models import Project
 
 
@@ -24,6 +26,9 @@ class AccountsApiTestCase(TestCase):
             {"email": email, "password": password},
             format="json",
         )
+
+    def social_login(self, payload: dict):
+        return self.client.post("/api/auth/social-login", payload, format="json")
 
     def auth_client(self, token: str):
         client = APIClient()
@@ -66,12 +71,128 @@ class AccountsApiTestCase(TestCase):
     def test_login_unknown_email(self):
         response = self.login(email="nobody@example.com", password="Password123!")
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
-        self.assertEqual(response.json()["error"]["code"], "INVALID_CREDENTIALsS")
+        self.assertEqual(response.json()["error"]["code"], "INVALID_CREDENTIALS")
 
     def test_login_validation_error(self):
         response = self.client.post("/api/auth/login", {"email": "user@example.com"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+    @patch("accounts.views.verify_google_id_token")
+    def test_social_login_google_ok_creates_user(self, mock_google_verify):
+        mock_google_verify.return_value = SocialIdentity(
+            email="social@example.com",
+            name="Social User",
+            avatar_url="https://example.com/a.png",
+        )
+        with self.settings(GOOGLE_OAUTH_CLIENT_ID="google-client-id.apps.googleusercontent.com"):
+            response = self.social_login({"provider": "google", "idToken": "fake-token"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.json()
+        self.assertEqual(data["user"]["email"], "social@example.com")
+        self.assertTrue(User.objects.filter(email="social@example.com").exists())
+        self.assertTrue(Session.objects.filter(token=data["token"]).exists())
+        self.assertTrue(Preferences.objects.filter(user__email="social@example.com").exists())
+
+    def test_social_login_google_not_enabled(self):
+        response = self.social_login({"provider": "google", "idToken": "fake-token"})
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.json()["error"]["code"], "PROVIDER_NOT_ENABLED")
+
+    @patch("accounts.views.verify_google_id_token")
+    def test_social_login_google_bad_token(self, mock_google_verify):
+        mock_google_verify.side_effect = ValueError("invalid")
+        with self.settings(GOOGLE_OAUTH_CLIENT_ID="google-client-id.apps.googleusercontent.com"):
+            response = self.social_login({"provider": "google", "idToken": "bad-token"})
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.json()["error"]["code"], "SOCIAL_AUTH_FAILED")
+
+    @patch("accounts.views.fetch_github_identity")
+    def test_social_login_github_ok_existing_user(self, mock_github):
+        self.register(email="existing@example.com")
+        mock_github.return_value = SocialIdentity(
+            email="existing@example.com",
+            name="Existing User",
+            avatar_url="https://example.com/avatar.png",
+        )
+        response = self.social_login({"provider": "github", "accessToken": "gho_token"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["user"]["email"], "existing@example.com")
+        self.assertEqual(User.objects.filter(email="existing@example.com").count(), 1)
+
+    def test_social_login_validation_error(self):
+        response = self.social_login({"provider": "github"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_oauth_exchange_invalid_redirect(self):
+        with self.settings(
+            GOOGLE_OAUTH_CLIENT_ID="cid",
+            GOOGLE_OAUTH_CLIENT_SECRET="sec",
+            OAUTH_REDIRECT_URIS=["http://localhost:3000/auth/callback"],
+        ):
+            response = self.client.post(
+                "/api/auth/oauth/exchange",
+                {
+                    "provider": "google",
+                    "code": "x",
+                    "redirectUri": "http://evil.example/auth/callback",
+                },
+                format="json",
+            )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["error"]["code"], "INVALID_REDIRECT")
+
+    @patch("accounts.views.verify_google_id_token")
+    @patch("accounts.views.exchange_google_authorization_code")
+    def test_oauth_exchange_google_ok(self, mock_exchange, mock_verify):
+        mock_exchange.return_value = "id-token"
+        mock_verify.return_value = SocialIdentity(email="g@example.com", name="G User", avatar_url=None)
+        with self.settings(
+            GOOGLE_OAUTH_CLIENT_ID="cid.apps.googleusercontent.com",
+            GOOGLE_OAUTH_CLIENT_SECRET="secret",
+            OAUTH_REDIRECT_URIS=["http://localhost:3000/auth/callback"],
+        ):
+            response = self.client.post(
+                "/api/auth/oauth/exchange",
+                {
+                    "provider": "google",
+                    "code": "auth-code",
+                    "redirectUri": "http://localhost:3000/auth/callback",
+                },
+                format="json",
+            )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["user"]["email"], "g@example.com")
+        self.assertTrue(User.objects.filter(email="g@example.com").exists())
+
+    @patch("accounts.views.fetch_github_identity")
+    @patch("accounts.views.exchange_github_access_token")
+    def test_oauth_exchange_github_ok(self, mock_exchange_gh, mock_identity):
+        mock_exchange_gh.return_value = "gho_token"
+        mock_identity.return_value = SocialIdentity(
+            email="gh@example.com",
+            name="GH",
+            avatar_url="https://avatars.githubusercontent.com/u/1",
+        )
+        with self.settings(
+            GITHUB_OAUTH_CLIENT_ID="gh_id",
+            GITHUB_OAUTH_CLIENT_SECRET="gh_secret",
+            OAUTH_REDIRECT_URIS=["http://localhost:3000/auth/callback"],
+        ):
+            response = self.client.post(
+                "/api/auth/oauth/exchange",
+                {
+                    "provider": "github",
+                    "code": "auth-code",
+                    "redirectUri": "http://localhost:3000/auth/callback",
+                },
+                format="json",
+            )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["user"]["email"], "gh@example.com")
 
     def test_me_unauthorized(self):
         response = self.client.get("/api/auth/me")

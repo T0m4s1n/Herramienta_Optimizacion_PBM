@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
 import { motion } from 'framer-motion'
-import { Eye, EyeOff, Rocket, Loader2, ArrowRight } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, Loader2, Rocket, Sparkles } from 'lucide-react'
 
 // Custom GitHub Icon since it might not be exported as 'Github' in some versions
 const GithubIcon = ({ className }: { className?: string }) => (
@@ -15,10 +15,11 @@ const GithubIcon = ({ className }: { className?: string }) => (
 )
 import { useAuth } from '@/lib/AuthContext'
 import { useRouter } from 'next/navigation'
-import { cn, isLocalhost } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import Link from 'next/link'
 import GranularBackground from '@/components/GranularBackground'
 import { loginWithPassword } from '@/lib/authAccounts'
+import { startGithubOAuth, startGoogleOAuth } from '@/lib/oauthRedirect'
 
 const loginSchema = z.object({
   email: z.string().email('Correo electrónico inválido'),
@@ -30,15 +31,10 @@ type LoginValues = z.infer<typeof loginSchema>
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [isDevHost, setIsDevHost] = useState(false)
   const [resetOkBanner, setResetOkBanner] = useState(false)
   const [deletedOkBanner, setDeletedOkBanner] = useState(false)
   const { login } = useAuth()
   const router = useRouter()
-
-  useEffect(() => {
-    setIsDevHost(isLocalhost())
-  }, [])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -83,9 +79,22 @@ export default function LoginPage() {
     router.push(nextAfterLogin)
   }
 
-  const devSocialLogin = (provider: 'google' | 'github') => {
-    if (!isDevHost) return
-    setError('root', { message: `Login con ${provider} no disponible en esta versión.` })
+  const runSocialLogin = (provider: 'google' | 'github') => {
+    clearErrors('root')
+    const next =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('next') || undefined
+        : undefined
+    const ok =
+      provider === 'google' ? startGoogleOAuth(next) : startGithubOAuth(next)
+    if (!ok) {
+      setError('root', {
+        message:
+          provider === 'google'
+            ? 'Google OAuth no está configurado en el frontend (NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID).'
+            : 'GitHub OAuth no está configurado en el frontend (NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID).',
+      })
+    }
   }
 
   return (
@@ -111,10 +120,9 @@ export default function LoginPage() {
           <div className="space-y-4 mb-8">
             <button
               type="button"
-              onClick={() => devSocialLogin('google')}
-              disabled={!isDevHost}
-              title={isDevHost ? 'Simulación de login en localhost' : 'OAuth en producción (pendiente)'}
-              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => runSocialLogin('google')}
+              title="Iniciar sesión con Google"
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
               <svg className="h-5 w-5" viewBox="0 0 24 24">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
@@ -126,10 +134,9 @@ export default function LoginPage() {
             </button>
             <button
               type="button"
-              onClick={() => devSocialLogin('github')}
-              disabled={!isDevHost}
-              title={isDevHost ? 'Simulación de login en localhost' : 'OAuth en producción (pendiente)'}
-              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => runSocialLogin('github')}
+              title="Iniciar sesión con GitHub"
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
               <GithubIcon className="h-5 w-5" />
               GitHub
@@ -246,32 +253,25 @@ export default function LoginPage() {
               La herramienta definitiva que combina simplicidad con potencia. 
               Organiza, colabora y escala tus proyectos como nunca antes.
             </p>
-            
-            <div className="grid grid-cols-2 gap-8 mb-12">
-              <div className="space-y-2">
-                <p className="text-3xl font-bold text-white">99.9%</p>
-                <p className="text-sm text-white/50">Tiempo de actividad garantizado</p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-3xl font-bold text-white">24/7</p>
-                <p className="text-sm text-white/50">Soporte experto dedicado</p>
-              </div>
-            </div>
 
-            <Link 
-              href="/explorar" 
-              className="group inline-flex items-center gap-3 text-white font-bold transition-all hover:text-primary"
-            >
-              <span className="border-b-2 border-white group-hover:border-primary pb-1 transition-colors">
-                Explora el ecosistema
-              </span>
-              <motion.div
-                animate={{ x: [0, 5, 0] }}
-                transition={{ duration: 1.5, repeat: Infinity }}
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.35 }}>
+              <Link
+                href="/explorar"
+                className={cn(
+                  'group/eco relative inline-flex items-center gap-3 overflow-hidden rounded-2xl px-6 py-3.5',
+                  'border border-white/15 bg-white/[0.07] font-semibold text-white shadow-lg shadow-black/25',
+                  'backdrop-blur-md transition-all hover:border-primary/45 hover:bg-white/[0.12] hover:text-primary',
+                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+                )}
               >
-                <ArrowRight className="h-6 w-6" />
-              </motion.div>
-            </Link>
+                <Sparkles className="h-4 w-4 text-primary opacity-90 transition-transform group-hover/eco:rotate-12" aria-hidden />
+                <span className="tracking-wide">Explora cómo otros usan Wordy</span>
+                <motion.span className="text-primary transition-transform group-hover/eco:translate-x-1" aria-hidden>
+                  <ArrowRight className="h-5 w-5" />
+                </motion.span>
+                <span className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-r from-transparent via-white/[0.07] to-transparent opacity-0 transition-opacity group-hover/eco:opacity-100" />
+              </Link>
+            </motion.div>
           </motion.div>
         </div>
 

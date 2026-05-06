@@ -1,4 +1,4 @@
-import { ApiError, type ApiErrorCode, getStoredToken, pbmFetch } from '@/lib/pbmApi'
+import { ApiError, type ApiErrorCode, getPbmApiBaseUrl, getStoredToken, pbmFetch } from '@/lib/pbmApi'
 
 export type ProjectRequirementsPayload = {
   contexto: string
@@ -168,7 +168,7 @@ export async function uploadRequirementAttachment(projectId: string, file: File)
   const form = new FormData()
   form.append('file', file)
   const res = await fetch(
-    `${(process.env.NEXT_PUBLIC_PBM_API_BASE?.trim() || 'https://impartial-cooperation-production-3e2b.up.railway.app').replace(/\/+$/, '')}/api/projects/${encodeURIComponent(projectId)}/requirements/attachments`,
+    `${getPbmApiBaseUrl()}/api/projects/${encodeURIComponent(projectId)}/requirements/attachments`,
     {
       method: 'POST',
       headers: {
@@ -452,13 +452,12 @@ export async function sendAiEditMessageStream(
     throw new ApiError('Debes iniciar sesión para usar IA.', 'UNAUTHORIZED', 401)
   }
   const payload = buildAiMessagePayload(input)
-  const base = (process.env.NEXT_PUBLIC_PBM_API_BASE?.trim() || 'https://impartial-cooperation-production-3e2b.up.railway.app').replace(/\/+$/, '')
   const controller = new AbortController()
   const timeout = globalThis.setTimeout(() => controller.abort('timeout'), input.timeoutMs ?? 120000)
 
   try {
     const res = await fetch(
-      `${base}/api/projects/${encodeURIComponent(input.projectId)}/ai/messages?stream=1`,
+      `${getPbmApiBaseUrl()}/api/projects/${encodeURIComponent(input.projectId)}/ai/messages?stream=1`,
       {
         method: 'POST',
         headers: {
@@ -566,10 +565,9 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
   if (!token) {
     throw new ApiError('Debes iniciar sesión para escuchar eventos.', 'UNAUTHORIZED', 401)
   }
-  const base = (process.env.NEXT_PUBLIC_PBM_API_BASE?.trim() || 'https://impartial-cooperation-production-3e2b.up.railway.app').replace(/\/+$/, '')
   const controller = new AbortController()
   const res = await fetch(
-    `${base}/api/projects/${encodeURIComponent(projectId)}/prepare/events`,
+    `${getPbmApiBaseUrl()}/api/projects/${encodeURIComponent(projectId)}/prepare/events`,
     {
       method: 'GET',
       headers: {

@@ -107,6 +107,7 @@ body {
   --nav-primary: #406ff3;
   --nav-text: #64748b;
   position: relative;
+  overflow: visible;
   border-radius: var(--nav-radius);
   background: #f8fafc;
   padding: 0.6rem 0;
@@ -121,15 +122,18 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0;
+  overflow: visible;
 }
 
 .editor-navbar__item {
   position: relative;
   z-index: 2;
+  overflow: visible;
 }
 
 .editor-navbar__link {
   position: relative;
+  overflow: visible;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -140,25 +144,34 @@ body {
 }
 
 .editor-navbar__link svg {
+  position: relative;
+  z-index: 1;
   color: currentColor;
 }
 
+/* Etiqueta a la derecha: hueco tras el botón para no tapar el glow/sombra del pill (z-index del ítem > gooey). */
 .editor-navbar__link span {
   position: absolute;
-  left: 100%;
-  transform: translateX(-1.75rem);
-  margin-left: 0.8rem;
+  left: calc(100% + 14px);
+  margin-left: 0;
   opacity: 0;
   pointer-events: none;
   color: var(--nav-primary);
-  background: #fff;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-radius: 16px;
   padding: 0.5rem 0.75rem;
   font-size: 0.72rem;
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: 0 6px 20px rgba(64, 111, 243, 0.12);
-  transition: 250ms ease all;
+  box-shadow:
+    0 6px 20px rgba(64, 111, 243, 0.1),
+    0 0 0 1px rgba(148, 163, 184, 0.12);
+  transform: translateX(-10px);
+  transition:
+    opacity 220ms ease,
+    transform 220ms ease;
 }
 
 .editor-navbar__link:hover,
@@ -183,16 +196,18 @@ body {
 
 .editor-navbar__gooey {
   position: absolute;
-  left: 9px;
-  top: 8px;
-  width: 56px;
-  height: 40px;
-  border-radius: 14px;
+  /* Encaja dentro del botón (74×56), sin sobresalir del área clicable */
+  left: 11px;
+  top: 10px;
+  width: 52px;
+  height: 36px;
+  border-radius: 12px;
   background: linear-gradient(135deg, #4c74ef 0%, #3f6ce9 100%);
   box-shadow:
-    0 10px 22px rgba(64, 111, 243, 0.34),
+    0 8px 16px rgba(64, 111, 243, 0.3),
     0 0 0 1px rgba(255, 255, 255, 0.22) inset;
   z-index: 1;
+  pointer-events: none;
   will-change: transform;
   transition: box-shadow 180ms ease;
 }
@@ -200,8 +215,8 @@ body {
 .editor-navbar__gooey::after {
   content: '';
   position: absolute;
-  inset: 5px;
-  border-radius: 10px;
+  inset: 4px;
+  border-radius: 9px;
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0));
   pointer-events: none;
 }
@@ -211,6 +226,37 @@ body {
   box-shadow:
     0 14px 28px rgba(64, 111, 243, 0.42),
     0 0 0 1px rgba(255, 255, 255, 0.28) inset;
+}
+
+.editor-navbar.editor-navbar--compact {
+  padding: 0.4rem 0;
+}
+
+.editor-navbar.editor-navbar--compact .editor-navbar__link {
+  width: 40px;
+  height: 48px;
+}
+
+.editor-navbar.editor-navbar--compact .editor-navbar__link span {
+  left: calc(100% + 12px);
+  transform: translateX(-8px);
+}
+
+/* Rail estrecho: botón 40×48 — el pill no debe ser más ancho que el botón (antes 36px + left 7px > 40px). */
+.editor-navbar.editor-navbar--compact .editor-navbar__gooey {
+  left: 4px;
+  top: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  box-shadow:
+    0 6px 14px rgba(64, 111, 243, 0.28),
+    0 0 0 1px rgba(255, 255, 255, 0.22) inset;
+}
+
+.editor-navbar.editor-navbar--compact .editor-navbar__gooey::after {
+  inset: 3px;
+  border-radius: 7px;
 }
 
 .editor-ai-chat-shell {

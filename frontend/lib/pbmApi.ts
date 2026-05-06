@@ -1,9 +1,20 @@
-const DEFAULT_API_BASE = 'http://127.0.0.1:8000'
 const TOKEN_KEY = 'wordy_api_token_v1'
+
+/** Usado si `NEXT_PUBLIC_PBM_API_BASE` no está definido (p. ej. preview/prod sin .env). */
+export const DEFAULT_PBM_API_BASE = 'https://impartial-cooperation-production-3e2b.up.railway.app'
+
+export function getPbmApiBaseUrl(): string {
+  const env = process.env.NEXT_PUBLIC_PBM_API_BASE?.trim()
+  return env ? env.replace(/\/+$/, '') : DEFAULT_PBM_API_BASE
+}
 
 export type ApiErrorCode =
   | 'EMAIL_TAKEN'
   | 'INVALID_CREDENTIALS'
+  | 'INVALID_REDIRECT'
+  | 'PROVIDER_NOT_ENABLED'
+  | 'SOCIAL_AUTH_FAILED'
+  | 'SOCIAL_PROVIDER_UNAVAILABLE'
   | 'UNAUTHORIZED'
   | 'REQUIREMENTS_REQUIRED'
   | 'REQUIREMENTS_NOT_FOUND'
@@ -33,11 +44,6 @@ export class ApiError extends Error {
   }
 }
 
-function getBaseUrl() {
-  const env = process.env.NEXT_PUBLIC_PBM_API_BASE?.trim()
-  return env ? env.replace(/\/+$/, '') : DEFAULT_API_BASE
-}
-
 export function getStoredToken(): string | null {
   if (typeof window === 'undefined') return null
   return localStorage.getItem(TOKEN_KEY)
@@ -56,7 +62,7 @@ export async function pbmFetch<T>(
   path: string,
   init?: RequestInit & { auth?: boolean; timeoutMs?: number }
 ): Promise<T> {
-  const url = `${getBaseUrl()}${path}`
+  const url = `${getPbmApiBaseUrl()}${path}`
   const headers = new Headers(init?.headers ?? {})
   headers.set('Accept', 'application/json')
   if (init?.body && !headers.has('Content-Type')) {
