@@ -11,6 +11,12 @@ export function getPbmApiBaseUrl(): string {
 export type ApiErrorCode =
   | 'EMAIL_TAKEN'
   | 'EMAIL_LOCKED'
+  | 'ACCOUNT_EXISTS_WITH_OAUTH'
+  | 'OAUTH_EMAIL_MISMATCH'
+  | 'OAUTH_PROVIDER_NOT_LINKED'
+  | 'METHOD_ALREADY_EXISTS'
+  | 'INVALID_OR_EXPIRED_LINK_TOKEN'
+  | 'USER_NOT_FOUND'
   | 'INVALID_CREDENTIALS'
   | 'INVALID_REDIRECT'
   | 'PROVIDER_NOT_ENABLED'
@@ -36,12 +42,17 @@ export type ApiErrorCode =
 export class ApiError extends Error {
   code: ApiErrorCode
   status: number
+  /** Campos extra del JSON `error` (p. ej. `providers`). */
+  details?: Record<string, unknown>
 
-  constructor(message: string, code: ApiErrorCode = 'UNKNOWN', status = 500) {
+  constructor(message: string, code: ApiErrorCode = 'UNKNOWN', status = 500, details?: Record<string, unknown>) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.status = status
+    if (details && Object.keys(details).length > 0) {
+      this.details = details
+    }
   }
 }
 
@@ -89,18 +100,19 @@ export async function pbmFetch<T>(
     })
   } catch (error) {
     if (controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError') {
-      throw new ApiError('La solicitud tardó demasiado en responder.', 'TIMEOUT', 408)
+      throw new ApiError('La solicitud tardó demasiado en responder.', 'TIMEOUT', 408, undefined)
     }
     if (error instanceof TypeError) {
       throw new ApiError(
         'No se pudo conectar con el servidor. Verifica red/CORS o disponibilidad del backend.',
         'NETWORK',
-        0
+        0,
+        undefined
       )
     }
     throw error instanceof ApiError
       ? error
-      : new ApiError(error instanceof Error ? error.message : 'Error de red inesperado.', 'UNKNOWN', 0)
+      : new ApiError(error instanceof Error ? error.message : 'Error de red inesperado.', 'UNKNOWN', 0, undefined)
   } finally {
     globalThis.clearTimeout(timeout)
   }
@@ -117,11 +129,19 @@ export async function pbmFetch<T>(
   if (!res.ok) {
     const errorObj =
       data && typeof data === 'object' && 'error' in data
-        ? (data as { error?: { code?: string; message?: string } }).error
+        ? (data as { error?: Record<string, unknown> & { code?: string; message?: string } }).error
         : undefined
     const code = (errorObj?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
-    const message = errorObj?.message ?? `Request failed (${res.status})`
-    throw new ApiError(message, code, res.status)
+    const message = (typeof errorObj?.message === 'string' ? errorObj.message : null) ?? `Request failed (${res.status})`
+    const details: Record<string, unknown> = {}
+    if (errorObj) {
+      for (const [key, val] of Object.entries(errorObj)) {
+        if (key !== 'code' && key !== 'message') {
+          details[key] = val
+        }
+      }
+    }
+    throw new ApiError(message, code, res.status, Object.keys(details).length ? details : undefined)
   }
   return data as T
 }

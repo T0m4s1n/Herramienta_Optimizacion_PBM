@@ -1,3 +1,4 @@
+import type { OAuthProvider } from '@/lib/oauthRedirect'
 import { ApiError, pbmFetch } from '@/lib/pbmApi'
 
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000
@@ -60,7 +61,14 @@ export async function exchangeOAuthCode(input: {
 export async function loginWithPassword(input: {
   email: string
   password: string
-}): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; reason: 'INVALID_CREDENTIALS' | 'UNKNOWN' }> {
+}): Promise<
+  | { ok: true; user: PublicUser; token: string }
+  | {
+      ok: false
+      reason: 'INVALID_CREDENTIALS' | 'ACCOUNT_EXISTS_WITH_OAUTH' | 'UNKNOWN'
+      providers?: Array<'google' | 'github'>
+    }
+> {
   try {
     const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/login', {
       method: 'POST',
@@ -71,6 +79,107 @@ export async function loginWithPassword(input: {
   } catch (err) {
     if (err instanceof ApiError && err.code === 'INVALID_CREDENTIALS') {
       return { ok: false, reason: 'INVALID_CREDENTIALS' }
+    }
+    if (err instanceof ApiError && err.code === 'ACCOUNT_EXISTS_WITH_OAUTH') {
+      const raw = err.details?.providers
+      const providers = Array.isArray(raw)
+        ? raw.filter((p): p is 'google' | 'github' => p === 'google' || p === 'github')
+        : []
+      return { ok: false, reason: 'ACCOUNT_EXISTS_WITH_OAUTH', providers }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
+}
+
+export async function initiateOAuthLinkPassword(input: {
+  provider: OAuthProvider
+  email: string
+  code: string
+  redirectUri: string
+}): Promise<
+  | { ok: true; linkToken: string }
+  | {
+      ok: false
+      reason:
+        | 'SOCIAL_AUTH_FAILED'
+        | 'PROVIDER_NOT_ENABLED'
+        | 'OAUTH_EMAIL_MISMATCH'
+        | 'USER_NOT_FOUND'
+        | 'OAUTH_PROVIDER_NOT_LINKED'
+        | 'METHOD_ALREADY_EXISTS'
+        | 'UNKNOWN'
+      oauthEmail?: string
+      expectedEmail?: string
+    }
+> {
+  try {
+    const data = await pbmFetch<{ linkToken: string }>('/api/auth/link/initiate', {
+      method: 'POST',
+      auth: false,
+      body: JSON.stringify({
+        provider: input.provider,
+        email: input.email,
+        code: input.code,
+        redirectUri: input.redirectUri,
+      }),
+    })
+    return { ok: true, linkToken: data.linkToken }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'OAUTH_EMAIL_MISMATCH') {
+      return {
+        ok: false,
+        reason: 'OAUTH_EMAIL_MISMATCH',
+        oauthEmail:
+          typeof err.details?.oauthEmail === 'string' ? err.details.oauthEmail : undefined,
+        expectedEmail:
+          typeof err.details?.expectedEmail === 'string' ? err.details.expectedEmail : undefined,
+      }
+    }
+    if (err instanceof ApiError && err.code === 'PROVIDER_NOT_ENABLED') {
+      return { ok: false, reason: 'PROVIDER_NOT_ENABLED' }
+    }
+    if (err instanceof ApiError && err.code === 'SOCIAL_AUTH_FAILED') {
+      return { ok: false, reason: 'SOCIAL_AUTH_FAILED' }
+    }
+    if (err instanceof ApiError && err.code === 'USER_NOT_FOUND') {
+      return { ok: false, reason: 'USER_NOT_FOUND' }
+    }
+    if (err instanceof ApiError && err.code === 'METHOD_ALREADY_EXISTS') {
+      return { ok: false, reason: 'METHOD_ALREADY_EXISTS' }
+    }
+    if (err instanceof ApiError && err.code === 'OAUTH_PROVIDER_NOT_LINKED') {
+      return { ok: false, reason: 'OAUTH_PROVIDER_NOT_LINKED' }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
+}
+
+export async function completeAccountLinkPassword(input: {
+  linkToken: string
+  newPassword: string
+}): Promise<
+  | { ok: true; user: PublicUser; token: string }
+  | { ok: false; reason: 'INVALID_OR_EXPIRED_LINK_TOKEN' | 'METHOD_ALREADY_EXISTS' | 'VALIDATION_ERROR' | 'UNKNOWN' }
+> {
+  try {
+    const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/link/complete', {
+      method: 'POST',
+      auth: false,
+      body: JSON.stringify({
+        linkToken: input.linkToken,
+        newPassword: input.newPassword,
+      }),
+    })
+    return { ok: true, user: data.user, token: data.token }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'INVALID_OR_EXPIRED_LINK_TOKEN') {
+      return { ok: false, reason: 'INVALID_OR_EXPIRED_LINK_TOKEN' }
+    }
+    if (err instanceof ApiError && err.code === 'METHOD_ALREADY_EXISTS') {
+      return { ok: false, reason: 'METHOD_ALREADY_EXISTS' }
+    }
+    if (err instanceof ApiError && err.code === 'VALIDATION_ERROR') {
+      return { ok: false, reason: 'VALIDATION_ERROR' }
     }
     return { ok: false, reason: 'UNKNOWN' }
   }
