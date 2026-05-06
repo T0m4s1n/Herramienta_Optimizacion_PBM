@@ -45,7 +45,6 @@ import {
  Strikethrough,
  Subscript,
  Superscript,
- Send,
  Table,
  Text,
  TextCursorInput,
@@ -53,8 +52,6 @@ import {
  Type,
  Undo2,
  Underline,
- Bot,
- MessageSquare,
  Sparkles,
  Shrink,
  Expand,
@@ -62,7 +59,6 @@ import {
  Check,
  X,
  Command,
- Wand2,
 } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
@@ -75,13 +71,19 @@ import {
 import { isProjectTemplateId } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
 import { ensureProjectSections, newSectionId } from '@/lib/documentStructure'
-import { WordTemplatePicker, WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
+import { WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
 import {
-  DocumentAnalysisPanel,
-  buildDocumentAnalysisPrompt,
-  type DocumentAnalysisOptionId,
-  type DocumentAnalysisResult,
+ DocumentAnalysisPanel,
+ buildDocumentAnalysisPrompt,
+ type DocumentAnalysisOptionId,
+ type DocumentAnalysisResult,
 } from '@/components/ai/DocumentAnalysisPanel'
+import { EditorAIChatPanel } from '@/components/ai/EditorAIChatPanel'
+import {
+ EditorChatPanelResizeHandle,
+ readStoredChatPanelWidth,
+} from '@/components/editor/EditorChatPanelResizeHandle'
+import { CHAT_PANEL_ANIMATION_MS, useChatPanelAnimation } from '@/hooks/useChatPanelAnimation'
 import { tryParseAnalysisJsonFromAi } from '@/lib/editor/analysisParse'
 import { splitSectionMarkdownIntoBlocks } from '@/lib/editor/blockSplitter'
 import { AUTO_SAVE_DEBOUNCE_MS, PAGE_GAP_PX } from '@/lib/editor/constants'
@@ -93,7 +95,6 @@ import {
 } from '@/lib/editor/cursorUtils'
 import type {
   ChangeHistoryEntry,
-  ChatMessage,
   EditorCursorSnapshot,
   EditorDocumentState,
   EditorPagedBlockMeta,
@@ -108,8 +109,6 @@ import { PARAGRAPH_GAP_REM, PAPER_SIZES } from '@/lib/editor/paperSizes'
 import {
   extractAiRewriteText,
   extractMarkdownFromAiResponse,
-  inferAiApplyMode,
-  type AiSelectionAction,
   type SelectionAssistIntent,
   selectionIntentUserCommand,
 } from '@/lib/editor/aiTextHelpers'
@@ -118,7 +117,7 @@ import { isTableOfContentsTitle, normalizeSectionTitle, toRoman } from '@/lib/ed
 import { EDITOR_NAV_ITEMS } from '@/editor/nav/navItems'
 import { SIDEBAR_PANEL_SHELL, SIDEBAR_PANEL_SUBTITLE, SIDEBAR_PANEL_TITLE } from '@/editor/constants'
 import { isDocumentSelectionAssistEndpointMissing, requestDocumentSelectionAssist, sendAiEditMessage } from '@/lib/projectApi'
-import { ApiError } from '@/lib/pbmApi'
+import { useEditorAIChat } from '@/hooks/ai/useEditorAIChat'
 
 const STATUS_LABEL: Record<ProjectStatus, string> = {
  draft: 'Borrador',
@@ -144,8 +143,6 @@ export function ProjectEditorWorkspaceCore({ projectId }: { projectId: string })
  const sectionSyncDebounceTimersRef = useRef<Record<string, number>>({})
  /** Tracks sections that received a silent debounced sync (needs one history entry on blur if body was already flushed). */
  const sectionPendingContentHistoryRef = useRef<Record<string, boolean>>({})
- const aiMessagesContainerRef = useRef<HTMLDivElement | null>(null)
-
  const [loadError, setLoadError] = useState(false)
  const [project, setProject] = useState<Project | null | undefined>(undefined)
  const [name, setName] = useState('')
@@ -166,6 +163,7 @@ export function ProjectEditorWorkspaceCore({ projectId }: { projectId: string })
  const [fontFamily, setFontFamily] = useState('Arial')
  const [fontSizePt, setFontSizePt] = useState(12)
  const [viewMode, setViewMode] = useState<ViewMode>('diseño')
+const [focusModeEnabled, setFocusModeEnabled] = useState(false)
  const [repaginationVersion, setRepaginationVersion] = useState(0)
  const [formatState, setFormatState] = useState({
   bold: false,
@@ -176,8 +174,19 @@ export function ProjectEditorWorkspaceCore({ projectId }: { projectId: string })
   superscript: false,
  })
  const [measuredBlockHeights, setMeasuredBlockHeights] = useState<Record<string, number>>({})
- const [aiInput, setAiInput] = useState('')
- const [aiMessages, setAiMessages] = useState<ChatMessage[]>([])
+ const selectedIdRef = useRef<string | null>(null)
+ const [aiChatDraft, setAiChatDraft] = useState('')
+ const [editorViewportWide, setEditorViewportWide] = useState(false)
+ const [chatPanelWidthPx, setChatPanelWidthPx] = useState(460)
+
+ const navRailStepPx = editorViewportWide ? 48 : 56
+ const chatDockAnimation = useChatPanelAnimation(editorViewportWide, sidebarTab === 'ai')
+ /** Mientras el dock existe (entrada, abierto o salida con width→0), el lienzo sigue modo “al lado del chat”. Si usáramos solo `isAnimatingIn`, al cerrar pasaría a centrado antes de tiempo y el papel saltaba a la izquierda y luego se movía a la derecha. */
+ const docAiDockExpanded =
+  editorViewportWide && chatDockAnimation.mounted
+ const showWideAiDock = editorViewportWide && chatDockAnimation.mounted
+ const hideAsideFully = sidebarTab === 'home'
+ const hideAsideOnMdUpForAiDock = editorViewportWide && sidebarTab === 'ai'
  const [selectionToolbar, setSelectionToolbar] = useState<{
   text: string
   x: number
@@ -273,6 +282,23 @@ const [referenceStyle, setReferenceStyle] = useState<ReferenceStyle>('apa7')
    return next
   })
  }, [sections])
+
+ useEffect(() => {
+  selectedIdRef.current = selectedId
+ }, [selectedId])
+
+ useEffect(() => {
+  if (typeof window === 'undefined') return
+  const mq = window.matchMedia('(min-width: 1100px)')
+  const sync = () => setEditorViewportWide(mq.matches)
+  sync()
+  mq.addEventListener('change', sync)
+  return () => mq.removeEventListener('change', sync)
+ }, [])
+
+ useEffect(() => {
+  setChatPanelWidthPx(readStoredChatPanelWidth(460))
+ }, [])
 
  const pushHistory = useCallback((text: string) => {
   setChangeHistory((prev) => [
@@ -762,6 +788,40 @@ const pageCanvasMinHeight =
  }
 
  /**
+  * Une fragmentos del mismo bloque lógico repartidos en varias páginas (`virtualKey` …__partN).
+  */
+ const mergeMarkdownFromBlockEditors = useCallback(
+  (sectionId: string, blockIndex: number, fallbackBlock: string): string => {
+   const refs = sectionBlockEditorRefs.current
+   const prefix = `${sectionId}__${blockIndex}`
+   const keys = Object.keys(refs).filter((k) => k === prefix || k.startsWith(`${prefix}__part`))
+   if (keys.length === 0) return fallbackBlock
+   keys.sort((a, b) => {
+    const ma = a.match(/__part(\d+)$/)
+    const mb = b.match(/__part(\d+)$/)
+    if (ma && mb) return Number(ma[1]) - Number(mb[1])
+    if (!ma && mb) return -1
+    if (ma && !mb) return 1
+    return a.localeCompare(b)
+   })
+   const parts: string[] = []
+   for (const k of keys) {
+    const editor = refs[k]
+    if (!editor) continue
+    const normalized = normalizeRichInputHtml(editor.innerHTML)
+    const typingHere = document.activeElement === editor
+    if (!typingHere && normalized !== editor.innerHTML) {
+     editor.innerHTML = normalized
+    }
+    const htmlForMarkdown = typingHere ? editor.innerHTML : normalized
+    parts.push(richHtmlToMarkdown(htmlForMarkdown))
+   }
+   return parts.length ? parts.join(' ') : fallbackBlock
+  },
+  []
+ )
+
+ /**
   * Merges `contentEditable` nodes for a section into markdown state.
   * While the user is actively typing in a block, normalization must NOT replace `innerHTML` or the caret jumps.
   * Debounced input sync uses `silentHistory` so undo history stays on blur/exec, not each debounce tick.
@@ -777,18 +837,9 @@ const pageCanvasMinHeight =
   const sec = sections.find((s) => s.id === sectionId)
   if (!sec) return
   const blocks = sectionBlockDrafts[sectionId] ?? splitSectionMarkdownIntoBlocks(sec.body)
-  const nextBlocks = blocks.map((fallbackBlock, blockIndex) => {
-   const key = `${sectionId}__${blockIndex}`
-   const editor = sectionBlockEditorRefs.current[key]
-   if (!editor) return fallbackBlock
-   const normalized = normalizeRichInputHtml(editor.innerHTML)
-   const isCaretInThisEditor = document.activeElement === editor
-   if (!isCaretInThisEditor && normalized !== editor.innerHTML) {
-    editor.innerHTML = normalized
-   }
-   const htmlForMarkdown = isCaretInThisEditor ? editor.innerHTML : normalized
-   return richHtmlToMarkdown(htmlForMarkdown)
-  })
+  const nextBlocks = blocks.map((fallbackBlock, blockIndex) =>
+   mergeMarkdownFromBlockEditors(sectionId, blockIndex, fallbackBlock)
+  )
   const nextBody = nextBlocks.map((chunk) => chunk.trim()).filter(Boolean).join('\n\n')
   if (nextBody === sec.body) {
    if (
@@ -827,14 +878,16 @@ const pageCanvasMinHeight =
  }
 
 const applyInlineDiffPreview = useCallback(
- (input: { sectionId: string; blockIndex: number; proposedText: string; kind?: 'replace' | 'insert' }) => {
+ (input: { sectionId: string; blockIndex: number; proposedText: string; kind?: 'replace' | 'insert' }): string | undefined => {
   const section = sections.find((s) => s.id === input.sectionId)
-  if (!section) return
+  if (!section) return undefined
   const currentBlocks = sectionBlockDrafts[input.sectionId] ?? splitSectionMarkdownIntoBlocks(section.body)
   const originalText = currentBlocks[input.blockIndex] ?? ''
   const id = `diff_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  let added = false
   setInlineDiffs((prev) => {
    if (prev.length >= 10) return prev
+   added = true
    return [
     ...prev,
     {
@@ -848,6 +901,7 @@ const applyInlineDiffPreview = useCallback(
     },
    ]
   })
+  return added ? id : undefined
  },
  [sections, sectionBlockDrafts]
 )
@@ -877,11 +931,38 @@ const rejectInlineDiff = useCallback((diffId: string) => {
  setInlineDiffs((prev) => prev.filter((item) => item.id !== diffId))
 }, [])
 
+ const resolveRibbonExecEditor = (): HTMLElement | null => {
+  const ae = document.activeElement
+  if (ae instanceof HTMLElement && ae.getAttribute('data-section-editor') === 'true') {
+   return ae
+  }
+  const sid = activeSectionIdRef.current ?? selectedId ?? sections[0]?.id ?? null
+  if (!sid) return null
+  const cur = lastCursorRef.current
+  const bi = cur?.sectionId === sid ? cur.blockIndex : 0
+  const primaryKey = `${sid}__${bi}`
+  if (sectionBlockEditorRefs.current[primaryKey]) {
+   return sectionBlockEditorRefs.current[primaryKey]
+  }
+  const partKeys = Object.keys(sectionBlockEditorRefs.current)
+   .filter((k) => k.startsWith(`${primaryKey}__part`))
+   .sort((a, b) => {
+    const ma = a.match(/__part(\d+)$/)
+    const mb = b.match(/__part(\d+)$/)
+    return Number(ma?.[1] ?? 0) - Number(mb?.[1] ?? 0)
+   })
+  for (const pk of partKeys) {
+   const el = sectionBlockEditorRefs.current[pk]
+   if (el) return el
+  }
+  return sectionEditorRefs.current[sid] ?? null
+ }
+
  const exec = (command: string, value?: string, repaginate: 'none' | 'content' | 'style' | 'paperSize' = 'none') => {
-  const activeId = activeSectionIdRef.current ?? selectedId ?? sections[0]?.id ?? null
-  if (!activeId) return
-  const editor = sectionEditorRefs.current[activeId]
+  const editor = resolveRibbonExecEditor()
   if (!editor) return
+  const activeId = editor.getAttribute('data-section-id')
+  if (!activeId) return
   editor.focus()
   document.execCommand(command, false, value)
   syncSectionEditorToState(activeId)
@@ -922,12 +1003,11 @@ const rejectInlineDiff = useCallback((diffId: string) => {
    '- Apellido, A. A. (Año). Título. Editorial o Revista.',
    '',
   ].join('\n')
-  updateSection(selected.id, {
-   body: selected.body.trim() ? `${prefix}\n${selected.body}` : prefix,
-  })
-  const editor = sectionEditorRefs.current[selected.id]
+  const nextBody = selected.body.trim() ? `${prefix}\n${selected.body}` : prefix
+  updateSection(selected.id, { body: nextBody })
+  const editor = sectionBlockEditorRefs.current[`${selected.id}__0`] ?? sectionEditorRefs.current[selected.id]
   if (editor) {
-   editor.innerHTML = markdownToRichHtml(selected.body.trim() ? `${prefix}\n${selected.body}` : prefix)
+   editor.innerHTML = markdownToRichHtml(nextBody)
   }
   pushHistory('Se aplicó estructura base APA en el apartado activo.')
  }
@@ -935,26 +1015,18 @@ const rejectInlineDiff = useCallback((diffId: string) => {
  const syncAllEditorsToSections = useCallback((): ProjectSection[] => {
   return sections.map((section) => {
    const blocks = sectionBlockDrafts[section.id] ?? splitSectionMarkdownIntoBlocks(section.body)
-   const mergedBlocks = blocks.map((fallbackBlock, blockIndex) => {
-    const key = `${section.id}__${blockIndex}`
-    const editor = sectionBlockEditorRefs.current[key]
-    if (!editor) return fallbackBlock
-    const normalized = normalizeRichInputHtml(editor.innerHTML)
-    const typingHere = document.activeElement === editor
-    if (!typingHere && normalized !== editor.innerHTML) {
-     editor.innerHTML = normalized
-    }
-    return richHtmlToMarkdown(typingHere ? editor.innerHTML : normalized)
-   })
+   const mergedBlocks = blocks.map((fallbackBlock, blockIndex) =>
+    mergeMarkdownFromBlockEditors(section.id, blockIndex, fallbackBlock)
+   )
    const body = mergedBlocks.map((chunk) => chunk.trim()).filter(Boolean).join('\n\n')
    return body === section.body ? section : { ...section, body }
   })
- }, [sections, sectionBlockDrafts])
+ }, [sections, sectionBlockDrafts, mergeMarkdownFromBlockEditors])
 
  const persistToStorage = useCallback(
   async (
    sectionsOverride?: ProjectSection[],
-   opts?: { silent?: boolean }
+   opts?: { silent?: boolean; reconcileSections?: boolean }
   ): Promise<boolean> => {
    if (!projectId) return false
    const n = name.trim()
@@ -974,7 +1046,13 @@ const rejectInlineDiff = useCallback((diffId: string) => {
     return false
    }
    setProject(updated)
-   setSections(ensureProjectSections(updated))
+   /**
+    * Evita reconciliar `sections` en cada auto-save: eso reinstala HTML/refs de contentEditable
+    * y puede romper selección/caret/formato mientras se escribe.
+    */
+   if (opts?.reconcileSections) {
+    setSections(ensureProjectSections(updated))
+   }
    if (dirtyGenerationRef.current === genAtStart) {
     setDirty(false)
    }
@@ -1112,6 +1190,31 @@ const rejectInlineDiff = useCallback((diffId: string) => {
   },
   [closeDocumentAnalysisPanel]
  )
+
+ const openAiChatSidebar = useCallback(() => {
+  setSidebarTab('ai')
+  setMobileSidebar(true)
+  setSelectionToolbar(null)
+ }, [])
+
+ const aiEditorChat = useEditorAIChat({
+  projectId,
+  sections,
+  sectionBlockDrafts,
+  documentName: name,
+  paperSize,
+  selectedIdRef,
+  selectedRangeSectionIdRef,
+  selectedRangeBlockIndexRef,
+  activeSectionIdRef,
+  inlineDiffs,
+  applyInlineDiffPreview,
+  acceptInlineDiff,
+  rejectInlineDiff,
+  pushHistory,
+  onOpenChatTab: openAiChatSidebar,
+  onRevealSection: goToAnalysisSectionInDocument,
+ })
 
  const applyFirstAnalysisSuggestionBatch = useCallback(() => {
   if (!analysisResult) return
@@ -1268,7 +1371,8 @@ const rejectInlineDiff = useCallback((diffId: string) => {
   if (!dirty) return
   if (!projectId || name.trim().length < 3 || !sections.length) return
   const t = window.setTimeout(() => {
-   void persistToStorage()
+  /** Auto-save silencioso: sin toast visible ni reconciliación de secciones. */
+  void persistToStorage(undefined, { silent: true })
   }, AUTO_SAVE_DEBOUNCE_MS)
   return () => window.clearTimeout(t)
  }, [dirty, projectId, name, template, status, sections])
@@ -1286,7 +1390,7 @@ const rejectInlineDiff = useCallback((diffId: string) => {
    if (!dirtyRef.current) return
    const n = nameRef.current.trim()
    if (n.length < 3 || !sectionsRef.current.length) return
-   void persistToStorage()
+  void persistToStorage(undefined, { silent: true })
   }
   const onVis = () => {
    if (document.visibilityState === 'hidden') flush()
@@ -1410,16 +1514,6 @@ const rejectInlineDiff = useCallback((diffId: string) => {
  }, [])
 
 useEffect(() => {
- if (sidebarTab !== 'ai') return
- const el = aiMessagesContainerRef.current
- if (!el) return
- const raf = window.requestAnimationFrame(() => {
-  el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
- })
- return () => window.cancelAnimationFrame(raf)
-}, [aiMessages, sidebarTab])
-
-useEffect(() => {
  const onKeyDown = (event: KeyboardEvent) => {
   const mod = event.metaKey || event.ctrlKey
   const k = event.key
@@ -1523,145 +1617,6 @@ useEffect(() => {
  activateDocumentAnalysisShortcut,
  closeDocumentAnalysisPanel,
 ])
-
- const queueAiRequest = async (
-  prompt: string,
-  selectedText?: string,
-  action: AiSelectionAction = 'suggest'
- ) => {
-  const value = prompt.trim()
-  if (!value || !selected || !projectId) return
-
-  const id = `ai_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  const scope = selectedText?.trim()
-  const mode = inferAiApplyMode(value, action)
-
-  setAiMessages((prev) => [
-   ...prev,
-   {
-    id,
-    role: 'user',
-    text: value,
-   scopeLabel: scope ? `Selección: "${scope.slice(0, 120)}${scope.length > 120 ? '…' : ''}"` : 'Documento completo',
-   createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-   },
-   {
-    id: `${id}_pending`,
-    role: 'assistant',
-   text: 'Entendido. Estoy revisando tu solicitud y te explico enseguida qué voy a cambiar y por qué.',
-   pending: true,
-   createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-   },
-  ])
-
-  setAiInput('')
-  setSelectionToolbar(null)
-  setSidebarTab('ai')
-  setMobileSidebar(true)
-
-  try {
-   const behaviorInstruction = scope
-    ? mode === 'rewrite'
-      ? 'Devuelve únicamente el texto final reescrito para reemplazar SOLO el fragmento seleccionado, sin explicaciones adicionales. NO reescribas el documento completo.'
-      : mode === 'add'
-       ? 'Devuelve contenido NUEVO para agregar después del fragmento seleccionado. NO reemplaces ni borres contenido previo.'
-       : 'Devuelve una sugerencia explicada para este fragmento con este formato estricto: "Explicacion: ...\\nPropuesta: ...". No borres el resto del documento.'
-    : mode === 'add'
-      ? 'Devuelve contenido NUEVO para agregar como sección o bloque adicional. NO reemplaces ni reescribas el documento completo.'
-      : 'Devuelve contenido para agregar como nueva sección al documento (no reemplaces el documento completo).'
-
-  const minLinesInstruction =
-   'Requisito global (obligatorio): la parte principal de tu respuesta (el texto útil que el usuario va a usar) debe tener como mínimo 8 renglones de texto corrido (8 líneas sustantivas, sin contar líneas vacías). Amplía con detalle hasta cumplirlo, salvo que el usuario pida explícitamente algo más breve.'
-
-  const sendWithRetry = async () => {
-   try {
-    return await sendAiEditMessage({
-     projectId,
-     prompt: `${value}\n\n${behaviorInstruction}\n\n${minLinesInstruction}`,
-     selectedText: scope,
-     timeoutMs: 120_000,
-    })
-   } catch (error) {
-    const retryable =
-     error instanceof ApiError &&
-     ['TIMEOUT', 'AI_PROVIDER_TIMEOUT', 'NETWORK', 'AI_PROVIDER_ERROR'].includes(error.code)
-    if (!retryable) throw error
-    setAiMessages((prev) =>
-     prev.map((m) =>
-      m.id === `${id}_pending`
-       ? {
-          ...m,
-          text: 'La IA tardó en responder. Reintentando automáticamente con una ventana más amplia…',
-          pending: true,
-         }
-       : m
-     )
-    )
-    return await sendAiEditMessage({
-     projectId,
-     prompt: `${value}\n\n${behaviorInstruction}\n\n${minLinesInstruction}`,
-     selectedText: scope,
-     timeoutMs: 240_000,
-    })
-   }
-  }
-
-  const result = await sendWithRetry()
-   const responseText = (result.response || '').trim()
-  let actionSummary = 'Sin cambios aplicados automáticamente. Revisa la propuesta y aplícala como diff.'
-  let assistantCanApply = false
-  if (responseText) {
-   const targetSectionId = selectedRangeSectionIdRef.current ?? activeSectionIdRef.current ?? selected.id
-   const targetBlockIndex = selectedRangeBlockIndexRef.current ?? 0
-   const targetSection = sections.find((s) => s.id === targetSectionId) ?? selected
-   const aiMarkdown = extractMarkdownFromAiResponse(responseText)
-   const rewritten = extractAiRewriteText(aiMarkdown)
-   assistantCanApply = rewritten.trim().length > 0
-   if (assistantCanApply && (mode === 'rewrite' || mode === 'add')) {
-    applyInlineDiffPreview({
-     sectionId: targetSection.id,
-     blockIndex: Math.max(0, targetBlockIndex),
-     proposedText: rewritten,
-     kind: mode === 'add' ? 'insert' : 'replace',
-    })
-    actionSummary = 'Generé un diff inline pendiente para que lo aceptes o rechaces.'
-    pushHistory('IA propuso un diff inline (pendiente de confirmación).')
-   }
-  }
-   const humanReply = responseText
-    ? `${actionSummary}\n\nPropuesta IA:\n${responseText}`
-    : 'No recibí contenido útil de la IA para aplicar cambios en el documento.'
-   setAiMessages((prev) =>
-    prev.map((m) =>
-     m.id === `${id}_pending`
-      ? {
-         ...m,
-         text: humanReply,
-         canApply: assistantCanApply,
-         pending: false,
-       }
-      : m
-    )
-   )
-  } catch (error) {
-   setAiMessages((prev) =>
-    prev.map((m) =>
-     m.id === `${id}_pending`
-      ? {
-         ...m,
-         text:
-          error instanceof ApiError && (error.code === 'TIMEOUT' || error.code === 'AI_PROVIDER_TIMEOUT')
-           ? 'La IA sigue tardando más de lo esperado. Intenta una instrucción más específica o vuelve a intentar en unos segundos.'
-           : error instanceof Error
-            ? error.message
-            : 'No se pudo completar la edición con IA.',
-         pending: false,
-       }
-      : m
-    )
-   )
-  }
- }
 
 const runInlineCommand = useCallback(
  async (
@@ -2058,7 +2013,14 @@ return (
   <div className="sticky top-11 z-30 border-b border-[#D1D1D1] bg-[#FAFAFA] shadow-sm sm:top-12">
    <div className="px-2 py-2 sm:px-4">
     <div className="mx-auto max-w-[1600px] overflow-x-auto overflow-y-hidden pb-1 [scrollbar-color:#CBD5E1_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#CBD5E1] [&::-webkit-scrollbar-track]:bg-transparent">
-     <div className="flex min-w-max items-start gap-2 sm:gap-3">
+     <div
+      className="flex min-w-max items-start gap-2 sm:gap-3"
+      onMouseDownCapture={(e) => {
+       const t = e.target as HTMLElement
+       if (t.closest('select')) return
+       if (t.closest('button[type="button"]')) e.preventDefault()
+      }}
+     >
      <div className="flex items-start gap-1 border-r border-[#E1DFDD] pr-2 sm:pr-3">
       <button type="button" className={ribbonBtn} title="Deshacer" onClick={() => exec('undo')}><Undo2 className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Rehacer" onClick={() => exec('redo')}><Redo2 className="h-4 w-4" /></button>
@@ -2139,14 +2101,22 @@ return (
      onClick={() => setMobileSidebar(false)}
     />
 
-    {/* Franja iconos flotante */}
-    <aside className="z-40 flex w-[92px] shrink-0 items-start justify-center bg-transparent py-4">
-     <nav className="editor-navbar" aria-label="Navegación del editor">
+    {/* Franja iconos (compacta si viewport ≥1100px) */}
+    <aside
+     className={cn(
+      'z-40 flex shrink-0 items-start justify-center overflow-visible bg-transparent py-4',
+      editorViewportWide ? 'w-[52px]' : 'w-[92px]'
+     )}
+    >
+     <nav
+      className={cn('editor-navbar', editorViewportWide && 'editor-navbar--compact')}
+      aria-label="Navegación del editor"
+     >
       <ul className="editor-navbar__menu">
        <motion.li
         aria-hidden
         className="editor-navbar__gooey"
-        animate={{ y: navActiveIndex * 56, scale: hoveredSidebarTab ? 1.03 : 1 }}
+        animate={{ y: navActiveIndex * navRailStepPx, scale: hoveredSidebarTab ? 1.03 : 1 }}
         transition={
           hoveredSidebarTab
             ? { type: 'spring', stiffness: 520, damping: 32, mass: 0.42 }
@@ -2192,11 +2162,80 @@ return (
      </nav>
     </aside>
 
-    {/* Panel lateral */}
+    {/* Dock IA (solo escritorio ancho ≥1100px): slide desde la izquierda */}
+    {showWideAiDock && (
+     <aside
+      aria-hidden={!chatDockAnimation.isAnimatingIn}
+      className="editor-chat-dock relative z-40 flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-[#D1D1D1] bg-[#F9FAFB]"
+      style={{
+       width: chatDockAnimation.isAnimatingIn ? chatPanelWidthPx : 0,
+       transitionDuration: `${CHAT_PANEL_ANIMATION_MS}ms`,
+       transitionProperty: 'width',
+       transitionTimingFunction: 'cubic-bezier(0.4, 0, 0.2, 1)',
+      }}
+     >
+      <div
+       className={cn(
+        'flex h-full min-h-0 min-w-0 flex-1 flex-col border-r border-[#E8EDEF] bg-[#F9FAFB]',
+        chatDockAnimation.isAnimatingIn
+         ? 'translate-x-0 opacity-100'
+         : 'pointer-events-none -translate-x-full opacity-0'
+       )}
+       style={{
+        width: chatPanelWidthPx,
+        transitionDuration: `${CHAT_PANEL_ANIMATION_MS}ms`,
+        transitionProperty: 'transform, opacity',
+        transitionTimingFunction: 'cubic-bezier(0.4, 0, 0.2, 1)',
+       }}
+      >
+       <EditorAIChatPanel
+        docked
+        sections={sections}
+        messages={aiEditorChat.messages}
+        isHydrated={aiEditorChat.isHydrated}
+        contextSummary={aiEditorChat.contextSummary}
+        isStreaming={aiEditorChat.isStreaming}
+        includedSectionIds={aiEditorChat.includedSectionIds}
+        toggleSectionContext={aiEditorChat.toggleSectionContext}
+        pendingDiffSectionIds={new Set(inlineDiffs.map((d) => d.sectionId))}
+        draft={aiChatDraft}
+        setDraft={setAiChatDraft}
+        onSendMessage={(text) => void aiEditorChat.sendMessage(text)}
+        onAbortStream={aiEditorChat.abortStream}
+        onClearHistory={aiEditorChat.clearHistory}
+        analysisShortcutLabel="Análisis HU041"
+        onOpenAnalysisTab={() => {
+         setSidebarTab('analysis')
+         setMobileSidebar(true)
+        }}
+        onClosePanel={() => {
+         setSidebarTab('home')
+         setMobileSidebar(false)
+        }}
+        chatActions={{
+         acceptProposal: aiEditorChat.chatActions.acceptProposal,
+         rejectProposal: aiEditorChat.chatActions.rejectProposal,
+         viewDiff: aiEditorChat.chatActions.viewDiff,
+        }}
+        sentInputHistory={aiEditorChat.sentInputHistory}
+       />
+      </div>
+     </aside>
+    )}
+
+    {docAiDockExpanded && sidebarTab === 'ai' && (
+     <EditorChatPanelResizeHandle
+      currentWidth={chatPanelWidthPx}
+      onWidthChange={setChatPanelWidthPx}
+     />
+    )}
+
+    {/* Panel lateral (todas las pestañas salvo IA en escritorio ancho IA) */}
     <aside
      className={cn(
       'z-40 flex w-[min(100%,360px)] shrink-0 flex-col border-r border-[#D1D1D1] bg-white max-md:fixed max-md:inset-y-0 max-md:left-[92px] max-md:z-40 max-md:shadow-xl max-md:transition-transform md:relative md:translate-x-0',
-      sidebarTab === 'home' ? 'hidden' : '',
+      hideAsideFully && 'hidden',
+      hideAsideOnMdUpForAiDock && 'flex max-md:flex md:hidden',
       mobileSidebar ? 'max-md:translate-x-0' : 'max-md:-translate-x-full'
      )}
     >
@@ -2217,39 +2256,42 @@ return (
         className={cn(SIDEBAR_PANEL_SHELL, 'space-y-4')}
         >
         <div>
-         <p className={SIDEBAR_PANEL_TITLE}>Plantillas</p>
+         <p className={SIDEBAR_PANEL_TITLE}>Modo enfoque</p>
          <p className={SIDEBAR_PANEL_SUBTITLE}>
-          La plantilla funciona como guía de formato para IA. No regenera apartados automáticamente.
+          Reemplaza Plantillas: reduce ruido visual y te deja trabajar con el apartado activo.
          </p>
         </div>
-        <WordTemplatePicker
-         mode="select"
-         variant="sidebar"
-         selectedId={pendingTemplate}
-         showFullStructure
-         onSelect={(id) => setPendingTemplate(id)}
-        />
         <div className="rounded-xl border border-[#DCE3EF] bg-white/85 p-3 text-xs text-[#5F6C80] shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]">
-         <p className="font-semibold text-[#323130]">Apartados actuales (se mantienen)</p>
-         <ol className="mt-2 list-decimal space-y-1 pl-4">
-          {sections.map((s, i) => (
-           <li key={s.id}>
-            {i + 1}. {s.title}
-           </li>
-          ))}
-         </ol>
+         <p className="font-semibold text-[#323130]">Qué hace al activarlo</p>
+         <ul className="mt-2 list-disc space-y-1 pl-4">
+          <li>Solo renderiza el apartado seleccionado en el lienzo.</li>
+          <li>Mantiene intacto tu contenido y el orden original.</li>
+          <li>No altera atajos, guardado ni chat IA.</li>
+         </ul>
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2.5">
          <button
           type="button"
-         className="rounded-xl bg-[#185ABD] px-3 py-2 text-xs font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#124a9c]"
-          onClick={() => applyPendingTemplate()}
+          className={cn(
+           'rounded-xl px-3 py-2 text-xs font-bold text-white transition-all duration-200 hover:-translate-y-0.5',
+           focusModeEnabled ? 'bg-[#334155] hover:bg-[#1e293b]' : 'bg-[#185ABD] hover:bg-[#124a9c]'
+          )}
+          onClick={() => setFocusModeEnabled((v) => !v)}
          >
-          Aplicar plantilla como guía IA
+          {focusModeEnabled ? 'Desactivar modo enfoque' : 'Activar modo enfoque'}
+         </button>
+         <button
+          type="button"
+          className="rounded-xl border border-[#D1D1D1] bg-white px-3 py-2 text-xs font-semibold text-[#323130] transition hover:bg-[#F8FAFC]"
+          onClick={() => {
+           if (!selectedId && sections[0]) setSelectedId(sections[0].id)
+           if (selectedId) sectionContainerRefs.current[selectedId]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }}
+         >
+          Ir al apartado activo
          </button>
          <p className="text-[10px] text-[#5F6C80]">
-          Plantilla guardada en el proyecto: <strong>{template}</strong>. Pendiente:{' '}
-          <strong>{pendingTemplate}</strong>
+          Estado actual: <strong>{focusModeEnabled ? 'Enfoque activado' : 'Enfoque desactivado'}</strong>
          </p>
         </div>
         </motion.div>
@@ -2486,94 +2528,48 @@ return (
         </motion.div>
        )}
 
-       {sidebarTab === 'ai' && (
+       {sidebarTab === 'ai' && !editorViewportWide && (
         <motion.div
          key="panel-ai"
          initial={{ opacity: 0, y: 8 }}
          animate={{ opacity: 1, y: 0 }}
          exit={{ opacity: 0, y: -6 }}
          transition={{ duration: 0.2, ease: 'easeOut' }}
-         className="editor-ai-chat-shell flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-transparent bg-transparent shadow-none"
+         className={cn(
+          'editor-ai-chat-shell flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-transparent bg-transparent p-2 shadow-none sm:p-3'
+         )}
         >
-         <div ref={aiMessagesContainerRef} className="editor-ai-chat-list flex-1 space-y-2 overflow-y-auto p-3 sm:p-4">
-          {aiMessages.length > 0 &&
-           aiMessages.map((message) => (
-            <div
-             key={message.id}
-             className={cn(
-              'rounded-2xl px-3 py-2.5 text-xs shadow-sm',
-              message.role === 'user'
-               ? 'ml-7 border border-[#CFE0FF] bg-gradient-to-br from-[#EEF4FF] to-[#E6EEFF] text-[#1f2937]'
-               : 'mr-7 border border-[#E7EDF8] bg-white/85 text-[#475569]'
-             )}
-            >
-             <p className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 font-semibold text-[#334155]">
-               {message.role === 'user' ? <MessageSquare className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
-               {message.role === 'user' ? 'prompt' : 'agent'}
-              </span>
-              <span className="text-[10px] text-[#94A3B8]">{message.createdAt}</span>
-             </p>
-             {message.scopeLabel && (
-              <p className="mt-1 inline-flex rounded bg-white/80 px-1.5 py-0.5 text-[10px] text-[#64748B]">
-               {message.scopeLabel}
-              </p>
-             )}
-             <p className="mt-1.5 whitespace-pre-wrap text-[11px] leading-relaxed">{message.text}</p>
-             {message.pending && (
-              <p className="mt-2 inline-flex items-center gap-1 rounded bg-[#EAF2FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8]">
-               <Loader2 className="h-3 w-3 animate-spin" />
-               running
-              </p>
-             )}
-             {message.role === 'assistant' && !message.pending && message.canApply && (
-              <button
-               type="button"
-               className="mt-2 inline-flex items-center gap-1 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-1 text-[10px] font-semibold text-[#1D4ED8]"
-               onClick={() => {
-                const targetSectionId = selectedRangeSectionIdRef.current ?? activeSectionIdRef.current ?? sections[0]?.id
-                if (!targetSectionId) return
-                applyInlineDiffPreview({
-                 sectionId: targetSectionId,
-                 blockIndex: selectedRangeBlockIndexRef.current ?? 0,
-                 proposedText: extractAiRewriteText(extractMarkdownFromAiResponse(message.text)),
-                 kind: 'replace',
-                })
-               }}
-              >
-               <Wand2 className="h-3 w-3" />
-               Aplicar al documento
-              </button>
-             )}
-            </div>
-           ))}
-         </div>
-
-         <form
-          className="border-t border-[#DCE3EE]/70 bg-transparent p-3 sm:p-4"
-          onSubmit={(e) => {
-           e.preventDefault()
-           void queueAiRequest(aiInput)
+         <EditorAIChatPanel
+          docked={false}
+          sections={sections}
+          messages={aiEditorChat.messages}
+          isHydrated={aiEditorChat.isHydrated}
+          contextSummary={aiEditorChat.contextSummary}
+          isStreaming={aiEditorChat.isStreaming}
+          includedSectionIds={aiEditorChat.includedSectionIds}
+          toggleSectionContext={aiEditorChat.toggleSectionContext}
+          pendingDiffSectionIds={new Set(inlineDiffs.map((d) => d.sectionId))}
+          draft={aiChatDraft}
+          setDraft={setAiChatDraft}
+          onSendMessage={(text) => void aiEditorChat.sendMessage(text)}
+          onAbortStream={aiEditorChat.abortStream}
+          onClearHistory={aiEditorChat.clearHistory}
+          analysisShortcutLabel="Análisis HU041"
+          onOpenAnalysisTab={() => {
+           setSidebarTab('analysis')
+           setMobileSidebar(true)
           }}
-         >
-          <div className="flex items-end gap-2 rounded-2xl border border-[#DCE3EE] bg-white/90 p-2 shadow-[0_8px_24px_-20px_rgba(15,23,42,0.45)]">
-           <textarea
-            value={aiInput}
-            onChange={(e) => setAiInput(e.target.value)}
-            rows={1}
-            placeholder="Escribe instrucción para el agente..."
-           className="min-h-[46px] flex-1 resize-none rounded-xl border border-[#E6ECF6] bg-white px-3 py-2 text-xs text-[#1F2937] outline-none transition placeholder:text-[#94A3B8] focus:border-[#AFC5F3]"
-           />
-           <button
-            type="submit"
-            disabled={!aiInput.trim()}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#185ABD] to-[#4679D5] text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
-            aria-label="Enviar mensaje"
-           >
-            <Send className="h-4 w-4" />
-           </button>
-          </div>
-         </form>
+          onClosePanel={() => {
+           setSidebarTab('home')
+           setMobileSidebar(false)
+          }}
+          chatActions={{
+           acceptProposal: aiEditorChat.chatActions.acceptProposal,
+           rejectProposal: aiEditorChat.chatActions.rejectProposal,
+           viewDiff: aiEditorChat.chatActions.viewDiff,
+          }}
+          sentInputHistory={aiEditorChat.sentInputHistory}
+         />
         </motion.div>
        )}
 
@@ -2623,21 +2619,41 @@ return (
      )}
 
      <div
-      className="flex-1 overflow-y-auto bg-transparent px-3 py-4 sm:px-6 sm:py-6"
+      className={cn(
+       /** Columna: items-center alinea el lienzo en el eje horizontal (como Word). */
+       'flex min-h-0 flex-1 flex-col overflow-x-auto overflow-y-auto bg-transparent ease-[cubic-bezier(0.4,0,0.2,1)]',
+       'transition-[padding] duration-[380ms]',
+       editorViewportWide &&
+        cn('py-8 pb-20', docAiDockExpanded ? 'items-start pl-8 pr-6 sm:pr-8' : 'items-center px-6'),
+       !editorViewportWide && 'items-start px-3 py-4 sm:px-6 sm:py-6'
+      )}
       data-editor-scroll-root="true"
      >
-      <div className="mx-auto" style={{ maxWidth: `${pageWidthPx}px` }}>
+      <div
+       className={cn(
+        'flex min-h-0 shrink-0 flex-col items-start',
+        editorViewportWide && docAiDockExpanded && 'mr-auto'
+       )}
+       style={{
+        width: `${pageWidthPx}px`,
+        transition: `margin-left ${CHAT_PANEL_ANIMATION_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+       }}
+      >
        <p className="mb-4 text-xs text-[#605E5C]">
         Plantilla del proyecto: <strong>{template}</strong> · {structurePreview.slice(0, 120)}
         {structurePreview.length > 120 ? '…' : ''}
        </p>
        <div className="relative" style={{ minHeight: `${pageCanvasMinHeight}px` }}>
         <div className="relative z-10 space-y-10">
-         {pagedSectionBlocks.map((pageBlocks, pageIndex) => (
+         {pagedSectionBlocks.map((pageBlocks, pageIndex) => {
+          const visibleBlocks =
+           focusModeEnabled && selectedId ? pageBlocks.filter((b) => b.sectionId === selectedId) : pageBlocks
+          if (focusModeEnabled && selectedId && visibleBlocks.length === 0) return null
+          return (
           <div
            key={`page-${pageIndex}`}
            className={cn(
-            'relative bg-white',
+            'relative shrink-0 bg-white',
             viewMode === 'diseño' && 'border border-[#D1D1D1] shadow-[0_3px_10px_-8px_rgba(0,0,0,0.18)]',
             viewMode === 'borrador' && 'border border-transparent shadow-none'
            )}
@@ -2653,7 +2669,7 @@ return (
              paddingRight: `${pageSize.marginRight}px`,
             }}
            >
-            {pageBlocks.map((block) => {
+            {visibleBlocks.map((block) => {
              const section = sections.find((s) => s.id === block.sectionId)
              if (!section) return null
              const sectionIndex = block.sectionIndex
@@ -2812,12 +2828,13 @@ return (
            <div className="pointer-events-none absolute bottom-4 right-5 text-[11px] font-medium text-[#9AA0A6]">
             Página {pageIndex + 1}
            </div>
-          </div>
-         ))}
+           </div>
+          )
+         })}
         </div>
        </div>
       </div>
-      <div className="mx-auto mt-4 flex justify-between gap-3 text-xs text-[#605E5C]" style={{ maxWidth: `${pageWidthPx}px` }}>
+      <div className="mt-4 flex w-full shrink-0 justify-between gap-3 text-xs text-[#605E5C]">
        <span>
         {name.trim().length < 3
          ? 'Añade al menos 3 caracteres al título para poder guardar.'

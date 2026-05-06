@@ -29,7 +29,84 @@ export function markdownToRichHtml(raw: string): string {
   return joined
 }
 
+/** Recorre nodos inline (navegadores usan &lt;b&gt;, &lt;i&gt;, no solo strong/em). */
+function richInlineToMarkdown(nodes: NodeList | Iterable<Node>): string {
+  let out = ''
+  for (const node of Array.from(nodes)) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += node.textContent ?? ''
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      const el = node as HTMLElement
+      const tag = el.tagName.toLowerCase()
+      const inner = richInlineToMarkdown(el.childNodes)
+      if (tag === 'strong' || tag === 'b') out += `**${inner}**`
+      else if (tag === 'em' || tag === 'i') out += `*${inner}*`
+      else if (tag === 'u') out += `<u>${inner}</u>`
+      else if (tag === 's' || tag === 'strike' || tag === 'del') out += `~~${inner}~~`
+      else if (tag === 'sub') out += `<sub>${inner}</sub>`
+      else if (tag === 'sup') out += `<sup>${inner}</sup>`
+      else if (tag === 'br') out += '\n'
+      else if (tag === 'span' || tag === 'font') out += inner
+      else out += inner
+    }
+  }
+  return out
+}
+
+function richBlockToMarkdown(el: Element): string {
+  const tag = el.tagName.toLowerCase()
+  if (tag === 'p') return richInlineToMarkdown(el.childNodes)
+  if (tag === 'h2') return `## ${richInlineToMarkdown(el.childNodes)}`
+  if (tag === 'h3') return `### ${richInlineToMarkdown(el.childNodes)}`
+  if (tag === 'ul') {
+    const items = Array.from(el.querySelectorAll(':scope > li')).map((li) => {
+      const txt = richInlineToMarkdown(li.childNodes).trim()
+      return `- ${txt}`
+    })
+    return items.join('\n')
+  }
+  if (tag === 'ol') {
+    let n = 1
+    const items = Array.from(el.querySelectorAll(':scope > li')).map((li) => {
+      const txt = richInlineToMarkdown(li.childNodes).trim()
+      return `${n++}. ${txt}`
+    })
+    return items.join('\n')
+  }
+  if (tag === 'li') return `- ${richInlineToMarkdown(el.childNodes)}`
+  if (tag === 'div') return richInlineToMarkdown(el.childNodes)
+  return richInlineToMarkdown(el.childNodes)
+}
+
+/**
+ * Convierte HTML rico (execCommand, portapapeles) a markdown guardado en estado.
+ * Importante: document.execCommand('bold') suele producir &lt;b&gt;, no &lt;strong&gt;.
+ */
 export function richHtmlToMarkdown(html: string): string {
+  const trimmed = html.trim()
+  if (!trimmed) return ''
+  if (typeof window === 'undefined') {
+    return legacyRegexRichHtmlToMarkdown(trimmed)
+  }
+  const container = document.createElement('div')
+  container.innerHTML = trimmed
+
+  const blocks: string[] = []
+  for (const child of Array.from(container.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      const t = (child.textContent ?? '').trim()
+      if (t) blocks.push(t)
+    } else if (child.nodeType === Node.ELEMENT_NODE) {
+      blocks.push(richBlockToMarkdown(child as Element))
+    }
+  }
+  let result = blocks.filter((b) => b.length > 0).join('\n\n')
+  result = result.replace(/\n{3,}/g, '\n\n').trim()
+  return result
+}
+
+/** SSR / fallback sin DOM — incluye &lt;b&gt;/&lt;i&gt; que antes se perdían al hacer strip. */
+function legacyRegexRichHtmlToMarkdown(html: string): string {
   const withBreaks = html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
@@ -43,16 +120,15 @@ export function richHtmlToMarkdown(html: string): string {
     .replace(/<h3[^>]*>/gi, '### ')
     .replace(/<strong[^>]*>/gi, '**')
     .replace(/<\/strong>/gi, '**')
+    .replace(/<b[^>]*>/gi, '**')
+    .replace(/<\/b>/gi, '**')
     .replace(/<em[^>]*>/gi, '*')
     .replace(/<\/em>/gi, '*')
+    .replace(/<i[^>]*>/gi, '*')
+    .replace(/<\/i>/gi, '*')
     .replace(/<u[^>]*>/gi, '')
     .replace(/<\/u>/gi, '')
     .replace(/<[^>]*>/g, '')
-  const div = typeof window !== 'undefined' ? document.createElement('div') : null
-  if (div) {
-    div.innerHTML = withBreaks
-    return div.innerText.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim()
-  }
   return withBreaks.replace(/\n{3,}/g, '\n\n').trim()
 }
 
