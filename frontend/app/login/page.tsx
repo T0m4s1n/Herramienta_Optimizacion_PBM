@@ -19,7 +19,13 @@ import { cn } from '@/lib/utils'
 import Link from 'next/link'
 import GranularBackground from '@/components/GranularBackground'
 import { loginWithPassword } from '@/lib/authAccounts'
-import { startGithubOAuth, startGoogleOAuth } from '@/lib/oauthRedirect'
+import {
+  clearLinkPasswordOAuthContext,
+  startGithubOAuth,
+  startGithubOAuthLinkPassword,
+  startGoogleOAuth,
+  startGoogleOAuthLinkPassword,
+} from '@/lib/oauthRedirect'
 
 const loginSchema = z.object({
   email: z.string().email('Correo electrónico inválido'),
@@ -33,6 +39,10 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [resetOkBanner, setResetOkBanner] = useState(false)
   const [deletedOkBanner, setDeletedOkBanner] = useState(false)
+  const [linkAlreadyBanner, setLinkAlreadyBanner] = useState(false)
+  const [oauthCollision, setOauthCollision] = useState<{ email: string; providers: Array<'google' | 'github'> } | null>(
+    null
+  )
   const { login } = useAuth()
   const router = useRouter()
 
@@ -46,6 +56,10 @@ export default function LoginPage() {
     }
     if (sp.get('deleted') === 'ok') {
       setDeletedOkBanner(true)
+      window.history.replaceState({}, '', '/login')
+    }
+    if (sp.get('link') === 'already') {
+      setLinkAlreadyBanner(true)
       window.history.replaceState({}, '', '/login')
     }
   }, [])
@@ -66,7 +80,20 @@ export default function LoginPage() {
     const result = await loginWithPassword({ email: data.email, password: data.password })
     if (!result.ok) {
       setIsLoading(false)
-      setError('root', { message: 'Correo o contraseña incorrectos.' })
+      if (result.reason === 'ACCOUNT_EXISTS_WITH_OAUTH') {
+        if (!result.providers?.length) {
+          setError('root', { message: 'No se pudo determinar cómo iniciaste sesión. Usa Google o GitHub desde arriba.' })
+          return
+        }
+        setOauthCollision({
+          email: data.email.trim().toLowerCase(),
+          providers: result.providers,
+        })
+        return
+      }
+      const msg =
+        result.reason === 'INVALID_CREDENTIALS' ? 'Correo o contraseña incorrectos.' : 'No se pudo iniciar sesión.'
+      setError('root', { message: msg })
       return
     }
     login(result.user, result.token)
@@ -79,14 +106,33 @@ export default function LoginPage() {
     router.push(nextAfterLogin)
   }
 
+  const loginNextParam =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('next') || undefined
+      : undefined
+
   const runSocialLogin = (provider: 'google' | 'github') => {
     clearErrors('root')
-    const next =
-      typeof window !== 'undefined'
-        ? new URLSearchParams(window.location.search).get('next') || undefined
-        : undefined
+    const next = loginNextParam
     const ok =
       provider === 'google' ? startGoogleOAuth(next) : startGithubOAuth(next)
+    if (!ok) {
+      setError('root', {
+        message:
+          provider === 'google'
+            ? 'Google OAuth no está configurado en el frontend (NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID).'
+            : 'GitHub OAuth no está configurado en el frontend (NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID).',
+      })
+    }
+  }
+
+  const runOAuthLinkFlow = (provider: 'google' | 'github') => {
+    if (!oauthCollision) return
+    clearErrors('root')
+    const ok =
+      provider === 'google'
+        ? startGoogleOAuthLinkPassword(oauthCollision.email, loginNextParam)
+        : startGithubOAuthLinkPassword(oauthCollision.email, loginNextParam)
     if (!ok) {
       setError('root', {
         message:
@@ -110,6 +156,60 @@ export default function LoginPage() {
         </Link>
 
         <div className="flex-1 flex flex-col justify-center max-w-sm mx-auto w-full">
+          {oauthCollision && (
+            <div className="mb-8 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-5 text-sm text-slate-800">
+              <p className="font-bold text-amber-950">Ya tienes una cuenta con ese correo</p>
+              <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                Iniciaste antes con:
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {oauthCollision.providers.includes('google') && (
+                  <li className="rounded-full bg-white px-3 py-1 text-xs font-bold shadow-sm ring-1 ring-slate-200">
+                    Google
+                  </li>
+                )}
+                {oauthCollision.providers.includes('github') && (
+                  <li className="rounded-full bg-white px-3 py-1 text-xs font-bold shadow-sm ring-1 ring-slate-200">
+                    GitHub
+                  </li>
+                )}
+              </ul>
+              <p className="mt-3 text-xs leading-relaxed text-slate-600">
+                Para añadir una contraseña, verifica tu identidad con uno de estos métodos.
+              </p>
+              <div className="mt-4 flex flex-col gap-2">
+                {oauthCollision.providers.includes('google') && (
+                  <button
+                    type="button"
+                    onClick={() => runOAuthLinkFlow('google')}
+                    className="rounded-xl border border-slate-400 bg-white py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                  >
+                    Continuar con Google
+                  </button>
+                )}
+                {oauthCollision.providers.includes('github') && (
+                  <button
+                    type="button"
+                    onClick={() => runOAuthLinkFlow('github')}
+                    className="rounded-xl border border-slate-400 bg-white py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                  >
+                    Continuar con GitHub
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="mt-4 text-xs font-bold text-primary underline"
+                onClick={() => {
+                  setOauthCollision(null)
+                  clearLinkPasswordOAuthContext()
+                }}
+              >
+                ← Volver al inicio de sesión
+              </button>
+            </div>
+          )}
+
           <h1 className="text-4xl font-bold text-primary mb-2">
             Bienvenido
           </h1>
@@ -158,6 +258,11 @@ export default function LoginPage() {
             {deletedOkBanner && (
               <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-bold text-emerald-700">
                 Cuenta eliminada correctamente.
+              </p>
+            )}
+            {linkAlreadyBanner && (
+              <p className="rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-center text-xs font-bold text-primary">
+                Ya tienes una contraseña configurada. Inicia sesión normalmente con correo y contraseña.
               </p>
             )}
             {errors.root && (

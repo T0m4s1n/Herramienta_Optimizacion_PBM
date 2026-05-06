@@ -1,12 +1,14 @@
 from django.urls import path
 
 from .views import (
+    AccountLinkCompleteView,
     ChangePasswordView,
     DeleteAccountView,
     LoginView,
     LogoutView,
     MeView,
     OAuthExchangeView,
+    OAuthLinkInitiateView,
     PreferencesView,
     ProfileView,
     RegisterView,
@@ -19,6 +21,8 @@ from .views import (
 urlpatterns = [
     path("auth/register", RegisterView.as_view()),
     path("auth/login", LoginView.as_view()),
+    path("auth/link/initiate", OAuthLinkInitiateView.as_view()),
+    path("auth/link/complete", AccountLinkCompleteView.as_view()),
     path("auth/oauth/exchange", OAuthExchangeView.as_view()),
     path("auth/social-login", SocialLoginView.as_view()),
     path("auth/me", MeView.as_view()),

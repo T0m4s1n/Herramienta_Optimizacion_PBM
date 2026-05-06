@@ -3,7 +3,45 @@ const STATE_KEY = 'wordy_oauth_state'
 const PROVIDER_KEY = 'wordy_oauth_provider'
 const NEXT_KEY = 'wordy_oauth_next'
 
+/** Flujo “vincular contraseña” tras colisión login email/OAuth */
+export const WORDY_LINK_EMAIL_KEY = 'wordy_oauth_link_email'
+export const WORDY_AFTER_LINK_LOGIN_NEXT_KEY = 'wordy_after_link_login_next'
+
 export type OAuthProvider = 'google' | 'github'
+
+export function peekLinkPasswordEmail(): string | null {
+  if (typeof window === 'undefined') return null
+  return sessionStorage.getItem(WORDY_LINK_EMAIL_KEY)
+}
+
+export function clearLinkPasswordOAuthContext(): void {
+  if (typeof window === 'undefined') return
+  sessionStorage.removeItem(WORDY_LINK_EMAIL_KEY)
+  sessionStorage.removeItem(WORDY_AFTER_LINK_LOGIN_NEXT_KEY)
+}
+
+/** Quita solo el email marcado como flujo link (deja intacto WHERE ir tras crear contraseña). */
+export function clearLinkIntentEmailFlag(): void {
+  if (typeof window === 'undefined') return
+  sessionStorage.removeItem(WORDY_LINK_EMAIL_KEY)
+}
+
+export function setLinkPasswordOAuthContext(email: string, loginNext?: string | null): void {
+  if (typeof window === 'undefined') return
+  sessionStorage.setItem(WORDY_LINK_EMAIL_KEY, email.trim().toLowerCase())
+  if (loginNext?.trim()) {
+    sessionStorage.setItem(WORDY_AFTER_LINK_LOGIN_NEXT_KEY, loginNext.trim())
+  } else {
+    sessionStorage.removeItem(WORDY_AFTER_LINK_LOGIN_NEXT_KEY)
+  }
+}
+
+export function consumeAfterLinkLoginNext(): string | null {
+  if (typeof window === 'undefined') return null
+  const v = sessionStorage.getItem(WORDY_AFTER_LINK_LOGIN_NEXT_KEY)
+  sessionStorage.removeItem(WORDY_AFTER_LINK_LOGIN_NEXT_KEY)
+  return v
+}
 
 export function getOAuthRedirectUri(): string {
   if (typeof window === 'undefined') return ''
@@ -61,6 +99,17 @@ export function startGithubOAuth(nextPath?: string | null): boolean {
   })
   window.location.href = `https://github.com/login/oauth/authorize?${params.toString()}`
   return true
+}
+
+/** OAuth para verificar identidad y obtener linkToken (no inicia sesión hasta crear contraseña). */
+export function startGoogleOAuthLinkPassword(email: string, loginNext?: string | null): boolean {
+  setLinkPasswordOAuthContext(email, loginNext)
+  return startGoogleOAuth(null)
+}
+
+export function startGithubOAuthLinkPassword(email: string, loginNext?: string | null): boolean {
+  setLinkPasswordOAuthContext(email, loginNext)
+  return startGithubOAuth(null)
 }
 
 export function readOAuthSession(): {

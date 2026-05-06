@@ -3,7 +3,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from unittest.mock import patch
 
-from accounts.models import PasswordResetToken, Preferences, Session, User
+from accounts.models import AccountLinkToken, PasswordResetToken, Preferences, Session, User
 from accounts.social_auth import SocialIdentity
 from projects.models import Project
 
@@ -77,6 +77,74 @@ class AccountsApiTestCase(TestCase):
         response = self.client.post("/api/auth/login", {"email": "user@example.com"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_login_oauth_only_conflict(self):
+        user = User.objects.create_user(email="oauthonly@example.com", password=None, name="O User")
+        user.google_linked = True
+        user.auth_origin = User.AuthOrigin.GOOGLE
+        user.save(update_fields=["google_linked", "auth_origin"])
+
+        response = self.client.post(
+            "/api/auth/login",
+            {"email": "oauthonly@example.com", "password": "SomePassword9A"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        payload = response.json()["error"]
+        self.assertEqual(payload["code"], "ACCOUNT_EXISTS_WITH_OAUTH")
+        self.assertEqual(payload["providers"], ["google"])
+
+    @patch("accounts.views._oauth_identity_from_authorization_code")
+    def test_link_initiate_and_complete(self, mock_identity):
+        mock_identity.return_value = SocialIdentity(
+            email="linkme@example.com",
+            name="Link Me",
+            avatar_url=None,
+        )
+        user = User.objects.create_user(email="linkme@example.com", password=None, name="Link Me")
+        user.github_linked = True
+        user.auth_origin = User.AuthOrigin.GITHUB
+        user.save(update_fields=["github_linked", "auth_origin"])
+
+        with self.settings(
+            GITHUB_OAUTH_CLIENT_ID="gh_id",
+            GITHUB_OAUTH_CLIENT_SECRET="gh_secret",
+            GOOGLE_OAUTH_CLIENT_ID="g",
+            GOOGLE_OAUTH_CLIENT_SECRET="gs",
+            OAUTH_REDIRECT_URIS=["http://localhost:3000/auth/callback"],
+        ):
+            r1 = self.client.post(
+                "/api/auth/link/initiate",
+                {
+                    "email": "linkme@example.com",
+                    "provider": "github",
+                    "code": "dummy",
+                    "redirectUri": "http://localhost:3000/auth/callback",
+                },
+                format="json",
+            )
+        self.assertEqual(r1.status_code, status.HTTP_200_OK)
+        link_token = r1.json()["linkToken"]
+        self.assertTrue(AccountLinkToken.objects.filter(token=link_token).exists())
+
+        r2 = self.client.post(
+            "/api/auth/link/complete",
+            {"linkToken": link_token, "newPassword": "NewPassword9"},
+            format="json",
+        )
+        self.assertEqual(r2.status_code, status.HTTP_200_OK)
+        self.assertIn("token", r2.json())
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("NewPassword9"))
+        used = AccountLinkToken.objects.get(token=link_token)
+        self.assertIsNotNone(used.used_at)
+
+        r3 = self.client.post(
+            "/api/auth/login",
+            {"email": "linkme@example.com", "password": "NewPassword9"},
+            format="json",
+        )
+        self.assertEqual(r3.status_code, status.HTTP_200_OK)
 
     @patch("accounts.views.verify_google_id_token")
     def test_social_login_google_ok_creates_user(self, mock_google_verify):

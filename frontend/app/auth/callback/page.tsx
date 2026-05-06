@@ -6,15 +6,23 @@ import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 
 import { useAuth } from '@/lib/AuthContext'
-import { exchangeOAuthCode } from '@/lib/authAccounts'
-import { clearOAuthSession, getOAuthRedirectUri, readOAuthSession } from '@/lib/oauthRedirect'
+import { exchangeOAuthCode, initiateOAuthLinkPassword } from '@/lib/authAccounts'
+import {
+  clearLinkIntentEmailFlag,
+  clearLinkPasswordOAuthContext,
+  clearOAuthSession,
+  getOAuthRedirectUri,
+  readOAuthSession,
+  peekLinkPasswordEmail,
+} from '@/lib/oauthRedirect'
 
 type OAuthExchangeResult =
   | { ok: true; user: { email: string; name: string; phone?: string | null; organization?: string | null; avatarUrl?: string | null }; token: string }
   | { ok: false; reason: 'SOCIAL_AUTH_FAILED' | 'PROVIDER_NOT_ENABLED' | 'UNKNOWN' }
 
-// Prevent duplicate code exchange in development Strict Mode by sharing the same in-flight promise.
+// Prevent duplicate OAuth code exchange / link initiate in Strict Mode.
 const oauthExchangeInFlight = new Map<string, Promise<OAuthExchangeResult>>()
+const linkInitiateInFlight = new Map<string, Promise<Awaited<ReturnType<typeof initiateOAuthLinkPassword>>>>()
 
 export default function AuthCallbackPage() {
   const router = useRouter()
@@ -29,6 +37,7 @@ export default function AuthCallbackPage() {
       const oauthError = params.get('error')
       if (oauthError) {
         clearOAuthSession()
+        clearLinkPasswordOAuthContext()
         if (!cancelled) {
           setMessage(
             oauthError === 'access_denied'
@@ -43,6 +52,7 @@ export default function AuthCallbackPage() {
       const code = params.get('code')
       const state = params.get('state')
       const { state: savedState, provider, nextPath } = readOAuthSession()
+      const linkEmail = peekLinkPasswordEmail()
 
       if (!code || !state) {
         if (!cancelled) setMessage('Este enlace no es válido o ya fue usado.')
@@ -51,6 +61,7 @@ export default function AuthCallbackPage() {
 
       if (!savedState || state !== savedState || !provider) {
         clearOAuthSession()
+        clearLinkPasswordOAuthContext()
         if (!cancelled) {
           setMessage('La sesión de OAuth expiró. Vuelve a iniciar sesión desde la página de login.')
         }
@@ -58,11 +69,68 @@ export default function AuthCallbackPage() {
       }
 
       const redirectUri = getOAuthRedirectUri()
+
+      /* ---- Vincular contraseña (flujo especial) ---- */
+      if (linkEmail) {
+        const linkCacheKey = `link:${provider}:${code}:${redirectUri}:${linkEmail}`
+        let lp = linkInitiateInFlight.get(linkCacheKey)
+        if (!lp) {
+          lp = initiateOAuthLinkPassword({
+            provider,
+            email: linkEmail,
+            code,
+            redirectUri,
+          }).finally(() => {
+            setTimeout(() => linkInitiateInFlight.delete(linkCacheKey), 60_000)
+          })
+          linkInitiateInFlight.set(linkCacheKey, lp)
+        }
+        const linkResult = await lp
+        clearOAuthSession()
+
+        if (!cancelled && !linkResult.ok) {
+          clearLinkPasswordOAuthContext()
+          if (linkResult.reason === 'OAUTH_PROVIDER_NOT_LINKED') {
+            setMessage(
+              provider === 'google'
+                ? 'Esta cuenta no tiene Google vinculado. En el paso anterior elige GitHub.'
+                : 'Esta cuenta no tiene GitHub vinculado. En el paso anterior elige Google.'
+            )
+            return
+          }
+          if (linkResult.reason === 'METHOD_ALREADY_EXISTS') {
+            router.replace('/login?link=already')
+            return
+          }
+          if (linkResult.reason === 'OAUTH_EMAIL_MISMATCH') {
+            const got = linkResult.oauthEmail ?? 'otra cuenta'
+            const want = linkResult.expectedEmail ?? linkEmail
+            setMessage(
+              `La cuenta de ${provider === 'google' ? 'Google' : 'GitHub'} que usaste (${got}) no coincide con el correo que intentas vincular (${want}). Usa la cuenta correcta para continuar.`
+            )
+            return
+          }
+          setMessage(
+            linkResult.reason === 'PROVIDER_NOT_ENABLED'
+              ? 'OAuth no está configurado en el servidor.'
+              : 'No se pudo validar tu identidad. Inténtalo de nuevo.'
+          )
+          return
+        }
+
+        if (!cancelled && linkResult.ok) {
+          clearLinkIntentEmailFlag()
+          window.history.replaceState({}, '', '/auth/callback')
+          router.replace(`/auth/link/create-password?token=${encodeURIComponent(linkResult.linkToken)}`)
+        }
+        return
+      }
+
+      /* ---- Login social normal ---- */
       const cacheKey = `${provider}:${code}:${redirectUri}`
       let exchangePromise = oauthExchangeInFlight.get(cacheKey)
       if (!exchangePromise) {
         exchangePromise = exchangeOAuthCode({ provider, code, redirectUri }).finally(() => {
-          // Keep entry briefly so immediate duplicate effects reuse the same result.
           setTimeout(() => oauthExchangeInFlight.delete(cacheKey), 60_000)
         })
         oauthExchangeInFlight.set(cacheKey, exchangePromise)
@@ -88,6 +156,7 @@ export default function AuthCallbackPage() {
 
     finish().catch(() => {
       clearOAuthSession()
+      clearLinkPasswordOAuthContext()
       if (!cancelled) setMessage('Ocurrió un error inesperado.')
     })
 

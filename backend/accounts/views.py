@@ -11,7 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import PasswordResetToken, Preferences, Session, User
+from .models import AccountLinkToken, PasswordResetToken, Preferences, Session, User
 from .serializers import (
     ChangePasswordSerializer,
     DeleteAccountRequestSerializer,
@@ -20,7 +20,9 @@ from .serializers import (
     LoginSerializer,
     MeResponseSerializer,
     OkResponseSerializer,
+    AccountLinkCompleteSerializer,
     OAuthExchangeSerializer,
+    OAuthLinkInitiateSerializer,
     PreferencesSerializer,
     ProfileUpdateSerializer,
     RegisterResponseSerializer,
@@ -46,6 +48,26 @@ logger = logging.getLogger(__name__)
 
 def error_response(code: str, message: str, http_status: int):
     return Response({"error": {"code": code, "message": message}}, status=http_status)
+
+
+def error_response_detail(code: str, message: str, http_status: int, **details):
+    payload: dict[str, object] = {"code": code, "message": message}
+    for key, val in details.items():
+        if val is not None:
+            payload[key] = val
+    return Response({"error": payload}, status=http_status)
+
+
+def _oauth_identity_from_authorization_code(*, provider: str, code: str, redirect_uri: str) -> SocialIdentity:
+    if provider == "google":
+        client_id = (getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "") or "").strip()
+        client_secret = (getattr(settings, "GOOGLE_OAUTH_CLIENT_SECRET", "") or "").strip()
+        id_token = exchange_google_authorization_code(code, redirect_uri, client_id, client_secret)
+        return verify_google_id_token(id_token, expected_client_id=client_id)
+    client_id = (getattr(settings, "GITHUB_OAUTH_CLIENT_ID", "") or "").strip()
+    client_secret = (getattr(settings, "GITHUB_OAUTH_CLIENT_SECRET", "") or "").strip()
+    access_token = exchange_github_access_token(code, redirect_uri, client_id, client_secret)
+    return fetch_github_identity(access_token)
 
 
 def new_session(user: User):
@@ -146,6 +168,20 @@ class LoginView(APIView):
         except User.DoesNotExist:
             return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
 
+        if not user.has_usable_password():
+            providers: list[str] = []
+            if user.google_linked:
+                providers.append("google")
+            if user.github_linked:
+                providers.append("github")
+            if providers:
+                return error_response_detail(
+                    "ACCOUNT_EXISTS_WITH_OAUTH",
+                    "This email is registered with Google or GitHub. Verify with your provider to add a password.",
+                    status.HTTP_409_CONFLICT,
+                    providers=providers,
+                )
+
         if not user.check_password(password):
             return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
 
@@ -228,8 +264,6 @@ class OAuthExchangeView(APIView):
                         "Google OAuth is not fully configured on the server",
                         status.HTTP_503_SERVICE_UNAVAILABLE,
                     )
-                id_token = exchange_google_authorization_code(code, redirect_uri, client_id, client_secret)
-                identity = verify_google_id_token(id_token, expected_client_id=client_id)
             else:
                 client_id = (getattr(settings, "GITHUB_OAUTH_CLIENT_ID", "") or "").strip()
                 client_secret = (getattr(settings, "GITHUB_OAUTH_CLIENT_SECRET", "") or "").strip()
@@ -239,8 +273,7 @@ class OAuthExchangeView(APIView):
                         "GitHub OAuth is not fully configured on the server",
                         status.HTTP_503_SERVICE_UNAVAILABLE,
                     )
-                access_token = exchange_github_access_token(code, redirect_uri, client_id, client_secret)
-                identity = fetch_github_identity(access_token)
+            identity = _oauth_identity_from_authorization_code(provider=provider, code=code, redirect_uri=redirect_uri)
         except ValueError:
             return error_response("SOCIAL_AUTH_FAILED", "OAuth code exchange failed", status.HTTP_401_UNAUTHORIZED)
         except Exception as err:
@@ -255,6 +288,177 @@ class OAuthExchangeView(APIView):
             return error_response("SOCIAL_AUTH_FAILED", detail, status.HTTP_401_UNAUTHORIZED)
 
         return _social_login_from_identity(identity, provider=provider)
+
+
+class OAuthLinkInitiateView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        operation_id="auth_oauth_link_initiate",
+        request=OAuthLinkInitiateSerializer,
+    )
+    def post(self, request):
+        serializer = OAuthLinkInitiateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        redirect_uri = str(serializer.validated_data["redirectUri"]).strip()
+        allowed = getattr(settings, "OAUTH_REDIRECT_URIS", []) or []
+        if redirect_uri not in allowed:
+            return error_response("INVALID_REDIRECT", "Redirect URI is not allowed", status.HTTP_400_BAD_REQUEST)
+
+        email = serializer.validated_data["email"].lower().strip()
+        provider = serializer.validated_data["provider"]
+        code = serializer.validated_data["code"]
+
+        try:
+            if provider == "google":
+                client_id_chk = (getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "") or "").strip()
+                client_secret_chk = (getattr(settings, "GOOGLE_OAUTH_CLIENT_SECRET", "") or "").strip()
+                if not client_id_chk or not client_secret_chk:
+                    return error_response(
+                        "PROVIDER_NOT_ENABLED",
+                        "Google OAuth is not fully configured on the server",
+                        status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
+            else:
+                client_id_chk = (getattr(settings, "GITHUB_OAUTH_CLIENT_ID", "") or "").strip()
+                client_secret_chk = (getattr(settings, "GITHUB_OAUTH_CLIENT_SECRET", "") or "").strip()
+                if not client_id_chk or not client_secret_chk:
+                    return error_response(
+                        "PROVIDER_NOT_ENABLED",
+                        "GitHub OAuth is not fully configured on the server",
+                        status.HTTP_503_SERVICE_UNAVAILABLE,
+                    )
+
+            identity = _oauth_identity_from_authorization_code(
+                provider=provider, code=code, redirect_uri=redirect_uri
+            )
+        except ValueError:
+            return error_response("SOCIAL_AUTH_FAILED", "OAuth code exchange failed", status.HTTP_401_UNAUTHORIZED)
+        except Exception as err:
+            logger.exception("OAuth link initiate failed for provider=%s", provider)
+            if is_network_error(err):
+                return error_response(
+                    "SOCIAL_PROVIDER_UNAVAILABLE",
+                    "Social provider is temporarily unavailable",
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            detail = f"OAuth login failed: {err}" if settings.DEBUG else "OAuth login failed"
+            return error_response("SOCIAL_AUTH_FAILED", detail, status.HTTP_401_UNAUTHORIZED)
+
+        if identity.email != email:
+            return error_response_detail(
+                "OAUTH_EMAIL_MISMATCH",
+                "OAuth account email does not match.",
+                status.HTTP_400_BAD_REQUEST,
+                oauthEmail=identity.email,
+                expectedEmail=email,
+            )
+
+        user = User.objects.filter(email=email).first()
+        if user is None:
+            return error_response("USER_NOT_FOUND", "No account exists for this email", status.HTTP_404_NOT_FOUND)
+
+        if provider == "google" and not user.google_linked:
+            return error_response("OAUTH_PROVIDER_NOT_LINKED", "Google is not linked to this account", status.HTTP_400_BAD_REQUEST)
+        if provider == "github" and not user.github_linked:
+            return error_response("OAUTH_PROVIDER_NOT_LINKED", "GitHub is not linked to this account", status.HTTP_400_BAD_REQUEST)
+
+        if user.has_usable_password():
+            return error_response("METHOD_ALREADY_EXISTS", "A password is already set for this account", status.HTTP_409_CONFLICT)
+
+        link_token_plain = secrets.token_urlsafe(32)
+        expires_at = timezone.now() + timedelta(minutes=15)
+        AccountLinkToken.objects.create(
+            token=link_token_plain,
+            user=user,
+            email=user.email,
+            expires_at=expires_at,
+        )
+        return Response({"linkToken": link_token_plain}, status=status.HTTP_200_OK)
+
+
+class AccountLinkCompleteView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        operation_id="auth_account_link_complete",
+        request=AccountLinkCompleteSerializer,
+        responses={200: LoginResponseSerializer},
+    )
+    def post(self, request):
+        serializer = AccountLinkCompleteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        link_token_plain = str(serializer.validated_data["linkToken"]).strip()
+        new_password = serializer.validated_data["newPassword"]
+
+        link_row = AccountLinkToken.objects.select_related("user").filter(token=link_token_plain).first()
+        if link_row is None:
+            return error_response(
+                "INVALID_OR_EXPIRED_LINK_TOKEN",
+                "This link is invalid or has already been used",
+                status.HTTP_410_GONE,
+            )
+
+        if link_row.used_at is not None:
+            return error_response(
+                "INVALID_OR_EXPIRED_LINK_TOKEN",
+                "This link has already been used",
+                status.HTTP_410_GONE,
+            )
+
+        now = timezone.now()
+        if link_row.expires_at <= now:
+            return error_response(
+                "INVALID_OR_EXPIRED_LINK_TOKEN",
+                "This link has expired",
+                status.HTTP_410_GONE,
+            )
+
+        with transaction.atomic():
+            locked_link = (
+                AccountLinkToken.objects.select_for_update()
+                .select_related("user")
+                .filter(pk=link_row.pk, token=link_token_plain, used_at__isnull=True)
+                .first()
+            )
+            if locked_link is None or locked_link.expires_at <= now:
+                return error_response(
+                    "INVALID_OR_EXPIRED_LINK_TOKEN",
+                    "This link is invalid or has expired",
+                    status.HTTP_410_GONE,
+                )
+
+            locked_user = User.objects.select_for_update().get(pk=locked_link.user_id)
+            if locked_user.email != locked_link.email.lower():
+                locked_link.used_at = now
+                locked_link.save(update_fields=["used_at"])
+                return error_response(
+                    "INVALID_OR_EXPIRED_LINK_TOKEN",
+                    "This link no longer applies to your account",
+                    status.HTTP_410_GONE,
+                )
+
+            if locked_user.has_usable_password():
+                locked_link.used_at = now
+                locked_link.save(update_fields=["used_at"])
+                return error_response(
+                    "METHOD_ALREADY_EXISTS",
+                    "A password is already set for this account",
+                    status.HTTP_409_CONFLICT,
+                )
+
+            locked_user.set_password(new_password)
+            locked_user.save(update_fields=["password"])
+            locked_link.used_at = now
+            locked_link.save(update_fields=["used_at"])
+
+        locked_user.refresh_from_db()
+        token = new_session(user=locked_user)
+        return Response({"user": UserPublicSerializer(locked_user).data, "token": token}, status=status.HTTP_200_OK)
 
 
 class MeView(APIView):

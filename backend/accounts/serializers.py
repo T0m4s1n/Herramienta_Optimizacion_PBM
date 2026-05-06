@@ -55,6 +55,25 @@ class OAuthExchangeSerializer(serializers.Serializer):
     redirectUri = serializers.URLField()
 
 
+class OAuthLinkInitiateSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    provider = serializers.ChoiceField(choices=("google", "github"))
+    code = serializers.CharField()
+    redirectUri = serializers.URLField()
+
+
+class AccountLinkCompleteSerializer(serializers.Serializer):
+    linkToken = serializers.CharField()
+    newPassword = serializers.CharField(min_length=8, write_only=True)
+
+    def validate_newPassword(self, value: str):
+        if not any(ch.isupper() for ch in value):
+            raise serializers.ValidationError("Password must contain at least one uppercase letter.")
+        if not any(ch.isdigit() for ch in value):
+            raise serializers.ValidationError("Password must contain at least one digit.")
+        return value
+
+
 class PreferencesSerializer(serializers.ModelSerializer):
     weeklyDigest = serializers.BooleanField(source="weekly_digest")
 
