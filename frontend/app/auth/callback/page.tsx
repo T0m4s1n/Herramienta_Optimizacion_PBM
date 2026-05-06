@@ -9,6 +9,13 @@ import { useAuth } from '@/lib/AuthContext'
 import { exchangeOAuthCode } from '@/lib/authAccounts'
 import { clearOAuthSession, getOAuthRedirectUri, readOAuthSession } from '@/lib/oauthRedirect'
 
+type OAuthExchangeResult =
+  | { ok: true; user: { email: string; name: string; phone?: string | null; organization?: string | null; avatarUrl?: string | null }; token: string }
+  | { ok: false; reason: 'SOCIAL_AUTH_FAILED' | 'PROVIDER_NOT_ENABLED' | 'UNKNOWN' }
+
+// Prevent duplicate code exchange in development Strict Mode by sharing the same in-flight promise.
+const oauthExchangeInFlight = new Map<string, Promise<OAuthExchangeResult>>()
+
 export default function AuthCallbackPage() {
   const router = useRouter()
   const { login } = useAuth()
@@ -51,7 +58,16 @@ export default function AuthCallbackPage() {
       }
 
       const redirectUri = getOAuthRedirectUri()
-      const result = await exchangeOAuthCode({ provider, code, redirectUri })
+      const cacheKey = `${provider}:${code}:${redirectUri}`
+      let exchangePromise = oauthExchangeInFlight.get(cacheKey)
+      if (!exchangePromise) {
+        exchangePromise = exchangeOAuthCode({ provider, code, redirectUri }).finally(() => {
+          // Keep entry briefly so immediate duplicate effects reuse the same result.
+          setTimeout(() => oauthExchangeInFlight.delete(cacheKey), 60_000)
+        })
+        oauthExchangeInFlight.set(cacheKey, exchangePromise)
+      }
+      const result = await exchangePromise
       clearOAuthSession()
       window.history.replaceState({}, '', '/auth/callback')
 

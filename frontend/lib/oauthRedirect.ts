@@ -7,6 +7,8 @@ export type OAuthProvider = 'google' | 'github'
 
 export function getOAuthRedirectUri(): string {
   if (typeof window === 'undefined') return ''
+  const configured = process.env.NEXT_PUBLIC_OAUTH_REDIRECT_URI?.trim()
+  if (configured) return configured
   return `${window.location.origin}/auth/callback`
 }
 

@@ -141,4 +141,8 @@ def fetch_github_identity(access_token: str) -> SocialIdentity:
 
 
 def is_network_error(err: Exception) -> bool:
-    return isinstance(err, (HTTPError, URLError, TimeoutError))
+    # HTTPError is a URLError subclass but means the server responded (4xx/5xx);
+    # map those to auth/app errors, not "provider unavailable".
+    if isinstance(err, HTTPError):
+        return False
+    return isinstance(err, (URLError, TimeoutError))

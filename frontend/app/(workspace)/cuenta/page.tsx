@@ -274,8 +274,10 @@ export default function CuentaPerfilPage() {
                     className={cn(
                       'peer w-full border-0 border-b-2 border-[#D1D1D1] bg-transparent px-0 pb-2 pt-2.5 text-slate-900 transition',
                       'focus:border-primary focus:outline-none',
+                      !user.emailEditable && 'cursor-not-allowed text-slate-500',
                       errors.email && 'border-red-400'
                     )}
+                    disabled={!user.emailEditable}
                     {...register('email')}
                   />
                   <label
@@ -287,7 +289,9 @@ export default function CuentaPerfilPage() {
                 </div>
                 {errors.email && <p className="text-sm font-medium text-red-600">{errors.email.message}</p>}
                 <p className="text-xs text-slate-500">
-                  Con este correo inicias sesión en Wordy (modo local).
+                  {user.emailEditable
+                    ? 'Con este correo inicias sesión en Wordy (modo local).'
+                    : 'Tu correo está bloqueado porque la cuenta se creó con login social.'}
                 </p>
               </div>
 

@@ -8,8 +8,10 @@ export interface User {
   name: string
   phone?: string | null
   organization?: string | null
-  /** Data URL de imagen (sesión local); no usar en producción sin optimizar. */
+  /** Foto de perfil: `data:image/...` (subida local) o `https://…` (ej. GitHub, Google). */
   avatarUrl?: string | null
+  socialProviders?: Array<'google' | 'github'>
+  emailEditable?: boolean
 }
 
 function normalizeUser(raw: unknown): User | null {
@@ -19,14 +21,22 @@ function normalizeUser(raw: unknown): User | null {
   if (!email) return null
   const name =
     typeof o.name === 'string' && o.name.trim() ? o.name.trim() : email.split('@')[0] || 'Usuario'
+  const rawAvatar = typeof o.avatarUrl === 'string' ? o.avatarUrl.trim() : ''
   const avatarUrl =
-    typeof o.avatarUrl === 'string' && o.avatarUrl.startsWith('data:image/') ? o.avatarUrl : undefined
+    rawAvatar &&
+    (rawAvatar.startsWith('data:image/') || /^https?:\/\//i.test(rawAvatar))
+      ? rawAvatar
+      : undefined
   return {
     email,
     name,
     phone: typeof o.phone === 'string' ? o.phone : undefined,
     organization: typeof o.organization === 'string' ? o.organization : undefined,
     avatarUrl,
+    socialProviders: Array.isArray(o.socialProviders)
+      ? o.socialProviders.filter((p): p is 'google' | 'github' => p === 'google' || p === 'github')
+      : [],
+    emailEditable: typeof o.emailEditable === 'boolean' ? o.emailEditable : true,
   }
 }
 

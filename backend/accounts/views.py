@@ -1,4 +1,5 @@
 import secrets
+import logging
 from datetime import timedelta
 
 from django.conf import settings
@@ -40,6 +41,8 @@ from .social_auth import (
     verify_google_id_token,
 )
 
+logger = logging.getLogger(__name__)
+
 
 def error_response(code: str, message: str, http_status: int):
     return Response({"error": {"code": code, "message": message}}, status=http_status)
@@ -52,7 +55,7 @@ def new_session(user: User):
     return token
 
 
-def _social_login_from_identity(identity: SocialIdentity):
+def _social_login_from_identity(identity: SocialIdentity, provider: str):
     with transaction.atomic():
         user = User.objects.filter(email=identity.email).first()
         if user is None:
@@ -61,15 +64,30 @@ def _social_login_from_identity(identity: SocialIdentity):
                 password=None,
                 name=identity.name,
                 avatar_url=identity.avatar_url,
+                auth_origin=provider,
+                google_linked=provider == "google",
+                github_linked=provider == "github",
             )
             Preferences.objects.get_or_create(user=user)
         else:
             updated = False
-            if identity.avatar_url and not user.avatar_url:
-                user.avatar_url = identity.avatar_url
-                updated = True
+            if identity.avatar_url:
+                prev = (user.avatar_url or "").strip()
+                if not prev:
+                    user.avatar_url = identity.avatar_url
+                    updated = True
+                elif provider in ("github", "google") and not prev.startswith("data:"):
+                    if prev != identity.avatar_url:
+                        user.avatar_url = identity.avatar_url
+                        updated = True
             if identity.name and not user.name:
                 user.name = identity.name
+                updated = True
+            if provider == "google" and not user.google_linked:
+                user.google_linked = True
+                updated = True
+            if provider == "github" and not user.github_linked:
+                user.github_linked = True
                 updated = True
             if updated:
                 user.save()
@@ -167,6 +185,7 @@ class SocialLoginView(APIView):
         except ValueError:
             return error_response("SOCIAL_AUTH_FAILED", "Invalid social login token", status.HTTP_401_UNAUTHORIZED)
         except Exception as err:
+            logger.exception("OAuth exchange failed for provider=%s", provider)
             if is_network_error(err):
                 return error_response(
                     "SOCIAL_PROVIDER_UNAVAILABLE",
@@ -175,7 +194,7 @@ class SocialLoginView(APIView):
                 )
             return error_response("SOCIAL_AUTH_FAILED", "Social login failed", status.HTTP_401_UNAUTHORIZED)
 
-        return _social_login_from_identity(identity)
+        return _social_login_from_identity(identity, provider=provider)
 
 
 class OAuthExchangeView(APIView):
@@ -225,15 +244,17 @@ class OAuthExchangeView(APIView):
         except ValueError:
             return error_response("SOCIAL_AUTH_FAILED", "OAuth code exchange failed", status.HTTP_401_UNAUTHORIZED)
         except Exception as err:
+            logger.exception("OAuth exchange failed for provider=%s", provider)
             if is_network_error(err):
                 return error_response(
                     "SOCIAL_PROVIDER_UNAVAILABLE",
                     "Social provider is temporarily unavailable",
                     status.HTTP_503_SERVICE_UNAVAILABLE,
                 )
-            return error_response("SOCIAL_AUTH_FAILED", "OAuth login failed", status.HTTP_401_UNAUTHORIZED)
+            detail = f"OAuth login failed: {err}" if settings.DEBUG else "OAuth login failed"
+            return error_response("SOCIAL_AUTH_FAILED", detail, status.HTTP_401_UNAUTHORIZED)
 
-        return _social_login_from_identity(identity)
+        return _social_login_from_identity(identity, provider=provider)
 
 
 class MeView(APIView):
@@ -280,6 +301,12 @@ class ProfileView(APIView):
         new_email = None
         if email is not None:
             new_email = str(email).lower()
+            if new_email != user.email and user.auth_origin != User.AuthOrigin.LOCAL:
+                return error_response(
+                    "EMAIL_LOCKED",
+                    "Email cannot be changed for social-login accounts",
+                    status.HTTP_403_FORBIDDEN,
+                )
             if new_email != user.email and User.objects.filter(email=new_email).exists():
                 return error_response("EMAIL_TAKEN", "Email already registered", status.HTTP_409_CONFLICT)
 

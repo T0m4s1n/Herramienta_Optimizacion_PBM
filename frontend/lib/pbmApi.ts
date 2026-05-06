@@ -10,6 +10,7 @@ export function getPbmApiBaseUrl(): string {
 
 export type ApiErrorCode =
   | 'EMAIL_TAKEN'
+  | 'EMAIL_LOCKED'
   | 'INVALID_CREDENTIALS'
   | 'INVALID_REDIRECT'
   | 'PROVIDER_NOT_ENABLED'
