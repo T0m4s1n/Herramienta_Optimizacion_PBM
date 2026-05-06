@@ -91,6 +91,8 @@ class AccountsApiTestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         data = response.json()
         self.assertEqual(data["user"]["email"], "social@example.com")
+        self.assertEqual(data["user"]["emailEditable"], False)
+        self.assertIn("google", data["user"]["socialProviders"])
         self.assertTrue(User.objects.filter(email="social@example.com").exists())
         self.assertTrue(Session.objects.filter(token=data["token"]).exists())
         self.assertTrue(Preferences.objects.filter(user__email="social@example.com").exists())
@@ -120,6 +122,7 @@ class AccountsApiTestCase(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json()["user"]["email"], "existing@example.com")
+        self.assertIn("github", response.json()["user"]["socialProviders"])
         self.assertEqual(User.objects.filter(email="existing@example.com").count(), 1)
 
     def test_social_login_validation_error(self):
@@ -270,6 +273,43 @@ class AccountsApiTestCase(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json()["user"]["email"], "new@example.com")
         self.assertTrue(Project.objects.filter(owner=user, owner_email="new@example.com").exists())
+
+    @patch("accounts.views.fetch_github_identity")
+    def test_update_profile_email_locked_for_social_origin(self, mock_github):
+        mock_github.return_value = SocialIdentity(
+            email="sociallock@example.com",
+            name="Social Lock",
+            avatar_url=None,
+        )
+        login = self.social_login({"provider": "github", "accessToken": "gho_token"})
+        token = login.json()["token"]
+        client = self.auth_client(token)
+        response = client.patch("/api/account/profile", {"email": "new-social@example.com"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.json()["error"]["code"], "EMAIL_LOCKED")
+
+    @patch("accounts.views.fetch_github_identity")
+    @patch("accounts.views.verify_google_id_token")
+    def test_social_account_can_link_second_provider(self, mock_google_verify, mock_github):
+        mock_github.return_value = SocialIdentity(
+            email="multisocial@example.com",
+            name="Multi Social",
+            avatar_url=None,
+        )
+        mock_google_verify.return_value = SocialIdentity(
+            email="multisocial@example.com",
+            name="Multi Social",
+            avatar_url=None,
+        )
+        first = self.social_login({"provider": "github", "accessToken": "gho_token"})
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+
+        with self.settings(GOOGLE_OAUTH_CLIENT_ID="google-client-id.apps.googleusercontent.com"):
+            second = self.social_login({"provider": "google", "idToken": "fake-token"})
+        self.assertEqual(second.status_code, status.HTTP_200_OK)
+        providers = second.json()["user"]["socialProviders"]
+        self.assertIn("github", providers)
+        self.assertIn("google", providers)
 
     def test_change_password_wrong_current(self):
         self.register()

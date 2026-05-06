@@ -33,6 +33,11 @@ class UserManager(BaseUserManager):
 
 
 class User(AbstractBaseUser, PermissionsMixin):
+    class AuthOrigin(models.TextChoices):
+        LOCAL = "local", "Local"
+        GOOGLE = "google", "Google"
+        GITHUB = "github", "GitHub"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     email = models.EmailField(unique=True)
     name = models.CharField(max_length=150)
@@ -41,6 +46,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     avatar_url = models.TextField(blank=True, null=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
+    auth_origin = models.CharField(max_length=20, choices=AuthOrigin.choices, default=AuthOrigin.LOCAL)
+    google_linked = models.BooleanField(default=False)
+    github_linked = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

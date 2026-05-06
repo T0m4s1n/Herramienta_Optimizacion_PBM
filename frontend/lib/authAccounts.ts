@@ -8,6 +8,8 @@ export type PublicUser = {
   phone?: string | null
   organization?: string | null
   avatarUrl?: string | null
+  socialProviders?: Array<'google' | 'github'>
+  emailEditable?: boolean
 }
 
 export async function registerStoredAccount(input: {

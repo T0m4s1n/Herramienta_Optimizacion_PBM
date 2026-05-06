@@ -5,10 +5,23 @@ from .models import Preferences, User
 
 class UserPublicSerializer(serializers.ModelSerializer):
     avatarUrl = serializers.CharField(source="avatar_url", allow_null=True, required=False)
+    socialProviders = serializers.SerializerMethodField()
+    emailEditable = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ("email", "name", "phone", "organization", "avatarUrl")
+        fields = ("email", "name", "phone", "organization", "avatarUrl", "socialProviders", "emailEditable")
+
+    def get_socialProviders(self, obj: User):
+        providers: list[str] = []
+        if obj.google_linked:
+            providers.append("google")
+        if obj.github_linked:
+            providers.append("github")
+        return providers
+
+    def get_emailEditable(self, obj: User):
+        return obj.auth_origin == User.AuthOrigin.LOCAL
 
 
 class RegisterSerializer(serializers.Serializer):

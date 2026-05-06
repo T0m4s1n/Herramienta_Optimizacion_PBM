@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/AuthContext'
 import { cn } from '@/lib/utils'
 import { deleteStoredAccount } from '@/lib/authAccounts'
 import { pbmFetch } from '@/lib/pbmApi'
+import { startGithubOAuth, startGoogleOAuth } from '@/lib/oauthRedirect'
 
 type Prefs = {
   weeklyDigest: boolean
@@ -20,6 +21,13 @@ export default function AjustesPage() {
   const [confirmText, setConfirmText] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const [deletedMsg, setDeletedMsg] = useState<string | null>(null)
+
+  const connectProvider = (provider: 'google' | 'github') => {
+    const ok = provider === 'google' ? startGoogleOAuth('/cuenta/ajustes') : startGithubOAuth('/cuenta/ajustes')
+    if (!ok) {
+      alert(`Falta configurar ${provider === 'google' ? 'Google' : 'GitHub'} OAuth en el frontend.`)
+    }
+  }
 
   useEffect(() => {
     if (!sessionReady) return
@@ -127,6 +135,34 @@ export default function AjustesPage() {
               onChange={(e) => setDigest(e.target.checked)}
             />
           </label>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-slate-400">
+            <Shield className="h-4 w-4 text-primary" />
+            Redes sociales vinculadas
+          </h2>
+          <p className="mb-5 text-sm text-slate-600">
+            Puedes vincular otra red social para iniciar sesión con más de un proveedor.
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              disabled={!!user.socialProviders?.includes('google')}
+              onClick={() => connectProvider('google')}
+              className="inline-flex flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {user.socialProviders?.includes('google') ? 'Google vinculado' : 'Vincular Google'}
+            </button>
+            <button
+              type="button"
+              disabled={!!user.socialProviders?.includes('github')}
+              onClick={() => connectProvider('github')}
+              className="inline-flex flex-1 items-center justify-center rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {user.socialProviders?.includes('github') ? 'GitHub vinculado' : 'Vincular GitHub'}
+            </button>
+          </div>
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
