@@ -8,9 +8,20 @@ class UserPublicSerializer(serializers.ModelSerializer):
     socialProviders = serializers.SerializerMethodField()
     emailEditable = serializers.SerializerMethodField()
 
+    githubLogin = serializers.CharField(source="github_login", allow_null=True, required=False)
+
     class Meta:
         model = User
-        fields = ("email", "name", "phone", "organization", "avatarUrl", "socialProviders", "emailEditable")
+        fields = (
+            "email",
+            "name",
+            "phone",
+            "organization",
+            "avatarUrl",
+            "socialProviders",
+            "emailEditable",
+            "githubLogin",
+        )
 
     def get_socialProviders(self, obj: User):
         providers: list[str] = []

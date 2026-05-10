@@ -2,17 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { Search, Trash2 } from 'lucide-react'
 import { deleteProject, listProjects } from '@/lib/projectsStorage'
 import type { Project } from '@/lib/projectTypes'
+import { isUserTemplateRef } from '@/lib/projectTypes'
+import {
+  listUserTemplates,
+  userDocumentTemplateToPickerCard,
+  type UserDocumentTemplateDto,
+} from '@/lib/userTemplatesApi'
 import { cn } from '@/lib/utils'
-import { WordTemplatePicker } from '@/components/WordTemplatePicker'
+import { WordTemplatePicker, WORD_TEMPLATE_CARDS, type WordTemplateCard } from '@/components/WordTemplatePicker'
 import { getProjectDashboardState, projectPrimaryRoute } from '@/lib/projectBrief'
 import { isProjectArchived, setProjectArchived } from '@/lib/projectArchive'
 
-const templateLabel: Record<Project['template'], string> = {
+const templateLabel = {
   blank: 'En blanco',
   report: 'Reporte',
   proposal: 'Propuesta',
@@ -20,6 +26,14 @@ const templateLabel: Record<Project['template'], string> = {
   thesis: 'Tesis / Académico',
   memo: 'Acta (prueba)',
   carta: 'Carta (prueba)',
+} as const
+
+function templateRowLabel(template: Project['template'], userNameById: Map<string, string>): string {
+  if (isUserTemplateRef(template)) {
+    return userNameById.get(template.slice(5)) ?? 'Plantilla propia'
+  }
+  const k = template as keyof typeof templateLabel
+  return templateLabel[k] ?? String(template)
 }
 
 const STATUS_LABEL: Record<ReturnType<typeof getProjectDashboardState>, string> = {
@@ -129,6 +143,7 @@ function WordDocPreview({ project }: { project: Project }) {
 function ProjectGridCard({
   project,
   status,
+  templateDisplay,
   suppressTapProjectId,
   setSuppressTapProjectId,
   startLongPress,
@@ -138,6 +153,7 @@ function ProjectGridCard({
 }: {
   project: Project
   status: DashboardState
+  templateDisplay: string
   suppressTapProjectId: string | null
   setSuppressTapProjectId: (id: string | null) => void
   startLongPress: (project: Project, x: number, y: number) => void
@@ -194,7 +210,7 @@ function ProjectGridCard({
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
               {relativeUpdated(project.updatedAt)}
             </span>
-            <span className="truncate text-[10px] opacity-90">{templateLabel[project.template]}</span>
+            <span className="truncate text-[10px] opacity-90">{templateDisplay}</span>
           </div>
         </div>
       </Link>
@@ -203,7 +219,9 @@ function ProjectGridCard({
 }
 
 export default function ProyectosPage() {
+  const pathname = usePathname()
   const [items, setItems] = useState<Project[] | null>(null)
+  const [userTemplates, setUserTemplates] = useState<UserDocumentTemplateDto[]>([])
   const [listSearch, setListSearch] = useState('')
   const [ctxMenu, setCtxMenu] = useState<{
     x: number
@@ -214,20 +232,50 @@ export default function ProyectosPage() {
   const longPressTimerRef = useRef<number | null>(null)
   const router = useRouter()
 
+  const refreshUserTemplates = useCallback(() => {
+    void listUserTemplates().then(setUserTemplates)
+  }, [])
+
   const refresh = useCallback(() => {
     void listProjects().then(setItems).catch(() => setItems([]))
   }, [])
+
+  const pickerTemplateItems = useMemo((): WordTemplateCard[] => {
+    const built = WORD_TEMPLATE_CARDS as WordTemplateCard[]
+    return [...built, ...userTemplates.map(userDocumentTemplateToPickerCard)]
+  }, [userTemplates])
+
+  const userTemplateNameById = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const u of userTemplates) {
+      m.set(u.id, u.name)
+    }
+    return m
+  }, [userTemplates])
 
   useEffect(() => {
     refresh()
   }, [refresh])
 
   useEffect(() => {
+    if (pathname !== '/proyectos' && pathname !== '/proyectos/') return
+    refreshUserTemplates()
+  }, [pathname, refreshUserTemplates])
+
+  useEffect(() => {
+    const onUserTemplates = () => refreshUserTemplates()
+    window.addEventListener('wordy-user-templates-changed', onUserTemplates)
+    return () => window.removeEventListener('wordy-user-templates-changed', onUserTemplates)
+  }, [refreshUserTemplates])
+
+  useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'wordy_projects_v1') refresh()
     }
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') refresh()
+      if (document.visibilityState !== 'visible') return
+      refresh()
+      refreshUserTemplates()
     }
     window.addEventListener('wordy-projects-changed', refresh)
     window.addEventListener('wordy-project-archive-changed', refresh)
@@ -241,7 +289,7 @@ export default function ProyectosPage() {
       window.removeEventListener('storage', onStorage)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [refresh])
+  }, [refresh, refreshUserTemplates])
 
   useEffect(() => {
     if (!ctxMenu) return
@@ -313,13 +361,14 @@ export default function ProyectosPage() {
     if (!q) return latestFourItems
     return latestFourItems.filter((p) => {
       const status = getProjectDashboardState(p)
+      const tplLabel = templateRowLabel(p.template, userTemplateNameById)
       return (
         p.name.toLowerCase().includes(q) ||
-        templateLabel[p.template].toLowerCase().includes(q) ||
+        tplLabel.toLowerCase().includes(q) ||
         STATUS_LABEL[status].toLowerCase().includes(q)
       )
     })
-  }, [latestFourItems, listSearch])
+  }, [latestFourItems, listSearch, userTemplateNameById])
 
   return (
     <div className="grid-paper-bg min-h-full">
@@ -346,9 +395,11 @@ export default function ProyectosPage() {
           <h2 id="tpl-heading" className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">
             Nuevo
           </h2>
-          <motion.div whileHover={{ y: -1 }} transition={{ type: 'spring', stiffness: 320, damping: 24 }}>
-            <WordTemplatePicker mode="link" />
-          </motion.div>
+          <WordTemplatePicker
+            mode="link"
+            hrefCreateCustomTemplate="/proyectos/plantilla/nueva"
+            items={pickerTemplateItems}
+          />
         </motion.section>
 
         <motion.section
@@ -407,6 +458,7 @@ export default function ProyectosPage() {
                   key={p.id}
                   project={p}
                   status={getProjectDashboardState(p)}
+                  templateDisplay={templateRowLabel(p.template, userTemplateNameById)}
                   suppressTapProjectId={suppressTapProjectId}
                   setSuppressTapProjectId={setSuppressTapProjectId}
                   startLongPress={startLongPress}
@@ -489,7 +541,9 @@ export default function ProyectosPage() {
                             {p.name}
                         </p>
                       </Link>
-                      <p className="hidden truncate text-xs text-[#605E5C] sm:block">{templateLabel[p.template]}</p>
+                      <p className="hidden truncate text-xs text-[#605E5C] sm:block">
+                        {templateRowLabel(p.template, userTemplateNameById)}
+                      </p>
                       <span
                         className={cn(
                           'w-fit rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide',

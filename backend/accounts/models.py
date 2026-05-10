@@ -49,6 +49,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     auth_origin = models.CharField(max_length=20, choices=AuthOrigin.choices, default=AuthOrigin.LOCAL)
     google_linked = models.BooleanField(default=False)
     github_linked = models.BooleanField(default=False)
+    github_login = models.CharField(max_length=39, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

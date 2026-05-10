@@ -11,6 +11,19 @@ export const PROJECT_TEMPLATE_IDS = [
 
 export type ProjectTemplateId = (typeof PROJECT_TEMPLATE_IDS)[number]
 
+const USER_TEMPLATE_REF_RE = /^user:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/
+
+/** Referencia de plantilla: integrada o guardada por el usuario (`user:<uuid>`). */
+export type ProjectTemplateRef = ProjectTemplateId | `user:${string}`
+
+export function isUserTemplateRef(v: string): v is `user:${string}` {
+  return USER_TEMPLATE_REF_RE.test(v)
+}
+
+export function isProjectTemplateRef(v: string): v is ProjectTemplateRef {
+  return isProjectTemplateId(v) || isUserTemplateRef(v)
+}
+
 /** estado visible en listado y editor. */
 export const PROJECT_STATUSES = ['draft', 'review', 'ready'] as const
 
@@ -28,7 +41,7 @@ export interface Project {
  name: string
  /** propietario del proyecto (correo normalizado en minúsculas). */
  ownerEmail?: string
- template: ProjectTemplateId
+  template: ProjectTemplateRef
  content: string
  createdAt: string
  updatedAt: string

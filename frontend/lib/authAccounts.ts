@@ -10,6 +10,7 @@ export type PublicUser = {
   organization?: string | null
   avatarUrl?: string | null
   socialProviders?: Array<'google' | 'github'>
+  githubLogin?: string | null
   emailEditable?: boolean
 }
 

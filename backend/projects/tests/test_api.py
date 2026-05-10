@@ -133,3 +133,55 @@ class ProjectsApiTestCase(TestCase):
         response = self.client.get("/api/projects")
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    def test_create_project_blank_has_default_section(self):
+        response = self.auth.post("/api/projects", {"name": "B", "template": "blank"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        sections = response.json()["project"]["sections"]
+        self.assertEqual(len(sections), 1)
+        self.assertEqual(sections[0]["title"], "Contenido principal")
+
+    def test_user_templates_crud_and_project_with_ref(self):
+        create_tpl = self.auth.post(
+            "/api/user-templates",
+            {
+                "name": "Mi guía",
+                "description": "test",
+                "structureHint": "Sigue esto",
+                "sections": [{"title": "A", "minParagraphs": 2}, {"title": "B", "minParagraphs": 3}],
+            },
+            format="json",
+        )
+        self.assertEqual(create_tpl.status_code, status.HTTP_201_CREATED)
+        tid = create_tpl.json()["item"]["id"]
+        ref = f"user:{tid}"
+
+        listed = self.auth.get("/api/user-templates")
+        self.assertEqual(listed.status_code, status.HTTP_200_OK)
+        self.assertTrue(any(i["id"] == tid for i in listed.json()["items"]))
+
+        proj = self.auth.post("/api/projects", {"name": "P user tpl", "template": ref}, format="json")
+        self.assertEqual(proj.status_code, status.HTTP_201_CREATED)
+        p = proj.json()["project"]
+        self.assertEqual(p["template"], ref)
+        titles = [s["title"] for s in p["sections"]]
+        self.assertEqual(titles, ["A", "B"])
+
+        other = APIClient()
+        reg = other.post(
+            "/api/auth/register",
+            {"email": "other@example.com", "name": "O", "password": "Password123!"},
+            format="json",
+        )
+        self.assertEqual(reg.status_code, status.HTTP_201_CREATED)
+        other.credentials(HTTP_AUTHORIZATION=f"Bearer {reg.json()['token']}")
+        self.assertEqual(other.post("/api/projects", {"name": "X", "template": ref}, format="json").status_code, 400)
+
+        deleted = self.auth.delete(f"/api/user-templates/{tid}")
+        self.assertEqual(deleted.status_code, status.HTTP_409_CONFLICT)
+
+        del_proj = self.auth.delete(f"/api/projects/{p['id']}")
+        self.assertEqual(del_proj.status_code, status.HTTP_200_OK)
+
+        deleted2 = self.auth.delete(f"/api/user-templates/{tid}")
+        self.assertEqual(deleted2.status_code, status.HTTP_200_OK)
+

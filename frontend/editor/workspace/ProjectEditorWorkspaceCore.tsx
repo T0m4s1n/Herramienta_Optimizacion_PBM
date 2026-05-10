@@ -63,12 +63,14 @@ import {
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
  PROJECT_STATUSES,
+ isProjectTemplateRef,
+ isUserTemplateRef,
  type Project,
  type ProjectSection,
  type ProjectStatus,
  type ProjectTemplateId,
+ type ProjectTemplateRef,
 } from '@/lib/projectTypes'
-import { isProjectTemplateId } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
 import { ensureProjectSections, newSectionId } from '@/lib/documentStructure'
 import { WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
@@ -146,8 +148,8 @@ export function ProjectEditorWorkspaceCore({ projectId }: { projectId: string })
  const [loadError, setLoadError] = useState(false)
  const [project, setProject] = useState<Project | null | undefined>(undefined)
  const [name, setName] = useState('')
- const [template, setTemplate] = useState<ProjectTemplateId>('blank')
- const [pendingTemplate, setPendingTemplate] = useState<ProjectTemplateId>('blank')
+ const [template, setTemplate] = useState<ProjectTemplateRef>('blank')
+ const [pendingTemplate, setPendingTemplate] = useState<ProjectTemplateRef>('blank')
  const [status, setStatus] = useState<ProjectStatus>('draft')
  const [sections, setSections] = useState<ProjectSection[]>([])
  const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -496,7 +498,7 @@ useEffect(() => {
    return
   }
   const p = await getProject(projectId)
-  if (!p || !isProjectTemplateId(p.template)) {
+  if (!p || !isProjectTemplateRef(p.template)) {
    setLoadError(true)
    setProject(null)
    return
@@ -567,6 +569,9 @@ useEffect(() => {
  )
 
  const structurePreview = useMemo(() => {
+  if (isUserTemplateRef(template)) {
+   return 'Plantilla personalizada guardada (estructura definida por ti).'
+  }
   const t = WORD_TEMPLATE_CARDS.find((c) => c.id === template)
   return t?.structure ?? ''
  }, [template])

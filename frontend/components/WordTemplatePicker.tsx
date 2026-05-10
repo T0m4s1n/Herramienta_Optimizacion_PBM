@@ -1,83 +1,48 @@
 'use client'
 
 import Link from 'next/link'
+import type { LucideIcon } from 'lucide-react'
 import { motion } from 'framer-motion'
-import { Check, FileText, Layout, Zap, Globe, ClipboardList, Mail, BookOpenText } from 'lucide-react'
+import { Check, FileText, BookOpenText, Plus } from 'lucide-react'
 import type { ProjectTemplateId } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
 
-export const WORD_TEMPLATE_CARDS: {
- id: ProjectTemplateId
- name: string
- desc: string
+export type WordTemplateCard = {
+  id: string
+  name: string
+  desc: string
   /** guía de formato para generar con IA. */
- structure: string
- icon: typeof FileText
- accent: string
+  structure: string
+  icon: LucideIcon
+  accent: string
+}
+
+export const WORD_TEMPLATE_CARDS: {
+  id: ProjectTemplateId
+  name: string
+  desc: string
+  structure: string
+  icon: typeof FileText
+  accent: string
 }[] = [
- {
-  id: 'blank',
-  name: 'Documento en blanco',
-  desc: 'Un lienzo limpio',
-  structure:
-   'Título principal (H1), párrafos libres y listas. Sin secciones obligatorias: tú defines el flujo del texto.',
-  icon: FileText,
-  accent: 'from-slate-100 to-white',
- },
- {
-  id: 'report',
-  name: 'Informe',
-  desc: 'Formato IA de reporte',
-  structure:
-   'Título, resumen ejecutivo, introducción, análisis o desarrollo por apartados y conclusiones. Pensado para informes técnicos o de investigación.',
-  icon: Layout,
-  accent: 'from-blue-50/90 to-white',
- },
- {
-  id: 'proposal',
-  name: 'Propuesta',
-  desc: 'Formato IA comercial',
-  structure:
-   'Contexto del problema, propuesta de valor, alcance y entregables, inversión o presupuesto y cierre. Orientado a propuestas comerciales o de proyecto.',
-  icon: Zap,
-  accent: 'from-amber-50/90 to-white',
- },
- {
-  id: 'wiki',
-  name: 'Wiki',
-  desc: 'Formato IA documental',
-  structure:
-   'Título, bloque de cita o resumen, índice navegable y artículos por secciones. Ideal para manuales internos o bases de conocimiento.',
-  icon: Globe,
-  accent: 'from-emerald-50/90 to-white',
- },
- {
-  id: 'thesis',
-  name: 'Tesis / Académico',
-  desc: 'Guía IA · investigación',
-  structure:
-   'Portada, introducción, tabla de contenido, planteamiento de problema, justificación, objetivos, metodología, conclusiones y bibliografía.',
-  icon: BookOpenText,
-  accent: 'from-cyan-50/90 to-white',
- },
- {
-  id: 'memo',
-  name: 'Acta (prueba)',
-  desc: 'Guía IA · reuniones',
-  structure:
-   'Apartados fijos: asistentes, orden del día, acuerdos y próximos pasos. Plantilla de demostración; se puede retirar cuando integres backend.',
-  icon: ClipboardList,
-  accent: 'from-violet-50/90 to-white',
- },
- {
-  id: 'carta',
-  name: 'Carta (prueba)',
-  desc: 'Guía IA · formal',
-  structure:
-   'Encabezado, destinatario y fecha, cuerpo del mensaje y cierre con firma. Plantilla de demostración para cartas breves.',
-  icon: Mail,
-  accent: 'from-rose-50/90 to-white',
- },
+  {
+   id: 'blank',
+   name: 'Documento en blanco',
+   desc: 'Un lienzo limpio',
+   structure:
+    'Título principal (H1), párrafos libres y listas. Sin secciones obligatorias: tú defines el flujo del texto.',
+   icon: FileText,
+   accent: 'from-slate-100 to-white',
+  },
+  {
+   id: 'thesis',
+   name: 'Tesis / Académico',
+   desc: 'Guía IA · investigación',
+   structure:
+    'Portada, introducción, tabla de contenido, planteamiento de problema, justificación, objetivos, metodología, conclusiones y bibliografía.',
+   icon: BookOpenText,
+   accent: 'from-cyan-50/90 to-white',
+  },
 ]
 
 type PickerMode = 'link' | 'select'
@@ -86,14 +51,16 @@ type WordTemplatePickerProps = {
  mode: PickerMode
  /** Solo modo `select` */
  selectedId?: string | null
- onSelect?: (id: ProjectTemplateId) => void
+ onSelect?: (id: string) => void
  /** Subconjunto (p. ej. tras buscar). `undefined` = todas las plantillas. */
- items?: typeof WORD_TEMPLATE_CARDS
+ items?: WordTemplateCard[]
  /** Muestra el texto de estructura  bajo cada miniatura en modo `select`. */
  showFullStructure?: boolean
  /** Columna única para sidebar del editor. */
  variant?: 'default' | 'sidebar'
  className?: string
+ /** Tarjeta «+»: navegación a la pantalla de nueva plantilla (modos `select` y `link`). */
+ hrefCreateCustomTemplate?: string
 }
 
 function TemplateThumbnail({
@@ -101,7 +68,7 @@ function TemplateThumbnail({
  selected,
  mode,
 }: {
- tpl: (typeof WORD_TEMPLATE_CARDS)[number]
+ tpl: WordTemplateCard
  selected: boolean
  mode: PickerMode
 }) {
@@ -110,13 +77,14 @@ function TemplateThumbnail({
   <div className="relative">
    <div
     className={cn(
-     'mb-2 flex aspect-[4/5] flex-col overflow-hidden rounded-md border bg-gradient-to-b shadow-sm transition',
+     'mb-2 flex aspect-[4/5] flex-col overflow-hidden rounded-md border bg-gradient-to-b shadow-sm',
+     'transition-[border-color,box-shadow]',
      'border-black/55',
      mode === 'select' &&
       (selected
-       ? 'border-primary ring-2 ring-primary/35 shadow-md'
-       : 'group-hover:border-primary/45 group-hover:shadow-md'),
-     mode === 'link' && 'group-hover:border-primary/40 group-hover:shadow-md',
+       ? 'border-primary ring-2 ring-primary/35'
+       : 'group-hover:border-primary/45'),
+     mode === 'link' && 'group-hover:border-primary/40',
      tpl.accent
     )}
    >
@@ -144,6 +112,60 @@ function TemplateThumbnail({
  )
 }
 
+function CreateTemplateTile({
+ href,
+ variant,
+ linkRowCardWidth,
+}: {
+ href: string
+ variant: 'default' | 'sidebar'
+ /** Misma anchura que las cards en fila horizontal (modo `link`). */
+ linkRowCardWidth?: boolean
+}) {
+ const className = cn(
+  'group block w-full rounded-lg text-left outline-none',
+  'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+  variant === 'sidebar' && 'origin-top scale-[0.98]'
+ )
+
+ const body = (
+  <>
+   <div className={cn(variant === 'sidebar' && 'mx-auto max-w-[200px]')}>
+    <div className="relative">
+     <div
+      className={cn(
+       'mb-2 flex aspect-[4/5] flex-col items-center justify-center overflow-hidden rounded-md border-2 border-dashed border-slate-300 bg-gradient-to-b from-slate-50 to-white shadow-sm',
+       'transition-[border-color,background-color] duration-150',
+       'group-hover:border-primary/45 group-hover:bg-slate-50/80'
+      )}
+     >
+      <div className="flex h-14 w-14 items-center justify-center rounded-full border border-slate-200 bg-white text-[#605E5C] shadow-sm [transform:none] group-hover:border-slate-300">
+       <Plus className="h-7 w-7 [transform:none]" strokeWidth={2} />
+      </div>
+     </div>
+    </div>
+   </div>
+   <p className="mt-1.5 min-h-[2.5rem] px-0.5 text-center text-[11px] font-semibold leading-snug text-[#323130] [transform:none]">
+    Crear plantilla…
+   </p>
+  </>
+ )
+
+ return (
+  <div
+   className={cn(
+    'min-w-0',
+    variant === 'sidebar' && 'w-full shrink-0',
+    linkRowCardWidth && 'w-[140px] shrink-0 sm:w-[160px] md:w-[148px]'
+   )}
+  >
+   <Link href={href} className={className} title="Definir una plantilla propia y guardarla">
+    {body}
+   </Link>
+  </div>
+ )
+}
+
 export function WordTemplatePicker({
  mode,
  selectedId,
@@ -152,41 +174,48 @@ export function WordTemplatePicker({
  showFullStructure = false,
  variant = 'default',
  className,
+ hrefCreateCustomTemplate,
 }: WordTemplatePickerProps) {
- const list = items === undefined ? WORD_TEMPLATE_CARDS : items
+ const list = items === undefined ? (WORD_TEMPLATE_CARDS as WordTemplateCard[]) : items
  const selectLayout =
   variant === 'sidebar'
    ? 'flex max-h-[min(520px,calc(100vh-16rem))] flex-col gap-3 overflow-y-auto pr-1'
    : 'grid grid-cols-2 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4'
+ const leadOffset = mode === 'select' && hrefCreateCustomTemplate ? 1 : 0
  return (
   <div
    className={cn(
-    mode === 'link'
-     ? 'flex gap-3 overflow-x-auto pb-2 sm:gap-4 md:flex-wrap md:overflow-visible'
-     : selectLayout,
-    className
-   )}
+   mode === 'link'
+    ? 'flex gap-3 overflow-x-auto pb-2 [scrollbar-gutter:stable] sm:gap-4 md:flex-wrap md:overflow-visible'
+    : selectLayout,
+   className
+  )}
   >
+   {mode === 'select' && hrefCreateCustomTemplate && (
+    <CreateTemplateTile href={hrefCreateCustomTemplate} variant={variant} />
+   )}
    {list.map((tpl, i) => {
     const selected = mode === 'select' && selectedId === tpl.id
-    const anim = { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { delay: i * 0.05 } }
+    const anim = {
+     initial: { opacity: 0 },
+     animate: { opacity: 1 },
+     transition: { delay: (i + leadOffset) * 0.05 },
+    }
 
     if (mode === 'link') {
      return (
-      <motion.div
-       key={tpl.id}
-       {...anim}
-       className="w-[140px] shrink-0 sm:w-[160px] md:w-[148px]"
-      >
+      <div key={tpl.id} className="w-[140px] shrink-0 sm:w-[160px] md:w-[148px]">
        <Link
         href={`/proyectos/nuevo#${tpl.id}`}
         title={tpl.structure}
         className="group block outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
        >
         <TemplateThumbnail tpl={tpl} selected={false} mode="link" />
-        <p className="px-0.5 text-center text-[11px] text-[#605E5C]">{tpl.desc}</p>
+        <p className="min-h-[2.5rem] px-0.5 text-center text-[11px] font-semibold leading-snug text-[#605E5C]">
+         {tpl.desc}
+        </p>
        </Link>
-      </motion.div>
+      </div>
      )
     }
 
@@ -200,7 +229,7 @@ export function WordTemplatePicker({
        type="button"
        onClick={() => onSelect?.(tpl.id)}
        className={cn(
-        'group w-full rounded-lg text-left outline-none transition',
+        'group w-full rounded-lg text-left outline-none transition-colors',
         'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
         variant === 'sidebar' && 'scale-[0.98] origin-top'
        )}
@@ -210,8 +239,8 @@ export function WordTemplatePicker({
        </div>
        <p
         className={cn(
-         'mt-1.5 px-0.5 text-center text-[11px] transition-colors',
-         selected ? 'font-semibold text-primary' : 'text-[#605E5C] group-hover:text-[#323130]'
+         'mt-1.5 min-h-[2.5rem] px-0.5 text-center text-[11px] font-semibold leading-snug transition-colors',
+         selected ? 'text-primary' : 'text-[#605E5C] group-hover:text-[#323130]'
         )}
        >
         {tpl.desc}
@@ -225,6 +254,9 @@ export function WordTemplatePicker({
      </motion.div>
     )
    })}
+   {mode === 'link' && hrefCreateCustomTemplate && (
+    <CreateTemplateTile href={hrefCreateCustomTemplate} variant={variant} linkRowCardWidth />
+   )}
   </div>
  )
 }

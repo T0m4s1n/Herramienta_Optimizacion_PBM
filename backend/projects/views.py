@@ -17,7 +17,10 @@ from .serializers import (
     ProjectSerializer,
     TemplatesResponseSerializer,
 )
-from .templates import TEMPLATES, get_section_titles
+from .template_refs import resolve_initial_section_titles, template_ref_is_allowed
+from .templates import TEMPLATES
+
+BUILTIN_TEMPLATE_IDS = frozenset(c[0] for c in Project.TEMPLATE_CHOICES)
 
 
 def rebuild_content_from_sections(sections: list[ProjectSection]):
@@ -76,12 +79,15 @@ class ProjectsListCreateView(APIView):
         if not name or not template:
             return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
 
-        if template not in dict(Project.TEMPLATE_CHOICES):
+        if not template_ref_is_allowed(request.user, template, BUILTIN_TEMPLATE_IDS):
+            return error_response("VALIDATION_ERROR", "Invalid template", status.HTTP_400_BAD_REQUEST)
+
+        titles = resolve_initial_section_titles(request.user, template)
+        if not titles:
             return error_response("VALIDATION_ERROR", "Invalid template", status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
             project = Project.objects.create(owner=request.user, name=name, template=template, status=Project.STATUS_DRAFT)
-            titles = get_section_titles(template)
             sections = []
             for title in titles:
                 sections.append(ProjectSection.objects.create(project=project, title=title, body=""))
@@ -131,7 +137,7 @@ class ProjectDetailView(APIView):
             if name is not None:
                 project.name = name
             if template is not None:
-                if template not in dict(Project.TEMPLATE_CHOICES):
+                if not template_ref_is_allowed(request.user, template, BUILTIN_TEMPLATE_IDS):
                     return error_response("VALIDATION_ERROR", "Invalid template", status.HTTP_400_BAD_REQUEST)
                 project.template = template
             if status_value is not None:

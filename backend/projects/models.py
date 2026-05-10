@@ -42,7 +42,7 @@ class Project(models.Model):
     )
     owner_email = models.EmailField(db_index=True)
     name = models.CharField(max_length=200)
-    template = models.CharField(max_length=20, choices=TEMPLATE_CHOICES)
+    template = models.CharField(max_length=48)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
     content = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -51,6 +51,23 @@ class Project(models.Model):
     def save(self, *args, **kwargs):
         self.owner_email = (self.owner.email or "").lower()
         super().save(*args, **kwargs)
+
+
+class UserDocumentTemplate(models.Model):
+    """Plantilla guardada por el usuario (secciones + metadatos para la IA)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="document_templates",
+    )
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    structure_hint = models.TextField(blank=True)
+    sections = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class ProjectSection(models.Model):

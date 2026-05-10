@@ -171,7 +171,7 @@ def reload_ai_config() -> AIConfig:
                 EnvVar.AI_MAX_TOKENS: "4096",
                 EnvVar.AI_TEMPERATURE: "0.2",
                 EnvVar.AI_PREPARE_MODEL_NAME: "deepseek-v4-pro",
-                EnvVar.AI_PREPARE_REASONING_EFFORT: "high",
+                EnvVar.AI_PREPARE_REASONING_EFFORT: "low",
             },
         )
         _cached_mtimes = _dotenv_mtimes(base_dir)

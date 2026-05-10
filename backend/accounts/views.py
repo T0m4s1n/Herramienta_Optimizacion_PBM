@@ -89,6 +89,7 @@ def _social_login_from_identity(identity: SocialIdentity, provider: str):
                 auth_origin=provider,
                 google_linked=provider == "google",
                 github_linked=provider == "github",
+                github_login=identity.github_login if provider == "github" else None,
             )
             Preferences.objects.get_or_create(user=user)
         else:
@@ -110,6 +111,9 @@ def _social_login_from_identity(identity: SocialIdentity, provider: str):
                 updated = True
             if provider == "github" and not user.github_linked:
                 user.github_linked = True
+                updated = True
+            if provider == "github" and identity.github_login and user.github_login != identity.github_login:
+                user.github_login = identity.github_login
                 updated = True
             if updated:
                 user.save()

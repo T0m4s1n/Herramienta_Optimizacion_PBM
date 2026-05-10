@@ -85,8 +85,9 @@ export function useAIChatStreaming() {
     }
    }
 
+   const baseTimeout = input.timeoutMs ?? 240_000
    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const timeoutMs = attempt === 1 ? (input.timeoutMs ?? 120_000) : Math.min(240_000, (input.timeoutMs ?? 120_000) * 2)
+    const timeoutMs = attempt === 1 ? baseTimeout : Math.min(420_000, baseTimeout * 2)
     try {
      return await runOnce(timeoutMs)
     } catch (err) {

@@ -263,6 +263,14 @@ export async function getPrepareStatus(projectId: string) {
   return data.job
 }
 
+export async function cancelPrepareJob(projectId: string): Promise<{ cancelled: boolean }> {
+  const data = await pbmFetch<{ ok?: boolean; cancelled?: boolean }>(
+    `/api/projects/${encodeURIComponent(projectId)}/prepare/cancel`,
+    { method: 'POST', body: '{}' }
+  )
+  return { cancelled: !!data.cancelled }
+}
+
 function buildAiMessagePayload(input: {
   prompt: string
   selectedText?: string
@@ -386,23 +394,24 @@ export async function waitForAiMessageOutcomes(
   const pollMs = options?.pollMs ?? 450
   const timeoutMs = options?.timeoutMs ?? 600_000
   const deadline = Date.now() + timeoutMs
-  const want = new Set(messageIds)
+  const want = new Set(messageIds.map((id) => String(id)))
 
   while (Date.now() < deadline) {
     const messages = await listProjectAiMessages(projectId)
     const byId = new Map<string, AiMessageResponse>()
     for (const m of messages) {
-      if (want.has(m.id)) byId.set(m.id, m)
+      const mid = String(m.id)
+      if (want.has(mid)) byId.set(mid, m)
     }
 
     const terminal = (m: AiMessageResponse) => m.status === 'done' || m.status === 'failed'
     const allPresent = messageIds.every((id) => {
-      const m = byId.get(id)
+      const m = byId.get(String(id))
       return m !== undefined && terminal(m)
     })
     if (allPresent) {
       const failed = messageIds
-        .map((id) => byId.get(id))
+        .map((id) => byId.get(String(id)))
         .find((m) => m?.status === 'failed')
       if (failed) {
         throw new ApiError(

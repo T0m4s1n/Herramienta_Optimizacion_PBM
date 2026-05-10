@@ -1,12 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Loader2, Sparkles, FileSearch, ListChecks, Wand2, ArrowRight, RotateCcw } from 'lucide-react'
+import { Loader2, Sparkles, FileSearch, ListChecks, Wand2, ArrowRight, RotateCcw, OctagonX } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
+  cancelPrepareJob,
   createPrepareJob,
   getPrepareStatus,
   getProjectRequirements,
@@ -55,6 +56,26 @@ const INTRO_SLIDES = [
 
 const AUTO_RETRY_DELAYS_MS = [5000, 12000, 25000]
 
+/** Encola trabajo con límite de concurrencia (evita disparar decenas de hilos IA a la vez). */
+async function runPool<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array(items.length)
+  let nextIndex = 0
+  const runWorker = async () => {
+    while (true) {
+      const i = nextIndex++
+      if (i >= items.length) break
+      results[i] = await worker(items[i], i)
+    }
+  }
+  const workers = Math.max(1, Math.min(concurrency, items.length))
+  await Promise.all(Array.from({ length: workers }, () => runWorker()))
+  return results
+}
+
 export default function PreparandoProyectoPage() {
   const params = useParams()
   const router = useRouter()
@@ -77,8 +98,10 @@ export default function PreparandoProyectoPage() {
   const [runNonce, setRunNonce] = useState(0)
   const [retryCountdownSec, setRetryCountdownSec] = useState<number | null>(null)
   const [attemptNumber, setAttemptNumber] = useState(0)
+  const [stoppingPrepare, setStoppingPrepare] = useState(false)
   const composingRef = useRef(false)
   const cancelledByErrorRef = useRef(false)
+  const userCancelledPrepareRef = useRef(false)
   const pollingIntervalRef = useRef<number | undefined>(undefined)
   const retryTimeoutRef = useRef<number | undefined>(undefined)
   const retryCountdownIntervalRef = useRef<number | undefined>(undefined)
@@ -86,8 +109,13 @@ export default function PreparandoProyectoPage() {
   /** Evita doble POST /prepare y doble composición (p. ej. React Strict Mode). */
   const prepareOrchestratedForProjectRef = useRef<string | null>(null)
   const prevPrepareProjectIdRef = useRef<string | null>(null)
+  /** Referencias estables para no re-disparar el efecto de orquestación al variar identidad de callbacks. */
+  const finalizeDraftRef = useRef<() => Promise<void>>(async () => {})
+  const cancelProcessRef = useRef<(message: string) => void>(() => {})
+  const scheduleRetryRef = useRef<(reason: string, nextAttempt: number) => void>(() => {})
+  const toPrepareErrorRef = useRef<(error: unknown) => string>(() => '')
 
-  const cancelProcess = useCallback((message: string) => {
+  const haltTimersAndStream = useCallback(() => {
     cancelledByErrorRef.current = true
     if (pollingIntervalRef.current) {
       window.clearInterval(pollingIntervalRef.current)
@@ -103,11 +131,18 @@ export default function PreparandoProyectoPage() {
     }
     stopStreamRef.current?.()
     stopStreamRef.current = null
-    setPrepareFailed(message)
-    setRetryCountdownSec(null)
-    setStatusMessage('Proceso pausado por error.')
-    setActiveStageLabel('cancelado')
   }, [])
+
+  const cancelProcess = useCallback(
+    (message: string) => {
+      haltTimersAndStream()
+      setPrepareFailed(message)
+      setRetryCountdownSec(null)
+      setStatusMessage('Proceso pausado por error.')
+      setActiveStageLabel('cancelado')
+    },
+    [haltTimersAndStream]
+  )
 
   const scheduleRetry = useCallback(
     (reason: string, nextAttempt: number) => {
@@ -376,10 +411,13 @@ export default function PreparandoProyectoPage() {
       return { sectionIndex: i, queuedId }
     }
 
-    setStatusMessage(`Encolando ${sectionsForGeneration.length} solicitudes en paralelo…`)
-    const queuedRequests = (await Promise.all(sectionsForGeneration.map((_, i) => runOneSection(i)))).filter(
-      Boolean
-    ) as Array<{ sectionIndex: number; queuedId: string }>
+    const sectionAiConcurrency = extensiveMode ? 2 : 3
+    setStatusMessage(
+      `Encolando ${sectionsForGeneration.length} solicitudes (hasta ${sectionAiConcurrency} en paralelo)…`
+    )
+    const queuedRequests = (
+      await runPool(sectionsForGeneration, sectionAiConcurrency, (_, i) => runOneSection(i))
+    ).filter(Boolean) as Array<{ sectionIndex: number; queuedId: string }>
 
     if (cancelledByErrorRef.current) return false
 
@@ -389,8 +427,8 @@ export default function PreparandoProyectoPage() {
       projectId,
       queuedRequests.map((item) => item.queuedId),
       {
-        pollMs: 450,
-        timeoutMs: sectionRequestTimeoutMs,
+        pollMs: 1100,
+        timeoutMs: Math.max(sectionRequestTimeoutMs, queuedRequests.length * 45_000),
       }
     )
 
@@ -449,7 +487,14 @@ export default function PreparandoProyectoPage() {
     } finally {
       composingRef.current = false
     }
-  }, [attemptNumber, composeDocumentBySections, projectId, router, scheduleRetry])
+  }, [attemptNumber, cancelProcess, composeDocumentBySections, projectId, router, scheduleRetry])
+
+  useLayoutEffect(() => {
+    finalizeDraftRef.current = finalizeDraftAndOpenEditor
+    cancelProcessRef.current = cancelProcess
+    scheduleRetryRef.current = scheduleRetry
+    toPrepareErrorRef.current = toPrepareErrorMessage
+  }, [finalizeDraftAndOpenEditor, cancelProcess, scheduleRetry, toPrepareErrorMessage])
 
   useEffect(() => {
     const load = async () => {
@@ -526,6 +571,7 @@ export default function PreparandoProyectoPage() {
 
     let cancelled = false
     cancelledByErrorRef.current = false
+    userCancelledPrepareRef.current = false
     setPrepareFailed(null)
     pollingIntervalRef.current = undefined
     stopStreamRef.current = null
@@ -551,17 +597,24 @@ export default function PreparandoProyectoPage() {
               window.clearInterval(pollingIntervalRef.current)
               pollingIntervalRef.current = undefined
             }
-            void finalizeDraftAndOpenEditor()
-          } else if (job.status === 'failed' || job.status === 'cancelled') {
-            scheduleRetry(job.message || 'La preparación IA falló.', attemptNumber + 1)
+            void finalizeDraftRef.current()
+          } else if (job.status === 'cancelled') {
+            if (pollingIntervalRef.current) {
+              window.clearInterval(pollingIntervalRef.current)
+              pollingIntervalRef.current = undefined
+            }
+            if (userCancelledPrepareRef.current) return
+            cancelProcessRef.current(job.message || 'La preparación se canceló.')
+          } else if (job.status === 'failed') {
+            scheduleRetryRef.current(job.message || 'La preparación IA falló.', attemptNumber + 1)
           }
         } catch (error) {
-          scheduleRetry(
+          scheduleRetryRef.current(
             error instanceof Error ? error.message : 'No se pudo consultar la preparación.',
             attemptNumber + 1
           )
         }
-      }, 1200)
+      }, 2000)
     }
     const run = async () => {
       try {
@@ -576,10 +629,10 @@ export default function PreparandoProyectoPage() {
         })
         await updateProject(projectId, { status: 'review' }).catch(() => null)
         const generationPrefs = getGenerationPreferences(projectId)
-        const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'medium'
+        const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'low'
         const createdJob = await createPrepareJob(projectId, {
           reasoning: { effort: prepareReasoningEffort },
-          timeoutMs: 45000,
+          timeoutMs: 90_000,
         })
         setStatusMessage(createdJob.message || 'Preparando...')
         setProgress(Math.max(0, Math.min(100, createdJob.progress || 0)))
@@ -594,10 +647,10 @@ export default function PreparandoProyectoPage() {
       } catch (error) {
         if (error instanceof ApiError && error.code === 'REQUIREMENTS_REQUIRED') {
           setStatusMessage('Continuando con composición por secciones…')
-          void finalizeDraftAndOpenEditor()
+          void finalizeDraftRef.current()
           return
         }
-        scheduleRetry(toPrepareErrorMessage(error), attemptNumber + 1)
+        scheduleRetryRef.current(toPrepareErrorRef.current(error), attemptNumber + 1)
         return
       }
       try {
@@ -620,10 +673,15 @@ export default function PreparandoProyectoPage() {
               message: payload.message || null,
             })
             if (event === 'completed') {
-              void finalizeDraftAndOpenEditor()
+              void finalizeDraftRef.current()
             }
             if (event === 'failed') {
-              scheduleRetry(
+              if (payload.status === 'cancelled') {
+                if (userCancelledPrepareRef.current) return
+                cancelProcessRef.current(payload.message || 'La preparación se canceló.')
+                return
+              }
+              scheduleRetryRef.current(
                 payload.message ||
                   'La IA no respondió correctamente durante la preparación. Intenta nuevamente.',
                 attemptNumber + 1
@@ -641,6 +699,9 @@ export default function PreparandoProyectoPage() {
     void run()
     return () => {
       cancelled = true
+      if (prepareOrchestratedForProjectRef.current === orchestrationKey) {
+        prepareOrchestratedForProjectRef.current = null
+      }
       if (pollingIntervalRef.current) {
         window.clearInterval(pollingIntervalRef.current)
         pollingIntervalRef.current = undefined
@@ -648,7 +709,7 @@ export default function PreparandoProyectoPage() {
       stopStreamRef.current?.()
       stopStreamRef.current = null
     }
-  }, [attemptNumber, booting, finalizeDraftAndOpenEditor, projectId, retryCountdownSec, runNonce, scheduleRetry, showIntro, toPrepareErrorMessage])
+  }, [attemptNumber, booting, projectId, retryCountdownSec, runNonce, showIntro])
 
   const activePhaseIndex = useMemo(() => {
     return Math.min(
@@ -690,6 +751,27 @@ export default function PreparandoProyectoPage() {
     setRunNonce((prev) => prev + 1)
   }, [])
 
+  const handleStopPreparation = useCallback(async () => {
+    if (stoppingPrepare) return
+    if (
+      !confirm(
+        '¿Detener la preparación? Se cancela el trabajo en el servidor y dejarás de consultar el estado hasta que vuelvas a iniciar.'
+      )
+    ) {
+      return
+    }
+    setStoppingPrepare(true)
+    userCancelledPrepareRef.current = true
+    try {
+      await cancelPrepareJob(projectId)
+    } catch {
+      // seguimos: igual cortamos polling en el cliente
+    }
+    haltTimersAndStream()
+    clearProjectCreationState(projectId)
+    router.replace('/proyectos')
+  }, [haltTimersAndStream, projectId, router, stoppingPrepare])
+
   useEffect(() => {
     return () => {
       if (retryTimeoutRef.current) window.clearTimeout(retryTimeoutRef.current)
@@ -715,12 +797,31 @@ export default function PreparandoProyectoPage() {
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#605E5C]">
           Proyecto: {projectName || 'Sin título'}
         </p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#323130]">
-          Preparando documento con IA
-        </h1>
-        <p className="mt-1 text-sm text-[#605E5C]">
-          Estamos construyendo un borrador robusto sección por sección.
-        </p>
+        <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-[#323130]">
+              Preparando documento con IA
+            </h1>
+            <p className="mt-1 text-sm text-[#605E5C]">
+              Estamos construyendo un borrador robusto sección por sección.
+            </p>
+          </div>
+          {!showIntro && (
+            <button
+              type="button"
+              disabled={stoppingPrepare || !!prepareFailed}
+              onClick={() => void handleStopPreparation()}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-800 shadow-sm transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {stoppingPrepare ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <OctagonX className="h-4 w-4" />
+              )}
+              {stoppingPrepare ? 'Deteniendo…' : 'Detener preparación'}
+            </button>
+          )}
+        </div>
 
         <AnimatePresence mode="wait">
           {showIntro ? (
