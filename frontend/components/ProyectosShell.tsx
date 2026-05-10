@@ -105,8 +105,13 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
       setRecent(sorted)
     }
     void load()
+    let debounceProjectsChanged: number | undefined
     const onChanged = () => {
-      void load()
+      if (debounceProjectsChanged) window.clearTimeout(debounceProjectsChanged)
+      debounceProjectsChanged = window.setTimeout(() => {
+        debounceProjectsChanged = undefined
+        void load()
+      }, 450)
     }
     const syncCreation = () => {
       setCreationById(getAllProjectCreationStates())
@@ -114,11 +119,17 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
     syncCreation()
     window.addEventListener('wordy-projects-changed', onChanged)
     window.addEventListener('wordy-project-creation-state-changed', syncCreation)
+
+    /** Proyecto cuya preparación ya cubre la página dedicada (SSE + estado): no duplicar GET prepare/status. */
+    const preparandoMatch = pathname.match(/^\/proyectos\/([^/]+)\/preparando\/?$/i)
+    const preparingOnPageId = preparandoMatch?.[1]?.toLowerCase() ?? ''
+
     const poll = window.setInterval(async () => {
       const map = getAllProjectCreationStates()
       const activeIds = Object.entries(map)
         .filter(([, state]) => state.phase === 'creating')
         .map(([id]) => id)
+        .filter((id) => !preparingOnPageId || id.toLowerCase() !== preparingOnPageId)
       if (!activeIds.length) return
       await Promise.all(
         activeIds.map(async (projectId) => {
@@ -153,14 +164,15 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
           }
         })
       )
-    }, 1800)
+    }, 4000)
     return () => {
       mounted = false
+      if (debounceProjectsChanged) window.clearTimeout(debounceProjectsChanged)
       window.removeEventListener('wordy-projects-changed', onChanged)
       window.removeEventListener('wordy-project-creation-state-changed', syncCreation)
       window.clearInterval(poll)
     }
-  }, [])
+  }, [pathname])
 
   if (!recent.length) return null
 

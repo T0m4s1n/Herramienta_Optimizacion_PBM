@@ -10,6 +10,8 @@ class SocialIdentity:
     email: str
     name: str
     avatar_url: str | None = None
+    """Login de GitHub (@usuario); solo aplica cuando el proveedor es GitHub."""
+    github_login: str | None = None
 
 
 def _fetch_json(url: str, *, headers: dict[str, str] | None = None, timeout: int = 10):
@@ -137,7 +139,8 @@ def fetch_github_identity(access_token: str) -> SocialIdentity:
 
     name = str(profile.get("name", "")).strip() or str(profile.get("login", "")).strip() or email.split("@")[0]
     avatar_url = str(profile.get("avatar_url", "")).strip() or None
-    return SocialIdentity(email=email, name=name, avatar_url=avatar_url)
+    gh_login = str(profile.get("login", "")).strip() or None
+    return SocialIdentity(email=email, name=name, avatar_url=avatar_url, github_login=gh_login)
 
 
 def is_network_error(err: Exception) -> bool:

@@ -1,7 +1,11 @@
-import type { Project, ProjectTemplateId } from '@/lib/projectTypes'
-import { isProjectTemplateId, isProjectStatus, isValidSectionsList } from '@/lib/projectTypes'
+import type { Project, ProjectTemplateRef } from '@/lib/projectTypes'
+import { isProjectStatus, isProjectTemplateId, isProjectTemplateRef, isValidSectionsList } from '@/lib/projectTypes'
 import { pbmFetch } from '@/lib/pbmApi'
-import { buildSectionsFromTemplate, sectionsToMarkdown } from '@/lib/documentStructure'
+import {
+ buildSectionsFromTemplate,
+ buildSectionsFromTitles,
+ sectionsToMarkdown,
+} from '@/lib/documentStructure'
 
 const LOCAL_PROJECTS_KEY = 'wordy_projects_v1'
 
@@ -23,7 +27,7 @@ function isValidProject(p: unknown): p is Project {
     typeof o.name !== 'string' ||
     typeof o.content !== 'string' ||
     typeof o.template !== 'string' ||
-    !isProjectTemplateId(o.template) ||
+    !isProjectTemplateRef(o.template) ||
     typeof o.createdAt !== 'string' ||
     typeof o.updatedAt !== 'string'
   ) {
@@ -98,10 +102,22 @@ export async function getProject(id: string): Promise<Project | null> {
   }
 }
 
-export async function createProject(input: { name: string; template: string }): Promise<Project | null> {
-  if (!isProjectTemplateId(input.template)) return null
+export async function createProject(input: {
+  name: string
+  template: string
+  /** Para plantillas `user:` cuando no hay backend (títulos del documento). */
+  fallbackSectionTitles?: string[]
+}): Promise<Project | null> {
+  if (!isProjectTemplateRef(input.template)) return null
   const localCreate = () => {
-    const sections = buildSectionsFromTemplate(input.template as ProjectTemplateId, input.name)
+    let sections
+    if (isProjectTemplateId(input.template)) {
+      sections = buildSectionsFromTemplate(input.template, input.name)
+    } else {
+      const titles =
+        input.fallbackSectionTitles?.filter((t) => t.trim().length > 0) ?? []
+      sections = titles.length > 0 ? buildSectionsFromTitles(titles) : buildSectionsFromTemplate('blank', input.name)
+    }
     const now = new Date().toISOString()
     const created: Project = {
       id:
@@ -109,7 +125,7 @@ export async function createProject(input: { name: string; template: string }): 
           ? crypto.randomUUID()
           : `local_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
       name: input.name.trim(),
-      template: input.template as ProjectTemplateId,
+      template: input.template as ProjectTemplateRef,
       status: 'draft',
       sections,
       content: sectionsToMarkdown(sections, input.name),
@@ -126,7 +142,7 @@ export async function createProject(input: { name: string; template: string }): 
       method: 'POST',
       body: JSON.stringify({
         name: input.name,
-        template: input.template as ProjectTemplateId,
+        template: input.template as ProjectTemplateRef,
       }),
     })
     if (!isValidProject(data.project)) return localCreate()
@@ -146,7 +162,7 @@ export async function updateProject(
   const payload: Record<string, unknown> = {}
   if (patch.name !== undefined) payload.name = patch.name.trim()
   if (patch.template !== undefined) {
-    if (!isProjectTemplateId(patch.template)) return null
+    if (!isProjectTemplateRef(patch.template)) return null
     payload.template = patch.template
   }
   if (patch.content !== undefined) payload.content = patch.content

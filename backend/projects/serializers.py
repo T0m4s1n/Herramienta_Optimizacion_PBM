@@ -74,3 +74,66 @@ class ProjectPatchSerializer(serializers.Serializer):
 class OkResponseSerializer(serializers.Serializer):
     ok = serializers.BooleanField()
 
+
+class UserDocumentTemplateSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(max_length=200)
+    description = serializers.CharField(required=False, allow_blank=True)
+    structureHint = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    sections = serializers.ListField(child=serializers.DictField())
+    createdAt = serializers.DateTimeField(read_only=True)
+    updatedAt = serializers.DateTimeField(read_only=True)
+
+    def validate_sections(self, value):
+        return _validate_user_template_sections(value)
+
+
+def _validate_user_template_sections(value):
+    if not isinstance(value, list) or len(value) == 0:
+        raise serializers.ValidationError("At least one section is required")
+    out = []
+    for row in value:
+        if not isinstance(row, dict):
+            raise serializers.ValidationError("Invalid section row")
+        title = (row.get("title") or "").strip()
+        if not title:
+            raise serializers.ValidationError("Each section needs a title")
+        raw_min = row.get("minParagraphs", 3)
+        try:
+            m = int(raw_min)
+        except (TypeError, ValueError):
+            m = 3
+        m = max(1, min(12, m))
+        out.append({"title": title, "minParagraphs": m})
+    return out
+
+
+class UserTemplatesListResponseSerializer(serializers.Serializer):
+    items = UserDocumentTemplateSerializer(many=True)
+
+
+class UserTemplateItemResponseSerializer(serializers.Serializer):
+    item = UserDocumentTemplateSerializer()
+
+
+class UserTemplateCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=200)
+    description = serializers.CharField(required=False, allow_blank=True)
+    structureHint = serializers.CharField(required=False, allow_blank=True)
+    sections = serializers.ListField(child=serializers.DictField(), min_length=1)
+
+    def validate_sections(self, value):
+        return _validate_user_template_sections(value)
+
+
+class UserTemplatePatchSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=200, required=False)
+    description = serializers.CharField(required=False, allow_blank=True)
+    structureHint = serializers.CharField(required=False, allow_blank=True)
+    sections = serializers.ListField(child=serializers.DictField(), required=False)
+
+    def validate_sections(self, value):
+        if value is None:
+            return value
+        return _validate_user_template_sections(value)
+

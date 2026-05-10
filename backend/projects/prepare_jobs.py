@@ -100,12 +100,22 @@ def run_prepare_job(job_id):
     except PrepareJob.DoesNotExist:
         return
 
+    if job.status == PrepareJob.STATUS_CANCELLED:
+        return
+
     try:
         _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DOCS, progress=35, message="Leyendo anexos")
         time.sleep(0.05)
 
+        if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
+            return
+
         _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_SECTIONS, progress=60, message="Definiendo estructura")
         time.sleep(0.05)
+
+        j = PrepareJob.objects.filter(id=job_id).first()
+        if j is None or j.status == PrepareJob.STATUS_CANCELLED:
+            return
 
         _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DRAFT, progress=80, message="Generando borrador")
         cfg = get_ai_config()
@@ -115,6 +125,10 @@ def run_prepare_job(job_id):
             model=cfg.prepare_model_name,
             reasoning_effort=(job.reasoning_effort or cfg.prepare_reasoning_effort),
         )
+
+        j = PrepareJob.objects.filter(id=job_id).first()
+        if j is None or j.status == PrepareJob.STATUS_CANCELLED:
+            return
 
         with transaction.atomic():
             project = Project.objects.select_for_update().get(id=job.project_id)

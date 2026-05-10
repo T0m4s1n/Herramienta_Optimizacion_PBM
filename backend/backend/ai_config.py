@@ -119,7 +119,7 @@ def load_ai_config(
     max_tokens = _parse_int(EnvVar.AI_MAX_TOKENS, pick(EnvVar.AI_MAX_TOKENS) or "", min_value=1, max_value=1_000_000)
     temperature = _parse_float(EnvVar.AI_TEMPERATURE, pick(EnvVar.AI_TEMPERATURE) or "", min_value=0.0, max_value=1.0)
     prepare_model_name = (pick(EnvVar.AI_PREPARE_MODEL_NAME) or model_name).strip()
-    prepare_reasoning_effort = (pick(EnvVar.AI_PREPARE_REASONING_EFFORT) or "high").strip().lower()
+    prepare_reasoning_effort = (pick(EnvVar.AI_PREPARE_REASONING_EFFORT) or "low").strip().lower()
     allowed_efforts = {"none", "minimal", "low", "medium", "high", "xhigh"}
     if prepare_reasoning_effort not in allowed_efforts:
         raise ConfigError(
@@ -171,7 +171,7 @@ def reload_ai_config() -> AIConfig:
                 EnvVar.AI_MAX_TOKENS: "4096",
                 EnvVar.AI_TEMPERATURE: "0.2",
                 EnvVar.AI_PREPARE_MODEL_NAME: "deepseek-v4-pro",
-                EnvVar.AI_PREPARE_REASONING_EFFORT: "high",
+                EnvVar.AI_PREPARE_REASONING_EFFORT: "low",
             },
         )
         _cached_mtimes = _dotenv_mtimes(base_dir)

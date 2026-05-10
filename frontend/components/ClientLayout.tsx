@@ -11,9 +11,13 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
     pathname === '/login' ||
     pathname === '/' ||
     pathname === '/forgot-password' ||
-    pathname === '/reset-password'
+    pathname === '/reset-password' ||
+    pathname.startsWith('/auth')
   const isWorkspaceApp =
-    pathname.startsWith('/proyectos') || pathname.startsWith('/cuenta')
+    pathname.startsWith('/proyectos') ||
+    pathname.startsWith('/cuenta') ||
+    pathname.startsWith('/help') ||
+    pathname.startsWith('/support')
   const showHeader = !isAuthPage && !isWorkspaceApp
   const mainTopPadding = isAuthPage || isWorkspaceApp ? '' : 'pt-20'
 

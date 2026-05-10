@@ -474,6 +474,37 @@ class ProjectPrepareStatusView(APIView):
         return Response({"job": _serialize_job(job)}, status=status.HTTP_200_OK)
 
 
+class ProjectPrepareCancelView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_prepare_cancel_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        job = (
+            PrepareJob.objects.filter(
+                project=project,
+                status__in=[PrepareJob.STATUS_QUEUED, PrepareJob.STATUS_RUNNING],
+            )
+            .order_by("-updated_at")
+            .first()
+        )
+        if not job:
+            return Response({"ok": True, "cancelled": False}, status=status.HTTP_200_OK)
+
+        finished = timezone.now()
+        PrepareJob.objects.filter(id=job.id).update(
+            status=PrepareJob.STATUS_CANCELLED,
+            message="Cancelado por el usuario",
+            finished_at=finished,
+            error_code=None,
+        )
+        job = PrepareJob.objects.get(id=job.id)
+        return Response({"ok": True, "cancelled": True, "job": _serialize_job(job)}, status=status.HTTP_200_OK)
+
+
 class ProjectPrepareEventsView(APIView):
     permission_classes = [IsAuthenticated]
     renderer_classes = [EventStreamRenderer]

@@ -30,6 +30,58 @@ export const TEMPLATE_SECTION_TITLES: Record<ProjectTemplateId, string[]> = {
  carta: ['Encabezado', 'Destinatario y fecha', 'Cuerpo', 'Despedida y firma'],
 }
 
+/** Valores iniciales del formulario «Estructura» al crear un proyecto (antes de generar). */
+export type PlannedSectionSeed = {
+ title: string
+ minParagraphs: number
+}
+
+const clampMinParagraphs = (n: number) => Math.max(1, Math.min(12, Math.round(n)))
+
+function defaultMinParagraphsForPlannedSection(title: string, template: ProjectTemplateId): number {
+ const u = title.toUpperCase()
+ switch (template) {
+  case 'thesis':
+   if (u.includes('PORTADA') || u.includes('TABLA') || u.includes('BIBLIO')) return 1
+   if (u.includes('METODOLOG') || u.includes('INTRODUCC')) return 4
+   if (u.includes('CONCLUSION')) return 3
+   if (u.includes('OBJETIV') || u.includes('JUSTIFIC') || u.includes('PLANTEAMIENTO')) return 2
+   return 3
+  case 'blank':
+   return 3
+  case 'wiki':
+   if (u.includes('ÍNDICE') || u.includes('INDICE')) return 1
+   return 3
+  case 'memo':
+   if (u.includes('ASISTENTES')) return 1
+   if (u.includes('ORDEN DEL')) return 2
+   return 2
+  case 'carta':
+   if (u.includes('ENCABEZADO') || u.includes('DESPEDIDA')) return 1
+   return 3
+  case 'proposal':
+   if (u.includes('INVERSIÓN') || u.includes('CRONOGRAMA')) return 2
+   return 3
+  case 'report':
+   if (u.includes('RESUMEN')) return 2
+   return 3
+  default:
+   return 3
+ }
+}
+
+/**
+ * Secciones sugeridas para la preferencia de IA al crear un proyecto: mismos títulos que
+ * los apartados del documento (`buildSectionsFromTemplate`), con mínimos de párrafos por heurística.
+ */
+export function getPlannedSectionSeedsForTemplate(template: ProjectTemplateId): PlannedSectionSeed[] {
+ const titles = TEMPLATE_SECTION_TITLES[template] ?? TEMPLATE_SECTION_TITLES.blank
+ return titles.map((t) => ({
+  title: t,
+  minParagraphs: clampMinParagraphs(defaultMinParagraphsForPlannedSection(t, template)),
+ }))
+}
+
 const DEFAULT_BODY_HINT = ''
 
 export function buildSectionsFromTemplate(
@@ -37,11 +89,29 @@ export function buildSectionsFromTemplate(
  _projectName: string
 ): ProjectSection[] {
  const titles = TEMPLATE_SECTION_TITLES[template] ?? ['Contenido principal']
- return titles.map((title) => ({
+ return buildSectionsFromTitles(titles)
+}
+
+export function buildSectionsFromTitles(titles: string[]): ProjectSection[] {
+ const cleaned = titles.map((t) => t.trim()).filter(Boolean)
+ const list = cleaned.length > 0 ? cleaned : ['Contenido principal']
+ return list.map((title) => ({
   id: newSectionId(),
   title,
   body: DEFAULT_BODY_HINT,
  }))
+}
+
+/** Semillas para el formulario a partir de filas guardadas en una plantilla de usuario. */
+export function getPlannedSectionSeedsFromRows(
+ rows: { title: string; minParagraphs: number }[]
+): PlannedSectionSeed[] {
+ return rows
+  .map((r) => ({
+   title: (r.title || '').trim(),
+   minParagraphs: clampMinParagraphs(typeof r.minParagraphs === 'number' ? r.minParagraphs : 3),
+  }))
+  .filter((r) => r.title.length > 0)
 }
 
 /** Serializa apartados a markdown (compatibilidad con `content`). */

@@ -11,6 +11,8 @@ export interface User {
   /** Foto de perfil: `data:image/...` (subida local) o `https://…` (ej. GitHub, Google). */
   avatarUrl?: string | null
   socialProviders?: Array<'google' | 'github'>
+  /** Usuario de GitHub (@login) cuando está vinculado; lo envía la API. */
+  githubLogin?: string | null
   emailEditable?: boolean
 }
 
@@ -36,6 +38,8 @@ function normalizeUser(raw: unknown): User | null {
     socialProviders: Array.isArray(o.socialProviders)
       ? o.socialProviders.filter((p): p is 'google' | 'github' => p === 'google' || p === 'github')
       : [],
+    githubLogin:
+      typeof o.githubLogin === 'string' && o.githubLogin.trim() ? o.githubLogin.trim() : null,
     emailEditable: typeof o.emailEditable === 'boolean' ? o.emailEditable : true,
   }
 }

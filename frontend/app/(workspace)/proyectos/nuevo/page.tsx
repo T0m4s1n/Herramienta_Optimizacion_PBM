@@ -4,26 +4,35 @@ import { useState, useEffect, useId, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
-import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion'
-import {
-  Plus,
-  Minus,
-  ArrowRight,
-  Rocket,
-  Loader2,
-  ChevronLeft,
-  Search,
-  Zap,
-  Sparkles,
-  GripVertical,
-} from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Plus, ArrowRight, Loader2, Search, Zap, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import Link from 'next/link'
+import { FloatingWorkspacePageHeading } from '@/components/FloatingWorkspacePageHeading'
 import { useRouter } from 'next/navigation'
 import { createProject } from '@/lib/projectsStorage'
-import { isProjectTemplateId, type ProjectTemplateId } from '@/lib/projectTypes'
-import { WordTemplatePicker, WORD_TEMPLATE_CARDS } from '@/components/WordTemplatePicker'
+import {
+  isProjectTemplateId,
+  isProjectTemplateRef,
+  isUserTemplateRef,
+  type ProjectTemplateId,
+} from '@/lib/projectTypes'
+import {
+  getPlannedSectionSeedsForTemplate,
+  getPlannedSectionSeedsFromRows,
+} from '@/lib/documentStructure'
+import {
+  WordTemplatePicker,
+  WORD_TEMPLATE_CARDS,
+  type WordTemplateCard,
+} from '@/components/WordTemplatePicker'
+import { PlannedSectionsEditor, newDraftSection, type SectionDraft } from '@/components/PlannedSectionsEditor'
 import { listAvailableTemplateIds } from '@/lib/templatesApi'
+import {
+  listUserTemplates,
+  userDocumentTemplateToPickerCard,
+  userTemplateToRef,
+  type UserDocumentTemplateDto,
+} from '@/lib/userTemplatesApi'
 import { setGenerationPreferences, type PlannedSectionPreference } from '@/lib/generationPreferences'
 
 const projectSchema = z.object({
@@ -47,118 +56,12 @@ const CREATING_HINTS = [
   'Sincronizando datos iniciales...',
 ]
 
-type SectionDraft = {
-  id: string
-  title: string
-  minParagraphs: number
-}
-
 const MIN_PARAGRAPHS = 1
 const MAX_PARAGRAPHS = 12
 
-function newDraftSection(seed = ''): SectionDraft {
-  const id =
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `sec_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  return { id, title: seed, minParagraphs: 3 }
-}
-
-function SectionDraftRow({
-  row,
-  index,
-  canRemove,
-  onTitleChange,
-  onParagraphsChange,
-  onRemove,
-}: {
-  row: SectionDraft
-  index: number
-  canRemove: boolean
-  onTitleChange: (id: string, title: string) => void
-  onParagraphsChange: (id: string, value: number) => void
-  onRemove: (id: string) => void
-}) {
-  const dragControls = useDragControls()
-
-  return (
-    <Reorder.Item
-      value={row}
-      dragListener={false}
-      dragControls={dragControls}
-      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-      whileDrag={{
-        scale: 1.02,
-        zIndex: 20,
-        boxShadow: '0 18px 44px -12px rgba(15, 23, 42, 0.22)',
-        borderRadius: 12,
-      }}
-      className={cn(
-        'relative grid gap-3 rounded-lg border border-slate-200 bg-slate-50/50 p-3 sm:grid-cols-[auto_1fr_auto_auto]'
-      )}
-    >
-      <button
-        type="button"
-        className="flex touch-none items-start justify-center rounded-md pt-6 text-slate-400 hover:bg-slate-200/50 hover:text-slate-600 sm:pt-7"
-        aria-label="Arrastrar para reordenar"
-        title="Arrastrar para reordenar"
-        onPointerDown={(e) => dragControls.start(e)}
-      >
-        <GripVertical className="h-5 w-5 shrink-0" strokeWidth={2} />
-      </button>
-      <div>
-        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-          Sección {index + 1}
-        </label>
-        <input
-          value={row.title}
-          onChange={(e) => onTitleChange(row.id, e.target.value)}
-          placeholder="Ej. Marco teórico"
-          className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-primary/40 focus:outline-none"
-        />
-      </div>
-
-      <div className="sm:w-[190px]">
-        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Mín. párrafos</label>
-        <div className="mt-1 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onParagraphsChange(row.id, row.minParagraphs - 1)}
-            className="rounded-md border border-slate-200 bg-white p-2 text-slate-500 hover:text-slate-700"
-            aria-label="Reducir mínimo de párrafos"
-          >
-            <Minus className="h-4 w-4" />
-          </button>
-          <input
-            type="number"
-            min={MIN_PARAGRAPHS}
-            max={MAX_PARAGRAPHS}
-            value={row.minParagraphs}
-            onChange={(e) => onParagraphsChange(row.id, Number(e.target.value))}
-            className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-center text-sm text-slate-800 focus:border-primary/40 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => onParagraphsChange(row.id, row.minParagraphs + 1)}
-            className="rounded-md border border-slate-200 bg-white p-2 text-slate-500 hover:text-slate-700"
-            aria-label="Aumentar mínimo de párrafos"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <div className="flex items-end justify-end sm:justify-start">
-        <button
-          type="button"
-          onClick={() => onRemove(row.id)}
-          disabled={!canRemove}
-          className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-500 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          Quitar
-        </button>
-      </div>
-    </Reorder.Item>
+function sectionDraftsFromBuiltin(template: ProjectTemplateId): SectionDraft[] {
+  return getPlannedSectionSeedsForTemplate(template).map((row) =>
+    newDraftSection(row.title, row.minParagraphs)
   )
 }
 
@@ -167,12 +70,11 @@ export default function NewProjectPage() {
   const [isCreating, setIsCreating] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [creatingHintIndex, setCreatingHintIndex] = useState(0)
-  const [selectedTemplate, setSelectedTemplate] = useState<ProjectTemplateId>('blank')
-  const [sectionsDraft, setSectionsDraft] = useState<SectionDraft[]>([
-    newDraftSection('Introducción'),
-    newDraftSection('Desarrollo'),
-    newDraftSection('Conclusiones'),
-  ])
+  const [selectedTemplate, setSelectedTemplate] = useState<string>('blank')
+  const [userTemplates, setUserTemplates] = useState<UserDocumentTemplateDto[]>([])
+  const [sectionsDraft, setSectionsDraft] = useState<SectionDraft[]>(() =>
+    sectionDraftsFromBuiltin('blank')
+  )
   const [nameFocused, setNameFocused] = useState(false)
   const [suggestionIndex, setSuggestionIndex] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
@@ -215,16 +117,6 @@ export default function NewProjectPage() {
     return () => window.clearInterval(timer)
   }, [isCreating])
 
-  const filteredTemplates = useMemo(() => {
-    const source = allowedTemplates
-      ? WORD_TEMPLATE_CARDS.filter((tpl) => allowedTemplates.includes(tpl.id))
-      : WORD_TEMPLATE_CARDS
-    const q = templateSearch.trim().toLowerCase()
-    if (!q) return source
-    return source.filter(
-      (t) => t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q)
-    )
-  }, [templateSearch, allowedTemplates])
   const showNameGhost = !nameValue.trim() && !nameFocused
 
   const onSubmit = async (data: ProjectValues) => {
@@ -241,19 +133,31 @@ export default function NewProjectPage() {
     }
     setIsLoading(true)
     setIsCreating(true)
-    if (!isProjectTemplateId(data.template)) {
+    if (!isProjectTemplateRef(data.template)) {
       setIsLoading(false)
       setIsCreating(false)
       setSubmitError('Selecciona una plantilla válida para continuar.')
       return
     }
-    if (allowedTemplates && !allowedTemplates.includes(data.template)) {
+    const builtinOk =
+      isProjectTemplateId(data.template) &&
+      (!allowedTemplates || allowedTemplates.includes(data.template as ProjectTemplateId))
+    const userOk =
+      isUserTemplateRef(data.template) &&
+      userTemplates.some((u) => userTemplateToRef(u) === data.template)
+    if (!builtinOk && !userOk) {
       setIsLoading(false)
       setIsCreating(false)
-      setSubmitError('La plantilla seleccionada no está disponible en este backend.')
+      setSubmitError('La plantilla seleccionada no está disponible.')
       return
     }
-    const created = await createProject({ name: data.name, template: data.template })
+    const created = await createProject({
+      name: data.name,
+      template: data.template,
+      fallbackSectionTitles: isUserTemplateRef(data.template)
+        ? plannedSections.map((p) => p.title)
+        : undefined,
+    })
     setIsLoading(false)
     if (!created) {
       setIsCreating(false)
@@ -264,43 +168,77 @@ export default function NewProjectPage() {
     router.replace(`/proyectos/${created.id}/requisitos`)
   }
 
-  const handleTemplateSelect = (id: ProjectTemplateId) => {
+  const handleTemplateSelect = (id: string) => {
     setSelectedTemplate(id)
     setValue('template', id, { shouldValidate: true })
     setSubmitError('')
   }
 
-  const updateSectionTitle = (id: string, nextTitle: string) => {
-    setSectionsDraft((prev) => prev.map((row) => (row.id === id ? { ...row, title: nextTitle } : row)))
-  }
+  const templatePickerCards = useMemo((): WordTemplateCard[] => {
+    const built = (allowedTemplates
+      ? WORD_TEMPLATE_CARDS.filter((tpl) => allowedTemplates.includes(tpl.id))
+      : WORD_TEMPLATE_CARDS) as WordTemplateCard[]
+    const custom = userTemplates.map(userDocumentTemplateToPickerCard)
+    return [...built, ...custom]
+  }, [allowedTemplates, userTemplates])
 
-  const updateSectionParagraphs = (id: string, value: number) => {
-    const parsed = Number.isFinite(value) ? value : 3
-    const bounded = Math.max(MIN_PARAGRAPHS, Math.min(MAX_PARAGRAPHS, Math.floor(parsed)))
-    setSectionsDraft((prev) => prev.map((row) => (row.id === id ? { ...row, minParagraphs: bounded } : row)))
-  }
+  const filteredTemplates = useMemo(() => {
+    const q = templateSearch.trim().toLowerCase()
+    if (!q) return templatePickerCards
+    return templatePickerCards.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        t.desc.toLowerCase().includes(q) ||
+        t.structure.toLowerCase().includes(q)
+    )
+  }, [templateSearch, templatePickerCards])
 
-  const addSectionDraft = () => {
-    setSectionsDraft((prev) => [...prev, newDraftSection('Nueva sección')])
-  }
-
-  const removeSectionDraft = (id: string) => {
-    setSectionsDraft((prev) => (prev.length <= 1 ? prev : prev.filter((row) => row.id !== id)))
-  }
+  useEffect(() => {
+    void listUserTemplates().then(setUserTemplates)
+  }, [])
 
   useEffect(() => {
     void listAvailableTemplateIds().then((ids) => {
       setAllowedTemplates(ids)
       const current = getValues('template') ?? 'blank'
-      if (!current || !isProjectTemplateId(current) || !ids.includes(current)) {
+      if (!current || !isProjectTemplateRef(current)) {
         const fallback: ProjectTemplateId = ids[0] ?? 'blank'
         setSelectedTemplate(fallback)
         setValue('template', fallback, { shouldValidate: true })
         return
       }
+      if (isProjectTemplateId(current)) {
+        if (!ids.includes(current)) {
+          const fallback: ProjectTemplateId = ids[0] ?? 'blank'
+          setSelectedTemplate(fallback)
+          setValue('template', fallback, { shouldValidate: true })
+          return
+        }
+        setSelectedTemplate(current)
+        return
+      }
       setSelectedTemplate(current)
     })
   }, [getValues, setValue])
+
+  useEffect(() => {
+    if (!isUserTemplateRef(selectedTemplate)) return
+    const uuid = selectedTemplate.slice(5)
+    const ut = userTemplates.find((u) => u.id === uuid)
+    if (!ut) return
+    setSectionsDraft(
+      getPlannedSectionSeedsFromRows(ut.sections).map((row) =>
+        newDraftSection(row.title, row.minParagraphs)
+      )
+    )
+  }, [selectedTemplate, userTemplates])
+
+  useEffect(() => {
+    if (isUserTemplateRef(selectedTemplate)) return
+    if (isProjectTemplateId(selectedTemplate)) {
+      setSectionsDraft(sectionDraftsFromBuiltin(selectedTemplate))
+    }
+  }, [selectedTemplate])
 
   useEffect(() => {
     const applyHash = () => {
@@ -353,23 +291,8 @@ export default function NewProjectPage() {
         <div className="absolute bottom-0 left-0 h-[320px] w-[320px] rounded-full bg-slate-300/20 blur-[70px]" />
       </div>
 
-      <header className="sticky top-0 z-40 border-b border-[#E1DFDD] bg-[#FAFAFA]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between px-4 sm:h-16 sm:px-8 lg:px-10">
-          <div className="flex items-center gap-4">
-            <Link href="/proyectos" className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
-              <ChevronLeft className="h-5 w-5 text-slate-500" />
-            </Link>
-            <div className="h-6 w-[1px] bg-slate-200" />
-            <h1 className="text-base font-semibold tracking-tight text-[#323130] sm:text-lg">Nuevo proyecto</h1>
-          </div>
-          <div className="flex items-center gap-2 text-[#605E5C]">
-            <Rocket className="h-5 w-5 text-primary" strokeWidth={1.75} />
-            <span className="hidden text-xs font-bold uppercase tracking-widest sm:inline">Wordy</span>
-          </div>
-        </div>
-      </header>
-
       <main className="relative z-10 mx-auto max-w-[1200px] px-4 pb-12 pt-8 sm:px-8 sm:pt-10 lg:px-10">
+        <FloatingWorkspacePageHeading backHref="/proyectos" title="Nuevo proyecto" />
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-10 sm:space-y-12">
           <section className="space-y-6">
             <div className="space-y-2">
@@ -486,54 +409,6 @@ export default function NewProjectPage() {
           </section>
 
           <section className="space-y-6">
-            <div className="space-y-2">
-              <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">Estructura</p>
-              <h2 className="text-xl font-semibold tracking-tight text-[#323130] sm:text-2xl">
-                Define secciones y mínimo por sección
-              </h2>
-              <p className="text-sm text-[#605E5C]">
-                Esto guía a la IA antes de generar el documento para que respete la profundidad esperada. Arrastra
-                las filas para cambiar el orden.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#E1DFDD] bg-white p-4 shadow-sm sm:p-6">
-              <Reorder.Group
-                axis="y"
-                values={sectionsDraft}
-                onReorder={setSectionsDraft}
-                className="flex flex-col gap-3"
-              >
-                {sectionsDraft.map((row, idx) => (
-                  <SectionDraftRow
-                    key={row.id}
-                    row={row}
-                    index={idx}
-                    canRemove={sectionsDraft.length > 1}
-                    onTitleChange={updateSectionTitle}
-                    onParagraphsChange={updateSectionParagraphs}
-                    onRemove={removeSectionDraft}
-                  />
-                ))}
-              </Reorder.Group>
-
-              <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
-                <p className="text-xs text-slate-500">
-                  Rango permitido: {MIN_PARAGRAPHS} a {MAX_PARAGRAPHS} párrafos por sección.
-                </p>
-                <button
-                  type="button"
-                  onClick={addSectionDraft}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Agregar sección
-                </button>
-              </div>
-            </div>
-          </section>
-
-          <section className="space-y-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
               <div className="min-w-0 space-y-1">
                 <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">Plantillas</p>
@@ -541,7 +416,8 @@ export default function NewProjectPage() {
                   Elige una plantilla
                 </h2>
                 <p className="text-sm text-[#605E5C]">
-                  Selecciona el formato guía que usará la IA para construir el documento.
+                  Selecciona el formato guía que usará la IA; las secciones del siguiente paso se alinean a esta
+                  plantilla.
                 </p>
               </div>
               <div className="w-full shrink-0 lg:max-w-xs">
@@ -607,8 +483,8 @@ export default function NewProjectPage() {
                 </div>
                 <p className="mt-1.5 pl-1 text-xs text-[#605E5C]">
                   {templateSearch.trim()
-                    ? `Mostrando ${filteredTemplates.length} de ${WORD_TEMPLATE_CARDS.length}`
-                    : 'Prueba: «informe», «comercial» o «wiki»'}
+                    ? `Mostrando ${filteredTemplates.length} de ${templatePickerCards.length}`
+                    : 'Incluye tus plantillas guardadas. Prueba: «informe», «tesis»…'}
                 </p>
               </div>
             </div>
@@ -636,6 +512,7 @@ export default function NewProjectPage() {
                   selectedId={selectedTemplate}
                   onSelect={(id) => handleTemplateSelect(id)}
                   items={filteredTemplates}
+                  hrefCreateCustomTemplate="/proyectos/plantilla/nueva"
                 />
               </div>
             )}
@@ -647,6 +524,24 @@ export default function NewProjectPage() {
                 {submitError}
               </p>
             )}
+          </section>
+
+          <section className="space-y-6">
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">Estructura</p>
+              <h2 className="text-xl font-semibold tracking-tight text-[#323130] sm:text-2xl">
+                Define secciones y mínimo por sección
+              </h2>
+              <p className="text-sm text-[#605E5C]">
+                Esto guía a la IA antes de generar el documento para que respete la profundidad esperada. Arrastra las
+                filas para cambiar el orden. Las filas vienen según la plantilla que elegiste arriba; puedes editarlas o
+                agregar más.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#E1DFDD] bg-white p-4 shadow-sm sm:p-6">
+              <PlannedSectionsEditor sections={sectionsDraft} onChange={setSectionsDraft} />
+            </div>
           </section>
 
           <div className="flex flex-col items-center justify-between gap-6 border-t border-[#E1DFDD] pt-8 sm:flex-row">
