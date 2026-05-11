@@ -13,9 +13,8 @@ import {
   getProjectRequirements,
   getProjectRequirementsStatus,
   type ReasoningEffort,
-  sendAiEditMessageAsync,
+  sendAiEditMessageStream,
   streamPrepareEvents,
-  waitForAiMessageOutcomes,
 } from '@/lib/projectApi'
 import { getGenerationPreferences } from '@/lib/generationPreferences'
 import { ApiError } from '@/lib/pbmApi'
@@ -114,6 +113,8 @@ export default function PreparandoProyectoPage() {
   const cancelProcessRef = useRef<(message: string) => void>(() => {})
   const scheduleRetryRef = useRef<(reason: string, nextAttempt: number) => void>(() => {})
   const toPrepareErrorRef = useRef<(error: unknown) => string>(() => '')
+  const abandonProcessRef = useRef<(message: string) => void>(() => {})
+  const isMissingResourceErrorRef = useRef<(error: unknown) => boolean>(() => false)
 
   const haltTimersAndStream = useCallback(() => {
     cancelledByErrorRef.current = true
@@ -132,6 +133,26 @@ export default function PreparandoProyectoPage() {
     stopStreamRef.current?.()
     stopStreamRef.current = null
   }, [])
+
+  /** Errores irrecuperables: el proyecto o su prepare job ya no existen en el backend.
+   * Detiene polling/SSE, limpia estado local y devuelve al usuario al listado de proyectos. */
+  const isMissingResourceError = useCallback((error: unknown): boolean => {
+    if (!(error instanceof ApiError)) return false
+    if (error.status === 404) return true
+    return error.code === 'NOT_FOUND' || error.code === 'PROCESSING_NOT_FOUND'
+  }, [])
+
+  const abandonProcess = useCallback(
+    (message: string) => {
+      haltTimersAndStream()
+      clearProjectCreationState(projectId)
+      setPrepareFailed(null)
+      setRetryCountdownSec(null)
+      setStatusMessage(message)
+      router.replace('/proyectos')
+    },
+    [haltTimersAndStream, projectId, router]
+  )
 
   const cancelProcess = useCallback(
     (message: string) => {
@@ -310,69 +331,19 @@ export default function PreparandoProyectoPage() {
         })
         .join('\n\n')
 
-    const queueAiMessageWithRetry = async (
-      prompt: string,
-      preferredEffort: ReasoningEffort,
-      sectionLabel: string
-    ) => {
-      const fallbackChain: ReasoningEffort[] = []
-      const addIfMissing = (effort: ReasoningEffort) => {
-        if (!fallbackChain.includes(effort)) fallbackChain.push(effort)
+    const buildFallbackChain = (preferred: ReasoningEffort): ReasoningEffort[] => {
+      const chain: ReasoningEffort[] = []
+      for (const effort of [preferred, 'medium', 'low', 'minimal', 'none'] as ReasoningEffort[]) {
+        if (!chain.includes(effort)) chain.push(effort)
       }
-      addIfMissing(preferredEffort)
-      addIfMissing('medium')
-      addIfMissing('low')
-      addIfMissing('minimal')
-      addIfMissing('none')
-
-      let lastError: unknown = null
-      for (let attempt = 0; attempt < fallbackChain.length; attempt += 1) {
-        const effort = fallbackChain[attempt]
-        try {
-          if (attempt > 0) {
-            setStatusMessage(
-              `Reintentando generación de ${sectionLabel} con modo ${effort} (${attempt + 1}/${fallbackChain.length})…`
-            )
-          }
-          setActiveStageLabel('cola IA')
-          setStatusMessage(`Encolando IA: ${sectionLabel} (${effort})…`)
-
-          let queuedId: string | null = null
-          for (let postTry = 0; postTry < 6; postTry += 1) {
-            try {
-              const queued = await sendAiEditMessageAsync({
-                projectId,
-                prompt,
-                reasoning: { effort },
-                timeoutMs: 45_000,
-              })
-              queuedId = queued.id
-              break
-            } catch (error) {
-              const rateLimited = error instanceof ApiError && error.status === 429
-              if (rateLimited && postTry < 5) {
-                await new Promise((r) => setTimeout(r, 900 * (postTry + 1)))
-                continue
-              }
-              throw error
-            }
-          }
-          if (!queuedId) throw new ApiError('No se pudo encolar el mensaje de IA.', 'UNKNOWN', 500)
-          return queuedId
-        } catch (error) {
-          lastError = error
-          const retryable =
-            error instanceof ApiError &&
-            (['TIMEOUT', 'AI_PROVIDER_TIMEOUT', 'AI_PROVIDER_ERROR', 'NETWORK', 'UNKNOWN'].includes(
-              error.code
-            ) ||
-              error.status === 429)
-          if (!retryable || attempt === fallbackChain.length - 1) break
-        }
-      }
-      throw lastError
+      return chain
     }
 
+    /** Genera una sección consumiendo el SSE de `?stream=1` directo desde el provider:
+     * - sin POST async + polling (evita 100 KB cada 1.1 s)
+     * - sin idle-cut de CloudFront porque los chunks fluyen continuos
+     * - cada delta repinta palabras/etiqueta en vivo en la UI
+     * Mantiene la fallback chain de reasoning effort original. */
     const runOneSection = async (i: number) => {
       if (cancelledByErrorRef.current) return
       const section = sectionsForGeneration[i]
@@ -381,6 +352,7 @@ export default function PreparandoProyectoPage() {
       setStatusMessage(`Generando en paralelo ${i + 1}/${sectionsForGeneration.length}: ${section.title}`)
       setActiveSectionLabel(section.title)
       setActiveSectionWords(countWords(section.body))
+      setActiveStageLabel('streaming IA')
       setProgress(76 + Math.round(((i + 0.3) / Math.max(1, sectionsForGeneration.length)) * 22))
 
       const sectionPref = generationPrefs.plannedSections.find(
@@ -407,51 +379,87 @@ export default function PreparandoProyectoPage() {
         .filter(Boolean)
         .join('\n')
 
-      const queuedId = await queueAiMessageWithRetry(prompt, sectionReasoningEffort, section.title)
-      return { sectionIndex: i, queuedId }
+      const fallbackChain = buildFallbackChain(sectionReasoningEffort)
+      let lastError: unknown = null
+
+      for (let attempt = 0; attempt < fallbackChain.length; attempt += 1) {
+        if (cancelledByErrorRef.current) return
+        const effort = fallbackChain[attempt]
+        try {
+          if (attempt > 0) {
+            setStatusMessage(
+              `Reintentando "${section.title}" con modo ${effort} (${attempt + 1}/${fallbackChain.length})…`
+            )
+          } else {
+            setStatusMessage(`Streaming "${section.title}" (${effort})…`)
+          }
+
+          const result = await sendAiEditMessageStream(
+            {
+              projectId,
+              prompt,
+              reasoning: { effort },
+              timeoutMs: sectionRequestTimeoutMs,
+            },
+            {
+              onEvent: (event, payload) => {
+                if (cancelledByErrorRef.current) return
+                if (event === 'message_delta' && typeof payload.response === 'string') {
+                  setActiveSectionLabel(section.title)
+                  const w = countWords(payload.response)
+                  setActiveSectionWords(w)
+                  setStatusMessage(
+                    `Generando "${section.title}" — ${w} palabra${w === 1 ? '' : 's'} en stream…`
+                  )
+                }
+              },
+            }
+          )
+
+          const text = (result.response ?? '').trim()
+          if (!text) {
+            throw new ApiError('La IA devolvió texto vacío en el stream.', 'UNKNOWN', 502)
+          }
+          const generated = extractAiSectionPayload(text, section.title)
+          if (generated.body) {
+            section.title = generated.title
+            section.body = generated.body
+            setActiveSectionLabel(section.title)
+            setActiveSectionWords(countWords(section.body))
+            setCompletedAiResponses((prev) => prev + 1)
+            setCompletedSections((prev) => prev + 1)
+          }
+          setProgress(
+            76 + Math.round(((i + 1) / Math.max(1, sectionsForGeneration.length)) * 22)
+          )
+          return
+        } catch (error) {
+          lastError = error
+          const rateLimited = error instanceof ApiError && error.status === 429
+          if (rateLimited && attempt < fallbackChain.length - 1) {
+            await new Promise((r) => setTimeout(r, 900 * (attempt + 1)))
+            // re-intentar mismo effort no aporta valor; dejamos que avance al siguiente del chain.
+          }
+          const retryable =
+            error instanceof ApiError &&
+            (['TIMEOUT', 'AI_PROVIDER_TIMEOUT', 'AI_PROVIDER_ERROR', 'NETWORK', 'UNKNOWN'].includes(
+              error.code
+            ) ||
+              error.status === 429)
+          if (!retryable || attempt === fallbackChain.length - 1) break
+        }
+      }
+      throw lastError ??
+        new ApiError(`No se pudo generar la sección "${section.title}".`, 'UNKNOWN', 502)
     }
 
     const sectionAiConcurrency = extensiveMode ? 2 : 3
     setStatusMessage(
-      `Encolando ${sectionsForGeneration.length} solicitudes (hasta ${sectionAiConcurrency} en paralelo)…`
+      `Streaming ${sectionsForGeneration.length} secciones en paralelo (hasta ${sectionAiConcurrency})…`
     )
-    const queuedRequests = (
-      await runPool(sectionsForGeneration, sectionAiConcurrency, (_, i) => runOneSection(i))
-    ).filter(Boolean) as Array<{ sectionIndex: number; queuedId: string }>
+    setActiveStageLabel('streaming IA')
 
-    if (cancelledByErrorRef.current) return false
-
-    setActiveStageLabel('procesando en servidor')
-    setStatusMessage(`Procesando ${queuedRequests.length} solicitudes de IA en paralelo…`)
-    const outcomes = await waitForAiMessageOutcomes(
-      projectId,
-      queuedRequests.map((item) => item.queuedId),
-      {
-        pollMs: 1100,
-        timeoutMs: Math.max(sectionRequestTimeoutMs, queuedRequests.length * 45_000),
-      }
-    )
-
-    for (const item of queuedRequests) {
-      const final = outcomes.get(item.queuedId)
-      const text = (final?.response ?? '').trim()
-      if (!final || final.status !== 'done' || !text) {
-        throw new ApiError('La IA no devolvió contenido para una de las secciones.', 'UNKNOWN', 502)
-      }
-      const section = sectionsForGeneration[item.sectionIndex]
-      const generated = extractAiSectionPayload(text, section.title)
-      if (generated.body) {
-        section.title = generated.title
-        section.body = generated.body
-        setActiveSectionLabel(section.title)
-        setActiveSectionWords(countWords(section.body))
-        setCompletedAiResponses((prev) => prev + 1)
-        setCompletedSections((prev) => prev + 1)
-      }
-      setProgress(
-        76 + Math.round(((item.sectionIndex + 1) / Math.max(1, sectionsForGeneration.length)) * 22)
-      )
-    }
+    await runPool(sectionsForGeneration, sectionAiConcurrency, (_, i) => runOneSection(i))
 
     if (cancelledByErrorRef.current) return false
 
@@ -494,7 +502,16 @@ export default function PreparandoProyectoPage() {
     cancelProcessRef.current = cancelProcess
     scheduleRetryRef.current = scheduleRetry
     toPrepareErrorRef.current = toPrepareErrorMessage
-  }, [finalizeDraftAndOpenEditor, cancelProcess, scheduleRetry, toPrepareErrorMessage])
+    abandonProcessRef.current = abandonProcess
+    isMissingResourceErrorRef.current = isMissingResourceError
+  }, [
+    finalizeDraftAndOpenEditor,
+    cancelProcess,
+    scheduleRetry,
+    toPrepareErrorMessage,
+    abandonProcess,
+    isMissingResourceError,
+  ])
 
   useEffect(() => {
     const load = async () => {
@@ -609,6 +626,12 @@ export default function PreparandoProyectoPage() {
             scheduleRetryRef.current(job.message || 'La preparación IA falló.', attemptNumber + 1)
           }
         } catch (error) {
+          if (isMissingResourceErrorRef.current(error)) {
+            abandonProcessRef.current(
+              'El proyecto ya no existe en el servidor. Volviendo al listado.'
+            )
+            return
+          }
           scheduleRetryRef.current(
             error instanceof Error ? error.message : 'No se pudo consultar la preparación.',
             attemptNumber + 1
@@ -650,6 +673,12 @@ export default function PreparandoProyectoPage() {
           void finalizeDraftRef.current()
           return
         }
+        if (isMissingResourceErrorRef.current(error)) {
+          abandonProcessRef.current(
+            'El proyecto ya no existe en el servidor. Volviendo al listado.'
+          )
+          return
+        }
         scheduleRetryRef.current(toPrepareErrorRef.current(error), attemptNumber + 1)
         return
       }
@@ -681,6 +710,12 @@ export default function PreparandoProyectoPage() {
                 cancelProcessRef.current(payload.message || 'La preparación se canceló.')
                 return
               }
+              if (payload.errorCode === 'NOT_FOUND' || payload.errorCode === 'PROCESSING_NOT_FOUND') {
+                abandonProcessRef.current(
+                  'El proyecto ya no existe en el servidor. Volviendo al listado.'
+                )
+                return
+              }
               scheduleRetryRef.current(
                 payload.message ||
                   'La IA no respondió correctamente durante la preparación. Intenta nuevamente.',
@@ -692,7 +727,13 @@ export default function PreparandoProyectoPage() {
             if (!cancelled && !cancelledByErrorRef.current) startPollingFallback()
           },
         })
-      } catch {
+      } catch (streamError) {
+        if (isMissingResourceErrorRef.current(streamError)) {
+          abandonProcessRef.current(
+            'El proyecto ya no existe en el servidor. Volviendo al listado.'
+          )
+          return
+        }
         if (!cancelledByErrorRef.current) startPollingFallback()
       }
     }

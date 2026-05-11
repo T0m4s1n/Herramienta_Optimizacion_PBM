@@ -423,7 +423,6 @@ class ProjectAIEndpointsTestCase(TestCase):
             ("get", f"/api/projects/{fid}/requirements/status"),
             ("post", f"/api/projects/{fid}/requirements/autofill"),
             ("post", f"/api/projects/{fid}/prepare"),
-            ("get", f"/api/projects/{fid}/prepare/status"),
             ("get", f"/api/projects/{fid}/prepare/events"),
             ("get", f"/api/projects/{fid}/ai/messages"),
             ("post", f"/api/projects/{fid}/ai/messages"),
@@ -446,6 +445,21 @@ class ProjectAIEndpointsTestCase(TestCase):
                 )
                 res = self.auth.post(path, payload, format="json")
             self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND, msg=path)
+
+    def test_prepare_status_foreign_project_returns_synthetic_cancelled(self):
+        """Caso especial de /prepare/status: en vez de 404 (como en otros
+        endpoints) devolvemos 200 con un job sintético cancelled. Razón: este
+        endpoint es polled en bucle por la UI; un 404 atrapado por un cliente
+        viejo provoca spam infinito. El cancelled hace que el cliente limpie
+        su interval. Como get_project_for_user devuelve None tanto para
+        proyectos inexistentes como para proyectos ajenos, esto no filtra
+        información (la respuesta es idéntica en ambos casos)."""
+        fid = self._foreign_project_id()
+        res = self.auth.get(f"/api/projects/{fid}/prepare/status")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        body = res.json()
+        self.assertEqual(body["job"]["status"], "cancelled")
+        self.assertEqual(body["job"]["errorCode"], "NOT_FOUND")
 
     @override_settings(MEDIA_ROOT=tempfile.gettempdir())
     def test_attachment_post_missing_file(self):
@@ -567,12 +581,19 @@ class ProjectAIEndpointsTestCase(TestCase):
         self.assertEqual(data["objetivo"], "Obj fijo")
         self.assertEqual(data["contexto"], "Ctx fijo")
 
-    def test_prepare_status_not_found(self):
+    def test_prepare_status_without_job_returns_synthetic_cancelled(self):
+        """Sin un PrepareJob activo, devolvemos un job sintético en estado
+        cancelled (en vez de 404) para que el cliente deje de polear sin
+        entrar en un bucle de reintentos."""
         project = self.create_project()
         pid = project["id"]
         res = self.auth.get(f"/api/projects/{pid}/prepare/status")
-        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
-        self.assertEqual(res.json()["error"]["code"], "PROCESSING_NOT_FOUND")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        body = res.json()
+        self.assertEqual(body["job"]["status"], "cancelled")
+        self.assertEqual(body["job"]["errorCode"], "PROCESSING_NOT_FOUND")
+        self.assertEqual(body["job"]["projectId"], pid)
+        self.assertIsNone(body["job"]["id"])
 
     def test_prepare_events_snapshot_failed(self):
         project = self.create_project()

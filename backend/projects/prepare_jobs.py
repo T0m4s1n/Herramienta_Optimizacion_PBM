@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from backend.ai_config import get_ai_config
 
-from .ai_provider import AIProviderError, reasoning_completion
+from .ai_provider import AIProviderError, reasoning_completion_stream
 from .models import PrepareJob, Project, ProjectSection
 
 
@@ -37,6 +37,10 @@ def _set_job_state(
     if finished_at is not None:
         updates["finished_at"] = finished_at
     if updates:
+        # auto_now=True solo se dispara en Model.save(); con QuerySet.update() hay que
+        # tocar updated_at manualmente para que la vista SSE detecte el cambio y emita
+        # el evento de progreso al cliente.
+        updates["updated_at"] = timezone.now()
         PrepareJob.objects.filter(id=job_id).update(**updates)
 
 
@@ -119,20 +123,47 @@ def run_prepare_job(job_id):
 
         _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DRAFT, progress=80, message="Generando borrador")
         cfg = get_ai_config()
-        result = reasoning_completion(
+
+        # Streaming evita que CloudFront/proxies maten la conexión idle mientras el modelo razona:
+        # los chunks SSE mantienen bytes fluyendo. Sin streaming, una llamada con razonamiento alto
+        # se queda colgada >120s sin emitir nada y el CDN corta la conexión.
+        chunks: list[str] = []
+        last_progress_bump = time.monotonic()
+        last_cancel_check = time.monotonic()
+        cancelled = False
+        for chunk in reasoning_completion_stream(
             system=_system_prompt_for_prepare(job.project),
             user=_user_prompt_for_prepare(job.project),
             model=cfg.prepare_model_name,
             reasoning_effort=(job.reasoning_effort or cfg.prepare_reasoning_effort),
-        )
+        ):
+            if chunk.delta:
+                chunks.append(chunk.delta)
+            now = time.monotonic()
+            if now - last_cancel_check >= 2.0:
+                last_cancel_check = now
+                if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
+                    cancelled = True
+                    break
+            if now - last_progress_bump >= 1.5:
+                last_progress_bump = now
+                progress = min(95, 80 + len("".join(chunks)) // 400)
+                _set_job_state(job_id=job_id, progress=progress, message="Generando borrador (streaming)")
+
+        if cancelled:
+            return
 
         j = PrepareJob.objects.filter(id=job_id).first()
         if j is None or j.status == PrepareJob.STATUS_CANCELLED:
             return
 
+        draft_text = "".join(chunks).strip()
+        if not draft_text:
+            raise AIProviderError("AI_PROVIDER_ERROR", "AI provider returned empty stream")
+
         with transaction.atomic():
             project = Project.objects.select_for_update().get(id=job.project_id)
-            _apply_draft_to_project(project, result.text)
+            _apply_draft_to_project(project, draft_text)
 
         finished = timezone.now()
         _set_job_state(job_id=job_id, status=PrepareJob.STATUS_DONE, phase=PrepareJob.PHASE_DRAFT, progress=100, message="Listo para editar", finished_at=finished, error_code=None)
