@@ -100,6 +100,25 @@ def _serialize_job(job: PrepareJob) -> dict:
     }
 
 
+def _synthetic_cancelled_job(*, project_id, error_code: str, message: str) -> dict:
+    """Job sintético en estado cancelled para responder al polling cuando el
+    proyecto o el job ya no existen. Permite que clientes en bucle de polling
+    detengan su setInterval sin romper el contrato (no requiere status==404)."""
+    now_iso = _iso(timezone.now())
+    return {
+        "id": None,
+        "projectId": str(project_id),
+        "status": PrepareJob.STATUS_CANCELLED,
+        "phase": None,
+        "progress": 0,
+        "message": message,
+        "startedAt": None,
+        "updatedAt": now_iso,
+        "finishedAt": now_iso,
+        "errorCode": error_code,
+    }
+
+
 def _serialize_message(message: AIMessage) -> dict:
     return {
         "id": str(message.id),
@@ -466,11 +485,38 @@ class ProjectPrepareStatusView(APIView):
     def get(self, request, id):
         project = get_project_for_user(user=request.user, project_id=id)
         if not project:
-            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+            # En lugar de 404, devolvemos un "job sintético" en estado cancelled.
+            # Razón: si un cliente con la página de preparación abierta entra a
+            # polear este endpoint y el proyecto fue borrado, devolver 404 hace
+            # que el frontend (especialmente versiones viejas en pestañas no
+            # recargadas) entre en bucle infinito de reintentos. Devolver un
+            # cancelled hace que el cliente limpie su setInterval y libere
+            # recursos sin tener que recargar manualmente.
+            return Response(
+                {
+                    "job": _synthetic_cancelled_job(
+                        project_id=id,
+                        error_code="NOT_FOUND",
+                        message="El proyecto ya no existe o no es accesible.",
+                    )
+                },
+                status=status.HTTP_200_OK,
+            )
 
         job = PrepareJob.objects.filter(project=project).order_by("-updated_at").first()
         if not job:
-            return error_response("PROCESSING_NOT_FOUND", "Prepare job not found", status.HTTP_404_NOT_FOUND)
+            # Mismo razonamiento: sin job activo, marcamos cancelled para que el
+            # cliente deje de polear; si quiere uno nuevo debe POST /prepare.
+            return Response(
+                {
+                    "job": _synthetic_cancelled_job(
+                        project_id=project.id,
+                        error_code="PROCESSING_NOT_FOUND",
+                        message="No hay preparación activa para este proyecto.",
+                    )
+                },
+                status=status.HTTP_200_OK,
+            )
         return Response({"job": _serialize_job(job)}, status=status.HTTP_200_OK)
 
 

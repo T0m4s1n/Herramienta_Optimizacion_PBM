@@ -10,7 +10,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import User
-from projects.ai_provider import AIProviderError, AIProviderResult
+from projects.ai_provider import AIProviderError, AIProviderStreamChunk
 from projects.models import PrepareJob, Project, ProjectRequirements, ProjectSection, RequirementAttachment
 from projects.prepare_jobs import (
     _apply_draft_to_project,
@@ -156,9 +156,12 @@ class RunPrepareJobTestCase(TestCase):
         )
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
-    @patch("projects.prepare_jobs.reasoning_completion")
-    def test_run_prepare_job_success(self, mock_reasoning):
-        mock_reasoning.return_value = AIProviderResult(text="Borrador IA")
+    @patch("projects.prepare_jobs.reasoning_completion_stream")
+    def test_run_prepare_job_success(self, mock_stream):
+        mock_stream.return_value = iter([
+            AIProviderStreamChunk(delta="Borrador "),
+            AIProviderStreamChunk(delta="IA"),
+        ])
 
         run_prepare_job(self.job.id)
 
@@ -170,9 +173,12 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.project.content.strip(), "Borrador IA")
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
-    @patch("projects.prepare_jobs.reasoning_completion")
-    def test_run_prepare_job_ai_provider_error(self, mock_reasoning):
-        mock_reasoning.side_effect = AIProviderError("AI_DOWN", "down")
+    @patch("projects.prepare_jobs.reasoning_completion_stream")
+    def test_run_prepare_job_ai_provider_error(self, mock_stream):
+        def raise_error(**_kwargs):
+            raise AIProviderError("AI_DOWN", "down")
+            yield  # pragma: no cover - keeps function a generator
+        mock_stream.side_effect = raise_error
 
         run_prepare_job(self.job.id)
 
@@ -181,15 +187,29 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.job.error_code, "AI_DOWN")
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
-    @patch("projects.prepare_jobs.reasoning_completion")
-    def test_run_prepare_job_generic_exception(self, mock_reasoning):
-        mock_reasoning.side_effect = RuntimeError("boom")
+    @patch("projects.prepare_jobs.reasoning_completion_stream")
+    def test_run_prepare_job_generic_exception(self, mock_stream):
+        def raise_runtime(**_kwargs):
+            raise RuntimeError("boom")
+            yield  # pragma: no cover - keeps function a generator
+        mock_stream.side_effect = raise_runtime
 
         run_prepare_job(self.job.id)
 
         self.job.refresh_from_db()
         self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
         self.assertEqual(self.job.error_code, "PROCESSING_FAILED")
+
+    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch("projects.prepare_jobs.reasoning_completion_stream")
+    def test_run_prepare_job_empty_stream_fails(self, mock_stream):
+        mock_stream.return_value = iter([])
+
+        run_prepare_job(self.job.id)
+
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
+        self.assertEqual(self.job.error_code, "AI_PROVIDER_ERROR")
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
     def test_run_prepare_job_missing_job_returns_early(self):
