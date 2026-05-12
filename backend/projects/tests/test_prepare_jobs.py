@@ -75,8 +75,8 @@ class UserPromptForPrepareTestCase(TestCase):
             template=Project.TEMPLATE_REPORT,
             status=Project.STATUS_DRAFT,
         )
-        ProjectSection.objects.create(project=self.project, title="Sec A", body="")
-        ProjectSection.objects.create(project=self.project, title="Sec B", body="")
+        ProjectSection.objects.create(project=self.project, title="Sec A", body="", position=0)
+        ProjectSection.objects.create(project=self.project, title="Sec B", body="", position=1)
 
     def test_prompt_without_requirements(self):
         text = _user_prompt_for_prepare(self.project)
@@ -84,6 +84,8 @@ class UserPromptForPrepareTestCase(TestCase):
         self.assertIn("report", text)
         self.assertIn("Sec A", text)
         self.assertIn("Sec B", text)
+        # El orden de los títulos en el prompt debe respetar `position`.
+        self.assertLess(text.index("Sec A"), text.index("Sec B"))
 
     @override_settings(MEDIA_ROOT=tempfile.gettempdir())
     def test_prompt_with_requirements_and_attachments(self):
@@ -128,12 +130,13 @@ class ApplyDraftTestCase(TestCase):
         self.assertEqual(self.project.status, Project.STATUS_DRAFT)
 
     def test_applies_draft_to_first_section_and_sets_ready(self):
-        ProjectSection.objects.create(project=self.project, title="A", body="")
-        ProjectSection.objects.create(project=self.project, title="B", body="")
+        # Creamos B antes que A pero damos a A position=0 para garantizar que el
+        # draft se aplica a la sección con la posición más baja (no a la del UUID menor).
+        ProjectSection.objects.create(project=self.project, title="B", body="", position=1)
+        a = ProjectSection.objects.create(project=self.project, title="A", body="", position=0)
         _apply_draft_to_project(self.project, "  full draft  ")
-        first = ProjectSection.objects.filter(project=self.project).order_by("id").first()
-        self.assertIsNotNone(first)
-        self.assertEqual(first.body, "  full draft  ")
+        a.refresh_from_db()
+        self.assertEqual(a.body, "  full draft  ")
         self.project.refresh_from_db()
         self.assertEqual(self.project.status, Project.STATUS_READY)
         self.assertIn("full draft", self.project.content)

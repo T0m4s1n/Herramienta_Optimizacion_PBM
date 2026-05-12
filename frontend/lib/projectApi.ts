@@ -85,6 +85,8 @@ export type DocumentSelectionAssistContext = {
   after: string
   documentName: string
   paperSize?: string
+  /** Idioma objetivo cuando action === 'translate'. */
+  targetLanguage?: string
 }
 
 export type DocumentSelectionAssistRequest = {
@@ -97,6 +99,13 @@ export type DocumentSelectionAssistRequest = {
   customInstruction?: string
   context: DocumentSelectionAssistContext
   timeoutMs?: number
+  /**
+   * Selecciona el engine de IA:
+   * - `'replace'` (default): chat completion, sigue instrucciones tipo "mejora esto".
+   * - `'insert'`: FIM (Fill In the Middle), ~30–50% más rápido al primer token. Apto para
+   *   completar texto en un cursor (Ctrl+K sin selección), no para transformar selección existente.
+   */
+  mode?: 'insert' | 'replace'
 }
 
 export type DocumentSelectionAssistResult = {
@@ -335,6 +344,203 @@ export async function requestDocumentSelectionAssist(
     throw new ApiError('El backend no devolvió texto para reemplazar la selección.', 'UNKNOWN', 502)
   }
   return { replacementText, message: data.message }
+}
+
+export type InlineEditStreamEvent =
+  | 'started'
+  | 'connecting'
+  | 'delta'
+  | 'completed'
+  | 'failed'
+
+export type InlineEditStreamPayload = {
+  action?: DocumentSelectionAssistAction
+  delta?: string
+  text?: string
+  errorCode?: string
+  message?: string
+  provider?: string
+}
+
+/**
+ * Endpoint dedicado para edits inline (Mejorar / Acortar / Expandir / Corregir / Traducir / custom).
+ *
+ * Optimizaciones vs `requestDocumentSelectionAssist`:
+ * - SSE: muestra el texto de reemplazo a medida que el modelo lo genera (~1–2s al primer token).
+ * - Sin persistencia en DB (zero writes): el backend usa `chat_completion_stream` y no crea AIMessage.
+ * - Prompts cortos y específicos por acción → menos tokens de entrada, salida más enfocada.
+ * - Contextos `before`/`after` recortados a 240 chars para no saturar el modelo.
+ *
+ * `handlers.onDelta(text)` recibe el acumulado completo en cada chunk (no solo el delta), para
+ * que el caller pueda pintar la previsualización viva sin acumular él mismo.
+ */
+export async function streamInlineEdit(
+  input: DocumentSelectionAssistRequest,
+  handlers?: {
+    onStarted?: (action: DocumentSelectionAssistAction) => void
+    /** Backend confirmó conexión y está esperando al proveedor (útil para feedback fino). */
+    onConnecting?: () => void
+    onDelta?: (text: string, delta: string) => void
+  }
+): Promise<{ text: string }> {
+  if (input.action === 'custom' && !input.customInstruction?.trim()) {
+    throw new ApiError('Falta la instrucción para la acción personalizada.', 'INVALID', 400)
+  }
+  const token = getStoredToken()
+  if (!token) {
+    throw new ApiError('Debes iniciar sesión para usar IA.', 'UNAUTHORIZED', 401)
+  }
+  const body: Record<string, unknown> = {
+    selectedText: input.selectedText,
+    action: input.action,
+    mode: input.mode ?? 'replace',
+    context: {
+      sectionTitle: input.context.sectionTitle,
+      before: input.context.before,
+      after: input.context.after,
+      documentName: input.context.documentName,
+      ...(input.context.paperSize ? { paperSize: input.context.paperSize } : {}),
+      ...(input.context.targetLanguage ? { targetLanguage: input.context.targetLanguage } : {}),
+    },
+  }
+  if (input.action === 'custom' && input.customInstruction?.trim()) {
+    body.customInstruction = input.customInstruction.trim()
+  }
+
+  const controller = new AbortController()
+  const timeout = globalThis.setTimeout(
+    () => controller.abort('timeout'),
+    input.timeoutMs ?? 90_000
+  )
+
+  let receivedAny = false
+  try {
+    const res = await fetch(
+      `${getPbmApiBaseUrl()}/api/projects/${encodeURIComponent(input.projectId)}/ai/inline-edit`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'text/event-stream, application/json;q=0.1, */*;q=0.05',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      }
+    )
+    if (res.status === 404 || res.status === 405 || res.status === 501) {
+      throw new ApiError(
+        'Endpoint inline-edit no disponible en este backend.',
+        'NOT_FOUND',
+        res.status
+      )
+    }
+    if (!res.ok || !res.body) {
+      // Si el server respondió con JSON (validation error), intentamos extraerlo.
+      let detail = ''
+      try {
+        const txt = await res.text()
+        if (txt) {
+          const parsed = JSON.parse(txt) as { error?: { code?: string; message?: string } }
+          detail = parsed?.error?.message ?? ''
+          if (parsed?.error?.code) {
+            throw new ApiError(
+              detail || 'Error al iniciar la edición.',
+              parsed.error.code as ApiErrorCode,
+              res.status
+            )
+          }
+        }
+      } catch (parseError) {
+        if (parseError instanceof ApiError) throw parseError
+      }
+      throw new ApiError(
+        `No se pudo abrir el stream de edición (${res.status})`,
+        'UNKNOWN',
+        res.status
+      )
+    }
+
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let lastText = ''
+
+    const processBuffer = () => {
+      const blocks = buffer.split('\n\n')
+      buffer = blocks.pop() ?? ''
+      for (const block of blocks) {
+        let event: InlineEditStreamEvent | null = null
+        const dataLines: string[] = []
+        for (const line of block.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim() as InlineEditStreamEvent
+          if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+        }
+        if (!event || !dataLines.length) continue
+        let parsed: InlineEditStreamPayload = {}
+        try {
+          parsed = JSON.parse(dataLines.join('\n')) as InlineEditStreamPayload
+        } catch {
+          parsed = {}
+        }
+        if (event === 'started') {
+          handlers?.onStarted?.((parsed.action as DocumentSelectionAssistAction) ?? input.action)
+        } else if (event === 'connecting') {
+          handlers?.onConnecting?.()
+        } else if (event === 'delta') {
+          receivedAny = true
+          if (typeof parsed.text === 'string') {
+            lastText = parsed.text
+            handlers?.onDelta?.(lastText, parsed.delta ?? '')
+          }
+        } else if (event === 'completed') {
+          if (typeof parsed.text === 'string' && parsed.text.trim()) {
+            lastText = parsed.text
+          }
+        } else if (event === 'failed') {
+          throw new ApiError(
+            parsed.message || 'La IA falló durante la edición.',
+            (parsed.errorCode as ApiErrorCode | undefined) ?? 'AI_PROVIDER_ERROR',
+            502
+          )
+        }
+      }
+    }
+
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      processBuffer()
+    }
+    if (buffer.trim()) {
+      buffer += '\n\n'
+      processBuffer()
+    }
+
+    const finalText = lastText.trim()
+    if (!finalText) {
+      throw new ApiError(
+        receivedAny
+          ? 'La IA devolvió texto vacío.'
+          : 'El stream de edición finalizó sin contenido.',
+        'AI_PROVIDER_ERROR',
+        502
+      )
+    }
+    return { text: finalText }
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new ApiError(
+        'La edición tardó demasiado en responder.',
+        'TIMEOUT',
+        408
+      )
+    }
+    throw error
+  } finally {
+    globalThis.clearTimeout(timeout)
+  }
 }
 
 export async function sendAiEditMessage(input: {

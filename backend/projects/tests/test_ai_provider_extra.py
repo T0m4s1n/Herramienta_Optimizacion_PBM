@@ -14,10 +14,13 @@ from projects.ai_provider import (
     AIProviderResult,
     AIProviderStreamChunk,
     _endpoint_for_chat_completions,
+    _endpoint_for_fim_completions,
     _endpoint_for_responses,
+    _extract_fim_stream_delta,
     _extract_stream_delta,
     chat_completion,
     chat_completion_stream,
+    fim_completion_stream,
     reasoning_completion,
     reasoning_completion_stream,
 )
@@ -355,3 +358,139 @@ class StreamCompletionTestCase(TestCase):
         mock_cfg.return_value = self._config()
         mock_urlopen.return_value = _StreamResponse([b"data: null\n"])
         self.assertEqual(list(chat_completion_stream(system="s", user="u")), [])
+
+
+class FimEndpointHelpersTestCase(TestCase):
+    """`_endpoint_for_fim_completions` debe enrutar a `/beta/completions` para todas las formas
+    razonables de `AI_API_URL`. Si esto falla, FIM caería por defecto a la URL incorrecta y el
+    proveedor devolvería 404 silenciosamente."""
+
+    def test_v1_swap(self):
+        self.assertEqual(
+            _endpoint_for_fim_completions("https://api.deepseek.com/v1"),
+            "https://api.deepseek.com/beta/completions",
+        )
+
+    def test_chat_completions_swap(self):
+        self.assertEqual(
+            _endpoint_for_fim_completions("https://api.deepseek.com/v1/chat/completions"),
+            "https://api.deepseek.com/beta/completions",
+        )
+
+    def test_already_beta(self):
+        self.assertEqual(
+            _endpoint_for_fim_completions("https://api.deepseek.com/beta"),
+            "https://api.deepseek.com/beta/completions",
+        )
+
+    def test_already_completions(self):
+        self.assertEqual(
+            _endpoint_for_fim_completions("https://api.deepseek.com/beta/completions"),
+            "https://api.deepseek.com/beta/completions",
+        )
+
+    def test_plain_host(self):
+        self.assertEqual(
+            _endpoint_for_fim_completions("https://api.example.com"),
+            "https://api.example.com/beta/completions",
+        )
+
+
+class FimStreamDeltaTestCase(TestCase):
+    """El endpoint `/completions` usa `choices[0].text` (no `delta.content`)."""
+
+    def test_text_field(self):
+        self.assertEqual(_extract_fim_stream_delta({"choices": [{"text": "hola"}]}), "hola")
+
+    def test_falls_back_to_delta_content(self):
+        # Algunos proveedores devuelven el delta con la shape de chat aunque sea /completions.
+        ev = {"choices": [{"delta": {"content": "x"}}]}
+        self.assertEqual(_extract_fim_stream_delta(ev), "x")
+
+    def test_no_choices(self):
+        self.assertEqual(_extract_fim_stream_delta({}), "")
+
+    def test_empty_choices(self):
+        self.assertEqual(_extract_fim_stream_delta({"choices": []}), "")
+
+
+class FimStreamTestCase(TestCase):
+    def _config(self):
+        class C:
+            api_url = "https://example.com/v1"
+            api_key = "k"
+            model_name = "m"
+            max_tokens = 100
+            temperature = 0.2
+            timeout_ms = 1000
+
+        return C()
+
+    @patch("projects.ai_provider.get_ai_config")
+    @patch("projects.ai_provider.urlopen")
+    def test_fim_stream_yields_deltas_and_uses_completions_endpoint(self, mock_urlopen, mock_cfg):
+        mock_cfg.return_value = self._config()
+        mock_urlopen.return_value = _StreamResponse(
+            [
+                b'data: {"choices":[{"text":"Hola"}]}\n',
+                b'data: {"choices":[{"text":" mundo"}]}\n',
+                b"data: [DONE]\n",
+            ]
+        )
+
+        chunks = list(fim_completion_stream(prefix="pre", suffix="suf"))
+        self.assertEqual([c.delta for c in chunks], ["Hola", " mundo"])
+
+        req: Request = mock_urlopen.call_args.args[0]
+        # Debe pegarle al endpoint FIM, no al de chat.
+        self.assertEqual(req.full_url, "https://example.com/beta/completions")
+        body = json.loads(req.data.decode("utf-8"))
+        # Payload de /completions: prompt + suffix, NO `messages`.
+        self.assertEqual(body.get("prompt"), "pre")
+        self.assertEqual(body.get("suffix"), "suf")
+        self.assertNotIn("messages", body)
+        self.assertTrue(body.get("stream"))
+
+    @patch("projects.ai_provider.get_ai_config")
+    @patch("projects.ai_provider.urlopen")
+    def test_fim_caps_max_tokens_at_4096(self, mock_urlopen, mock_cfg):
+        cfg = self._config()
+        cfg.max_tokens = 100_000  # Aunque el caller pida un cap absurdo, FIM Beta tope 4096.
+        mock_cfg.return_value = cfg
+        mock_urlopen.return_value = _StreamResponse([b"data: [DONE]\n"])
+
+        list(fim_completion_stream(prefix="p", suffix="s"))
+        req: Request = mock_urlopen.call_args.args[0]
+        body = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(body.get("max_tokens"), 4096)
+
+    @patch("projects.ai_provider.get_ai_config")
+    @patch("projects.ai_provider.urlopen")
+    def test_fim_404_raises_fim_unavailable(self, mock_urlopen, mock_cfg):
+        mock_cfg.return_value = self._config()
+        mock_urlopen.side_effect = HTTPError("u", 404, "Not Found", hdrs=None, fp=BytesIO())
+
+        with self.assertRaises(AIProviderError) as ctx:
+            list(fim_completion_stream(prefix="p", suffix="s"))
+        # Código distinto al genérico permite al caller fallback silente a chat.
+        self.assertEqual(ctx.exception.code, "AI_FIM_UNAVAILABLE")
+
+    @patch("projects.ai_provider.get_ai_config")
+    @patch("projects.ai_provider.urlopen")
+    def test_fim_500_raises_generic_provider_error(self, mock_urlopen, mock_cfg):
+        mock_cfg.return_value = self._config()
+        mock_urlopen.side_effect = HTTPError("u", 500, "Boom", hdrs=None, fp=BytesIO())
+
+        with self.assertRaises(AIProviderError) as ctx:
+            list(fim_completion_stream(prefix="p", suffix="s"))
+        self.assertEqual(ctx.exception.code, "AI_PROVIDER_ERROR")
+
+    @patch("projects.ai_provider.get_ai_config")
+    @patch("projects.ai_provider.urlopen")
+    def test_fim_timeout_branches(self, mock_urlopen, mock_cfg):
+        mock_cfg.return_value = self._config()
+        for exc in (URLError("x"), socket.timeout(), TimeoutError(), SystemExit(1)):
+            mock_urlopen.side_effect = exc
+            with self.assertRaises(AIProviderError) as ctx:
+                list(fim_completion_stream(prefix="p", suffix="s"))
+            self.assertEqual(ctx.exception.code, "AI_PROVIDER_TIMEOUT")

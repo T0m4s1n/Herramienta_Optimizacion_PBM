@@ -77,6 +77,46 @@ class ProjectsApiTestCase(TestCase):
         actual_titles = [section["title"] for section in project["sections"]]
         self.assertEqual(actual_titles, expected_titles)
 
+    def test_thesis_section_order_survives_get_after_create(self):
+        """PORTADA siempre primero, sin importar el UUID generado."""
+        for _ in range(5):
+            created = self.auth.post(
+                "/api/projects",
+                {"name": "Tesis order", "template": "thesis"},
+                format="json",
+            ).json()["project"]
+            pid = created["id"]
+            fetched = self.auth.get(f"/api/projects/{pid}").json()["project"]
+            titles = [s["title"] for s in fetched["sections"]]
+            self.assertEqual(titles[0], "PORTADA")
+            self.assertEqual(titles[-1], "BIBLIOGRAFIA")
+
+    def test_patch_sections_preserves_client_order(self):
+        """El orden del array enviado en PATCH se persiste y se devuelve igual."""
+        created = self.auth.post(
+            "/api/projects", {"name": "Reordenable", "template": "report"}, format="json"
+        ).json()["project"]
+        pid = created["id"]
+        original_sections = created["sections"]
+        # Invertimos el orden y mandamos los mismos ids.
+        reordered = [
+            {"id": s["id"], "title": s["title"], "body": s.get("body", "")}
+            for s in reversed(original_sections)
+        ]
+        patched = self.auth.patch(
+            f"/api/projects/{pid}", {"sections": reordered}, format="json"
+        ).json()["project"]
+        self.assertEqual(
+            [s["title"] for s in patched["sections"]],
+            [s["title"] for s in reordered],
+        )
+        # GET posterior también respeta el nuevo orden.
+        fetched = self.auth.get(f"/api/projects/{pid}").json()["project"]
+        self.assertEqual(
+            [s["title"] for s in fetched["sections"]],
+            [s["title"] for s in reordered],
+        )
+
     def test_get_update_delete_project_flow(self):
         created = self.auth.post("/api/projects", {"name": "P1", "template": "blank"}, format="json").json()["project"]
         project_id = created["id"]

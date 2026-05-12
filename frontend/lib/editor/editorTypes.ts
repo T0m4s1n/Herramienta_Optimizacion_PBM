@@ -32,6 +32,12 @@ export type InlineDiff = {
   kind: 'replace' | 'insert'
   status: 'pending' | 'loading' | 'error'
   error?: string
+  /**
+   * Texto exacto que el usuario seleccionó dentro del bloque. Si existe y se encuentra dentro
+   * del bloque original al momento de aceptar, el reemplazo es quirúrgico (solo esa subcadena);
+   * si no, se cae al comportamiento legacy de reemplazar el bloque entero.
+   */
+  selectedSubstring?: string
 }
 
 export type ChangeHistoryEntry = {

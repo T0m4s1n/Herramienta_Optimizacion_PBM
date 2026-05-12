@@ -75,6 +75,13 @@ class ProjectSection(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="sections")
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True)
+    # Posición 0-indexed dentro del proyecto. Sin este campo, las secciones quedaban
+    # ordenadas por UUID (aleatorio), rompiendo el orden de la plantilla (p. ej.
+    # PORTADA debe ir primero en tesis). Toda la API ordena por (position, id).
+    position = models.PositiveIntegerField(default=0, db_index=True)
+
+    class Meta:
+        ordering = ["position", "id"]
 
 
 class ProjectRequirements(models.Model):

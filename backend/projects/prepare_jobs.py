@@ -57,7 +57,11 @@ def _user_prompt_for_prepare(project: Project) -> str:
     if req is not None:
         attachments = list(req.attachments.all())
 
-    section_titles = [section.title for section in project.sections.order_by("id").all()]
+    # Meta.ordering = ["position", "id"] ya garantiza el orden de plantilla
+    # (PORTADA primero, etc.). Lo hacemos explícito para no depender del default.
+    section_titles = [
+        section.title for section in project.sections.order_by("position", "id").all()
+    ]
     parts = [
         f"Proyecto: {project.name}",
         f"Template: {project.template}",
@@ -80,7 +84,9 @@ def _user_prompt_for_prepare(project: Project) -> str:
 
 
 def _apply_draft_to_project(project: Project, draft: str):
-    sections = list(ProjectSection.objects.filter(project=project).order_by("id"))
+    sections = list(
+        ProjectSection.objects.filter(project=project).order_by("position", "id")
+    )
     if not sections:
         return
     sections[0].body = draft

@@ -89,8 +89,13 @@ class ProjectsListCreateView(APIView):
         with transaction.atomic():
             project = Project.objects.create(owner=request.user, name=name, template=template, status=Project.STATUS_DRAFT)
             sections = []
-            for title in titles:
-                sections.append(ProjectSection.objects.create(project=project, title=title, body=""))
+            # `position` preserva el orden de la plantilla (p. ej. PORTADA siempre primero).
+            for idx, title in enumerate(titles):
+                sections.append(
+                    ProjectSection.objects.create(
+                        project=project, title=title, body="", position=idx
+                    )
+                )
             project.content = rebuild_content_from_sections(sections)
             project.save()
 
@@ -152,7 +157,9 @@ class ProjectDetailView(APIView):
                     return error_response("VALIDATION_ERROR", "Invalid sections", status.HTTP_400_BAD_REQUEST)
 
                 incoming_ids = set()
-                for s in sections_payload:
+                # El cliente manda las secciones en el orden visual; cada índice se
+                # persiste como `position` para que el backend respete ese orden.
+                for index, s in enumerate(sections_payload):
                     sid = s.get("id", None)
                     title = s.get("title", "")
                     body = s.get("body", "")
@@ -160,16 +167,22 @@ class ProjectDetailView(APIView):
                         incoming_ids.add(str(sid))
 
                     if sid:
-                        updated = ProjectSection.objects.filter(project=project, id=sid).update(title=title, body=body)
+                        updated = ProjectSection.objects.filter(project=project, id=sid).update(
+                            title=title, body=body, position=index
+                        )
                         if not updated:
-                            ProjectSection.objects.create(project=project, id=sid, title=title, body=body)
+                            ProjectSection.objects.create(
+                                project=project, id=sid, title=title, body=body, position=index
+                            )
                     else:
-                        created = ProjectSection.objects.create(project=project, title=title, body=body)
+                        created = ProjectSection.objects.create(
+                            project=project, title=title, body=body, position=index
+                        )
                         incoming_ids.add(str(created.id))
 
                 ProjectSection.objects.filter(project=project).exclude(id__in=incoming_ids).delete()
 
-                refreshed_sections = list(ProjectSection.objects.filter(project=project).order_by("id"))
+                refreshed_sections = list(ProjectSection.objects.filter(project=project))
                 project.content = rebuild_content_from_sections(refreshed_sections)
 
             project.save()
