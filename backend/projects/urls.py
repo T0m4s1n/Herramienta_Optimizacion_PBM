@@ -16,12 +16,20 @@ from .ai_views import (
     ProjectRequirementsStatusView,
     ProjectRequirementsView,
 )
+from .asset_views import (
+    ProjectAssetDeleteView,
+    ProjectAssetRawView,
+    ProjectAssetsListCreateView,
+)
 from .user_template_views import UserTemplateDetailView, UserTemplatesListCreateView
 from .views import HealthView, ProjectDetailView, ProjectsListCreateView, TemplatesView
 
 urlpatterns = [
     path("projects", ProjectsListCreateView.as_view()),
     path("projects/<uuid:id>", ProjectDetailView.as_view()),
+    path("projects/<uuid:id>/assets", ProjectAssetsListCreateView.as_view()),
+    path("projects/<uuid:id>/assets/<uuid:assetId>", ProjectAssetDeleteView.as_view()),
+    path("projects/<uuid:id>/assets/<uuid:assetId>/raw", ProjectAssetRawView.as_view()),
     path("projects/<uuid:id>/requirements", ProjectRequirementsView.as_view()),
     path("projects/<uuid:id>/requirements/status", ProjectRequirementsStatusView.as_view()),
     path("projects/<uuid:id>/requirements/attachments", ProjectRequirementsAttachmentsView.as_view()),

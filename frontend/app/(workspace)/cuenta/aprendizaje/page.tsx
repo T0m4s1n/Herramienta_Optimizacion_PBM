@@ -13,7 +13,7 @@ const LEARNING_LINKS = [
   {
     title: 'Buenas prácticas de seguridad',
     desc: 'Recomendaciones para gestionar cuenta, contraseña y privacidad.',
-    href: '/privacy',
+    href: '/legal#privacidad',
     icon: ShieldCheck,
   },
   {

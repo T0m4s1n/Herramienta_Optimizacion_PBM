@@ -18,8 +18,11 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/cuenta') ||
     pathname.startsWith('/help') ||
     pathname.startsWith('/support')
-  const showHeader = !isAuthPage && !isWorkspaceApp
-  const mainTopPadding = isAuthPage || isWorkspaceApp ? '' : 'pt-20'
+  // /legal trae su propio header sticky con breadcrumb (estilo GitHub Docs);
+  // mostrar el header global encima causaría doble navbar.
+  const isStandalone = pathname.startsWith('/legal')
+  const showHeader = !isAuthPage && !isWorkspaceApp && !isStandalone
+  const mainTopPadding = isAuthPage || isWorkspaceApp || isStandalone ? '' : 'pt-20'
 
   return (
     <>

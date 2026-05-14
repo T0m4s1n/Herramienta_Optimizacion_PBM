@@ -123,6 +123,68 @@ class RequirementAttachment(models.Model):
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
 
+def _project_asset_upload_to(instance: "ProjectAsset", filename: str) -> str:
+    """
+    Path en el bucket: `projects/<project_id>/assets/<asset_id>/<safe_filename>`.
+
+    Mantenemos `safe_filename` (sanitizado) para que la URL pública conserve
+    el nombre original visible en el navegador (UX) — el `<asset_id>` en el
+    path garantiza unicidad aunque dos archivos compartan nombre.
+    """
+    project_id = str(instance.project_id)
+    asset_id = str(instance.id)
+    safe_name = PurePosixPath((filename or "file").replace("\\", "/")).name or "file"
+    return f"projects/{project_id}/assets/{asset_id}/{safe_name}"
+
+
+class ProjectAsset(models.Model):
+    """
+    Archivo binario (típicamente una imagen) embebido en un documento.
+
+    A diferencia de `RequirementAttachment` (que vive ligado a `ProjectRequirements`
+    y se usa para alimentar a la IA), `ProjectAsset` representa media que aparece
+    visualmente en el cuerpo de un `ProjectSection`. La referencia desde el HTML
+    del editor es vía `data-asset-id` en el `<img>`, y la URL pública la genera
+    el backend (`asset.proxy_url`) para que no expire aunque el bucket use URLs
+    firmadas con TTL corto.
+    """
+
+    KIND_IMAGE = "image"
+    KIND_FILE = "file"
+    KIND_CHOICES = [
+        (KIND_IMAGE, "image"),
+        (KIND_FILE, "file"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="assets")
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="uploaded_assets",
+    )
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default=KIND_IMAGE)
+    file = models.FileField(upload_to=_project_asset_upload_to, max_length=255)
+    original_filename = models.CharField(max_length=255)
+    mime_type = models.CharField(max_length=120)
+    size_bytes = models.BigIntegerField()
+    # Dimensiones solo aplican a imágenes; el frontend las envía opcionalmente
+    # via FormData (detectadas con `new Image()` antes del upload).
+    width = models.PositiveIntegerField(null=True, blank=True)
+    height = models.PositiveIntegerField(null=True, blank=True)
+    alt_text = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["project", "kind"]),
+            models.Index(fields=["project", "created_at"]),
+        ]
+        ordering = ["-created_at"]
+
+
 class PrepareJob(models.Model):
     STATUS_QUEUED = "queued"
     STATUS_RUNNING = "running"

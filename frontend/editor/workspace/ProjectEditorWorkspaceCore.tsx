@@ -118,7 +118,7 @@ import { htmlPreview, markdownToRichHtml, normalizeRichInputHtml, richHtmlToMark
 import { isTableOfContentsTitle, normalizeSectionTitle, toRoman } from '@/lib/editor/tocUtils'
 import { EDITOR_NAV_ITEMS } from '@/editor/nav/navItems'
 import { SIDEBAR_PANEL_SHELL, SIDEBAR_PANEL_SUBTITLE, SIDEBAR_PANEL_TITLE } from '@/editor/constants'
-import { isDocumentSelectionAssistEndpointMissing, requestDocumentSelectionAssist, sendAiEditMessage, streamInlineEdit } from '@/lib/projectApi'
+import { isDocumentSelectionAssistEndpointMissing, requestDocumentSelectionAssist, sendAiEditMessage, streamInlineEdit, uploadProjectAsset } from '@/lib/projectApi'
 import { ApiError } from '@/lib/pbmApi'
 import { useEditorAIChat } from '@/hooks/ai/useEditorAIChat'
 
@@ -273,6 +273,17 @@ const [focusModeEnabled, setFocusModeEnabled] = useState(false)
  /** Popover único del header para los ajustes de diseño del documento (tamaño/interlineado/espacio/vista).
   *  Antes eran 4 `<select>` consecutivos en la barra superior, lo que la saturaba visualmente. */
  const [documentDesignOpen, setDocumentDesignOpen] = useState(false)
+ /** Toast transitorio del header (acciones de menú: "Próximamente", "5 palabras", etc.). */
+ const [menuToast, setMenuToast] = useState<{ kind: 'info' | 'success' | 'warn'; text: string } | null>(null)
+ const menuToastTimerRef = useRef<number | null>(null)
+ const showMenuToast = useCallback((text: string, kind: 'info' | 'success' | 'warn' = 'info') => {
+  setMenuToast({ text, kind })
+  if (menuToastTimerRef.current) window.clearTimeout(menuToastTimerRef.current)
+  menuToastTimerRef.current = window.setTimeout(() => setMenuToast(null), 3000)
+ }, [])
+ useEffect(() => () => {
+  if (menuToastTimerRef.current) window.clearTimeout(menuToastTimerRef.current)
+ }, [])
  const [findQuery, setFindQuery] = useState('')
  const [replaceWith, setReplaceWith] = useState('')
  const [findMatchCount, setFindMatchCount] = useState<number | null>(null)
@@ -1315,6 +1326,173 @@ const rejectInlineDiff = useCallback((diffId: string) => {
 
  const insertHeading = () => exec('formatBlock', 'h2')
  const insertList = (ordered: boolean) => exec(ordered ? 'insertOrderedList' : 'insertUnorderedList', undefined, 'content')
+ /** Inserta un hipervínculo. Prompt para URL; mantiene el texto seleccionado como anchor.
+  *  Si no hay selección, inserta el URL como texto-link. */
+ const insertHyperlink = () => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  const url = window.prompt('Introduce la URL:', 'https://')?.trim()
+  if (!url) return
+  // Saneo mínimo para evitar javascript: y data: como vectores XSS via paste.
+  const safe = /^(https?:|mailto:|tel:|\/)/i.test(url) ? url : `https://${url}`
+  editor.focus()
+  const sel = window.getSelection()
+  if (sel && sel.toString().trim()) {
+   document.execCommand('createLink', false, safe)
+  } else {
+   // Sin selección: insertHTML con un <a> que contiene el URL como texto.
+   const escaped = safe.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+   document.execCommand('insertHTML', false, `<a href="${escaped}" target="_blank" rel="noopener noreferrer">${escaped}</a>`)
+  }
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Inserta una imagen via URL externa. */
+ const insertImageFromUrl = () => {
+  const url = window.prompt('URL de la imagen:', 'https://')?.trim()
+  if (!url) return
+  const safe = /^(https?:|\/)/i.test(url) ? url : `https://${url}`
+  exec('insertImage', safe, 'content')
+ }
+ /**
+  * Sube `file` al storage del proyecto y lo inserta como `<img>` en la posición
+  * actual del cursor. Muestra placeholder mientras sube y lo reemplaza al
+  * recibir la URL definitiva. Maneja errores con toast.
+  */
+ const uploadAndInsertImage = useCallback(
+  async (file: File, opts?: { editor?: HTMLElement | null }) => {
+   if (!projectId) {
+    showMenuToast('No se puede subir: proyecto no cargado.', 'warn')
+    return
+   }
+   const editor = opts?.editor ?? resolveRibbonExecEditor()
+   if (!editor) return
+
+   // 1) Validación cliente — duplicada en backend pero acelera UX rechazando
+   //    archivos obviamente malos antes del round-trip.
+   const allowed = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']
+   if (!allowed.includes(file.type)) {
+    showMenuToast(`Formato no soportado: ${file.type || 'desconocido'}.`, 'warn')
+    return
+   }
+   if (file.size > 10 * 1024 * 1024) {
+    showMenuToast('La imagen supera el límite de 10 MB.', 'warn')
+    return
+   }
+
+   // 2) Insertar placeholder local (objectURL) para feedback inmediato.
+   //    `data-asset-uploading="1"` marca el nodo para reemplazo posterior.
+   editor.focus()
+   const placeholderId = `asset-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+   const localUrl = URL.createObjectURL(file)
+   const escapedAlt = (file.name || 'image').replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+   const placeholderHtml = `<img id="${placeholderId}" data-asset-uploading="1" src="${localUrl}" alt="${escapedAlt}" style="max-width:100%;height:auto;opacity:0.55;filter:grayscale(0.4);" />`
+   document.execCommand('insertHTML', false, placeholderHtml)
+
+   // 3) Subir al backend. Si falla, eliminamos el placeholder y avisamos.
+   try {
+    showMenuToast('Subiendo imagen…', 'info')
+    const asset = await uploadProjectAsset(projectId, file)
+
+    // 4) Reemplazar src en el <img> placeholder con la URL persistente.
+    //    Si el nodo desapareció (usuario lo borró durante la subida), no hacemos nada.
+    const node = editor.querySelector<HTMLImageElement>(`img#${placeholderId}`)
+    URL.revokeObjectURL(localUrl)
+    if (node) {
+     node.removeAttribute('data-asset-uploading')
+     node.setAttribute('data-asset-id', asset.id)
+     node.src = asset.url
+     node.style.opacity = ''
+     node.style.filter = ''
+     if (asset.altText) node.alt = asset.altText
+    }
+
+    const activeId = editor.getAttribute('data-section-id')
+    if (activeId) syncSectionEditorToState(activeId)
+    showMenuToast('Imagen insertada.', 'success')
+   } catch (error) {
+    URL.revokeObjectURL(localUrl)
+    const node = editor.querySelector<HTMLImageElement>(`img#${placeholderId}`)
+    node?.remove()
+    const msg =
+     error instanceof ApiError && error.code === 'FILE_TOO_LARGE'
+      ? 'La imagen supera el límite del servidor.'
+      : error instanceof ApiError && error.code === 'UNSUPPORTED_MEDIA'
+      ? 'Formato de imagen no soportado.'
+      : error instanceof ApiError && error.code === 'UNAUTHORIZED'
+      ? 'Debes iniciar sesión.'
+      : 'No se pudo subir la imagen.'
+    showMenuToast(msg, 'warn')
+   }
+  },
+  // showMenuToast / resolveRibbonExecEditor / syncSectionEditorToState son estables
+  // (definidos en este mismo componente). Solo `projectId` cambia entre proyectos.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [projectId]
+ )
+ /** Abre un file picker nativo y dispara `uploadAndInsertImage` con la imagen elegida. */
+ const insertImageFromFile = useCallback(() => {
+  if (typeof document === 'undefined') return
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/png,image/jpeg,image/webp,image/gif'
+  input.style.display = 'none'
+  input.addEventListener('change', () => {
+   const file = input.files?.[0]
+   if (file) void uploadAndInsertImage(file)
+   input.remove()
+  })
+  document.body.appendChild(input)
+  input.click()
+ }, [uploadAndInsertImage])
+ /** Inserta una tabla básica 3x3 con bordes APA-friendly. */
+ const insertBasicTable = (rows = 3, cols = 3) => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  editor.focus()
+  const cellHtml = '<td style="border:1px solid #94A3B8;padding:6px 8px;min-width:60px;">&nbsp;</td>'
+  const rowHtml = `<tr>${Array.from({ length: cols }).map(() => cellHtml).join('')}</tr>`
+  const tableHtml = `<table style="border-collapse:collapse;margin:6px 0;">${Array.from({ length: rows }).map(() => rowHtml).join('')}</table><p><br></p>`
+  document.execCommand('insertHTML', false, tableHtml)
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Inserta un salto de página visible en el lienzo (CSS print-friendly). */
+ const insertPageBreak = () => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  editor.focus()
+  // `page-break-after: always` cuando exportes a PDF o imprimas Word lo respeta. En el
+  // lienzo lo pintamos como una franja sutil para que el usuario sepa que está ahí.
+  const html = '<div style="page-break-after:always;border-top:1px dashed #CBD5E1;margin:8px 0;color:#94A3B8;font-size:10px;text-align:center;">— Salto de página —</div><p><br></p>'
+  document.execCommand('insertHTML', false, html)
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Cuenta las palabras totales del documento (todas las secciones). */
+ const countDocumentWords = (): { words: number; chars: number; sections: number } => {
+  let words = 0
+  let chars = 0
+  for (const sec of sections) {
+   const blocks = sectionBlockDrafts[sec.id] ?? splitSectionMarkdownIntoBlocks(sec.body)
+   for (const b of blocks) {
+    const txt = b.replace(/<[^>]*>/g, '').trim()
+    if (!txt) continue
+    chars += txt.length
+    words += txt.split(/\s+/).filter(Boolean).length
+   }
+  }
+  return { words, chars, sections: sections.length }
+ }
+ /** Toggle de pantalla completa del documento. */
+ const toggleFullscreen = () => {
+  if (typeof document === 'undefined') return
+  if (!document.fullscreenElement) {
+   document.documentElement.requestFullscreen?.().catch(() => {})
+  } else {
+   document.exitFullscreen?.().catch(() => {})
+  }
+ }
  const applyFontName = (name: string) => {
   setFontFamily(name)
   exec('fontName', name, 'style')
@@ -2460,15 +2638,107 @@ const runInlineCommand = useCallback(
 const navActiveTab = hoveredSidebarTab ?? sidebarTab
 const navActiveIndex = Math.max(0, EDITOR_NAV_ITEMS.findIndex((item) => item.tab === navActiveTab))
 
- const menuBar: { id: string; label: string; items: string[] }[] = [
-  { id: 'archivo', label: 'Archivo', items: ['Nuevo', 'Abrir', 'Guardar', 'Guardar como', 'Exportar PDF', 'Imprimir', 'Cerrar'] },
-  { id: 'editar', label: 'Editar', items: ['Deshacer', 'Rehacer', 'Cortar', 'Copiar', 'Pegar', 'Pegar sin formato', 'Seleccionar todo', 'Buscar', 'Reemplazar'] },
-  { id: 'ver', label: 'Ver', items: ['Zoom', 'Regla', 'Cuadrícula', 'Panel de navegación', 'Modo lectura', 'Pantalla completa'] },
-  { id: 'insertar', label: 'Insertar', items: ['Imagen', 'Tabla', 'Enlace', 'Comentario', 'Nota al pie', 'Número de página', 'Encabezado', 'Pie de página', 'Salto de página', 'Forma', 'Gráfico', 'Ecuación'] },
-  { id: 'formato', label: 'Formato', items: ['Fuente', 'Párrafo', 'Listas', 'Tabulaciones', 'Bordes y sombreado', 'Columnas', 'Marca de agua'] },
-  { id: 'herramientas', label: 'Herramientas', items: ['Ortografía y gramática', 'Contar palabras', 'Idioma', 'Macros', 'Opciones'] },
-  { id: 'tabla', label: 'Tabla', items: ['Insertar tabla', 'Eliminar', 'Combinar celdas', 'Dividir celdas', 'Propiedades de tabla'] },
-  { id: 'ayuda', label: 'Ayuda', items: ['Centro de ayuda', 'Atajos', 'Soporte'] },
+ /**
+  * Barra de menús estilo Word con acciones REALES.
+  *
+  * Cada item lleva `action` (handler invocable) y opcionalmente `shortcut` (atajo de
+  * teclado mostrado a la derecha). Los items que no tienen implementación nativa en
+  * este editor web no aparecen en el menú — antes había placeholders ("Marcas de agua",
+  * "Macros", "Forma", etc.) que daban sensación de inacabado. Mejor mantener el menú
+  * limpio con lo que SÍ funciona.
+  */
+ type MenuItem = { label: string; action: () => void; shortcut?: string; divider?: boolean }
+ const menuBar: { id: string; label: string; items: MenuItem[] }[] = [
+  {
+   id: 'archivo', label: 'Archivo', items: [
+    { label: 'Nuevo proyecto', action: () => { router.push('/proyectos/nuevo') } },
+    { label: 'Abrir proyectos', action: () => { router.push('/proyectos') } },
+    { label: 'Guardar', shortcut: '⌘S', action: () => { openManualSaveConfirmation() } },
+    { label: 'Exportar PDF', action: () => { showMenuToast('Abriendo diálogo de exportación…', 'info'); setTimeout(() => window.print(), 80) } },
+    { label: 'Imprimir', shortcut: '⌘P', action: () => { window.print() } },
+    { label: 'Cerrar', action: () => { router.push('/proyectos') } },
+   ],
+  },
+  {
+   id: 'editar', label: 'Editar', items: [
+    { label: 'Deshacer', shortcut: '⌘Z', action: () => { if (!popUndo()) exec('undo') } },
+    { label: 'Rehacer', shortcut: '⇧⌘Z', action: () => { if (!popRedo()) exec('redo') } },
+    { label: 'Cortar', shortcut: '⌘X', action: () => exec('cut') },
+    { label: 'Copiar', shortcut: '⌘C', action: () => exec('copy') },
+    { label: 'Pegar', shortcut: '⌘V', action: () => { void handlePaste() } },
+    { label: 'Seleccionar todo', shortcut: '⌘A', action: () => exec('selectAll') },
+    { label: 'Buscar', shortcut: '⌘F', action: () => setFindReplaceOpen(true) },
+    { label: 'Reemplazar', shortcut: '⌘H', action: () => setFindReplaceOpen(true) },
+   ],
+  },
+  {
+   id: 'ver', label: 'Ver', items: [
+    { label: 'Modo borrador', action: () => setViewMode('borrador') },
+    { label: 'Modo diseño de impresión', action: () => setViewMode('diseño') },
+    { label: 'Modo lectura', action: () => setViewMode('lectura') },
+    { label: 'Panel de apartados', action: () => setSidebarTab('sections') },
+    { label: 'Análisis de documento', action: () => setSidebarTab('analysis') },
+    { label: 'Pantalla completa', shortcut: 'F11', action: () => toggleFullscreen() },
+    { label: showFormatMarks ? 'Ocultar marcas de formato' : 'Marcas de formato', action: () => setShowFormatMarks((v) => !v) },
+   ],
+  },
+  {
+   id: 'insertar', label: 'Insertar', items: [
+    { label: 'Enlace…', shortcut: '⌘K', action: () => insertHyperlink() },
+    { label: 'Imagen desde archivo…', action: () => insertImageFromFile() },
+    { label: 'Imagen desde URL…', action: () => insertImageFromUrl() },
+    { label: 'Tabla 3 × 3', action: () => insertBasicTable(3, 3) },
+    { label: 'Salto de página', action: () => insertPageBreak() },
+    { label: 'Línea horizontal', action: () => exec('insertHorizontalRule', undefined, 'content') },
+    { label: 'Nuevo apartado', action: () => addSection() },
+   ],
+  },
+  {
+   id: 'formato', label: 'Formato', items: [
+    { label: 'Negrita', shortcut: '⌘B', action: () => insertFormat('bold') },
+    { label: 'Cursiva', shortcut: '⌘I', action: () => insertFormat('italic') },
+    { label: 'Subrayado', shortcut: '⌘U', action: () => insertFormat('underline') },
+    { label: 'Tachado', action: () => insertFormat('strikeThrough') },
+    { label: 'Lista con viñetas', action: () => insertList(false) },
+    { label: 'Lista numerada', action: () => insertList(true) },
+    { label: 'Aumentar sangría', action: () => exec('indent', undefined, 'content') },
+    { label: 'Reducir sangría', action: () => exec('outdent', undefined, 'content') },
+    { label: 'Borrar formato', action: () => exec('removeFormat') },
+    { label: 'Aplicar plantilla APA', action: () => applyApaBase() },
+   ],
+  },
+  {
+   id: 'herramientas', label: 'Herramientas', items: [
+    {
+     label: 'Contar palabras',
+     action: () => {
+      const stats = countDocumentWords()
+      showMenuToast(`${stats.words.toLocaleString('es-CO')} palabras · ${stats.chars.toLocaleString('es-CO')} caracteres · ${stats.sections} secciones`, 'success')
+     },
+    },
+    { label: 'Chat con IA', shortcut: '⌘K', action: () => setSidebarTab('ai') },
+    { label: 'Análisis de documento', shortcut: '⇧⌘A', action: () => setSidebarTab('analysis') },
+    { label: 'Modo enfoque', action: () => setSidebarTab('templates') },
+   ],
+  },
+  {
+   id: 'tabla', label: 'Tabla', items: [
+    { label: 'Insertar 2 × 2', action: () => insertBasicTable(2, 2) },
+    { label: 'Insertar 3 × 3', action: () => insertBasicTable(3, 3) },
+    { label: 'Insertar 4 × 4', action: () => insertBasicTable(4, 4) },
+   ],
+  },
+  {
+   id: 'ayuda', label: 'Ayuda', items: [
+    {
+     label: 'Atajos de teclado',
+     action: () => {
+      showMenuToast('⌘S Guardar · ⌘F Buscar · ⌘K Chat IA · ⇧⌘A Análisis · ⌘Z Deshacer · ⌘B/I/U Formato', 'info')
+     },
+    },
+    { label: 'Acerca de Wordy', action: () => showMenuToast('Wordy — Editor PBM con IA. Versión web.', 'info') },
+   ],
+  },
  ]
 
 return (
@@ -2554,13 +2824,22 @@ return (
          >
           {m.items.map((item) => (
            <button
-            key={item}
+            key={item.label}
             type="button"
-            onClick={() => setOpenMenu(null)}
-            className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs text-[#334155] transition-colors hover:bg-[#F1F5F9]"
+            onClick={() => {
+             setOpenMenu(null)
+             // Pequeño delay para que el click sobre el dropdown no afecte la selección/focus
+             // del editor antes de que la acción corra (ej. cut/copy/exec).
+             setTimeout(() => {
+              try { item.action() } catch (err) { console.error('Menu action failed:', err) }
+             }, 0)
+            }}
+            className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-xs text-[#334155] transition-colors hover:bg-[#F1F5F9]"
            >
-            {item}
-            <ChevronRight className="h-3 w-3 text-[#94A3B8]" />
+            <span className="truncate">{item.label}</span>
+            {item.shortcut && (
+             <span className="shrink-0 font-mono text-[10px] text-[#94A3B8]">{item.shortcut}</span>
+            )}
            </button>
           ))}
          </motion.div>
@@ -2802,6 +3081,40 @@ return (
      </div>
     )}
    </header>
+
+  {/* Toast transitorio para acciones del menú (Archivo/Ver/Herramientas…). Se ancla a la barra
+   *  de menús y se autodescarta a los 3s. Visualmente discreto, no bloquea la edición. */}
+  <AnimatePresence>
+   {menuToast && (
+    <motion.div
+     key="menu-toast"
+     initial={{ opacity: 0, y: -10, scale: 0.96 }}
+     animate={{ opacity: 1, y: 0, scale: 1 }}
+     exit={{ opacity: 0, y: -10, scale: 0.96 }}
+     transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+     className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2"
+    >
+     <div
+      className={cn(
+       'pointer-events-auto flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-lg backdrop-blur',
+       menuToast.kind === 'success' && 'border-emerald-200 bg-emerald-50/95 text-emerald-700',
+       menuToast.kind === 'warn' && 'border-amber-200 bg-amber-50/95 text-amber-700',
+       menuToast.kind === 'info' && 'border-slate-200 bg-white/95 text-slate-700'
+      )}
+     >
+      <span>{menuToast.text}</span>
+      <button
+       type="button"
+       onClick={() => setMenuToast(null)}
+       className="rounded-full text-[10px] text-current/60 transition-opacity hover:opacity-100"
+       aria-label="Cerrar aviso"
+      >
+       ✕
+      </button>
+     </div>
+    </motion.div>
+   )}
+  </AnimatePresence>
 
   <AnimatePresence>
    {manualSaveToast !== 'hidden' && (
@@ -4106,6 +4419,47 @@ return (
                 onInput={() => {
                  markDirty()
                  queueSectionContentSyncDebounced(section.id)
+                }}
+                onPaste={(event) => {
+                 // Si el clipboard contiene una imagen (p. ej. captura de pantalla
+                 // o copy desde otra web), interceptamos: subimos al backend y
+                 // dejamos pegar el `<img>` con URL definitiva. Para texto seguimos
+                 // el flujo nativo del navegador.
+                 const items = Array.from(event.clipboardData?.items ?? [])
+                 const imageItem = items.find((it) => it.kind === 'file' && it.type.startsWith('image/'))
+                 if (!imageItem) return
+                 const file = imageItem.getAsFile()
+                 if (!file) return
+                 event.preventDefault()
+                 void uploadAndInsertImage(file, { editor: event.currentTarget })
+                }}
+                onDragOver={(event) => {
+                 // Habilita el drop indicando al navegador que aceptamos archivos
+                 // en este target (sin esto, drop nunca dispara).
+                 if (Array.from(event.dataTransfer?.types ?? []).includes('Files')) {
+                  event.preventDefault()
+                 }
+                }}
+                onDrop={(event) => {
+                 const files = Array.from(event.dataTransfer?.files ?? [])
+                 const image = files.find((f) => f.type.startsWith('image/'))
+                 if (!image) return
+                 event.preventDefault()
+                 // Mover el caret al punto de drop para que insertHTML lo respete.
+                 // Algunos browsers no exponen API estándar; usamos
+                 // `caretRangeFromPoint` (Chromium/Safari) o el fallback.
+                 const target = event.currentTarget
+                 type DocWithCaretRange = Document & {
+                  caretRangeFromPoint?: (x: number, y: number) => Range | null
+                 }
+                 const docWithCaret = document as DocWithCaretRange
+                 const range = docWithCaret.caretRangeFromPoint?.(event.clientX, event.clientY) ?? null
+                 if (range) {
+                  const sel = window.getSelection()
+                  sel?.removeAllRanges()
+                  sel?.addRange(range)
+                 }
+                 void uploadAndInsertImage(image, { editor: target })
                 }}
                 onBlur={() => {
                  flushSectionContentSyncDebounced(section.id)

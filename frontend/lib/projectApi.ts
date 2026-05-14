@@ -846,3 +846,121 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
   void loop()
   return () => controller.abort()
 }
+
+// ---------------------------------------------------------------------------
+// ProjectAsset (imágenes embebidas en documentos)
+// ---------------------------------------------------------------------------
+
+export type ProjectAsset = {
+  id: string
+  kind: 'image' | 'file'
+  originalFilename: string
+  mimeType: string
+  sizeBytes: number
+  width: number | null
+  height: number | null
+  altText: string
+  createdAt: string | null
+  /** URL que el frontend inserta como `src` del `<img>`. Apunta al endpoint
+   *  `/raw` del backend, que redirige a la URL firmada fresca de R2. Nunca
+   *  expira. */
+  url: string
+}
+
+/** Dimensiones intrínsecas de un blob de imagen (best-effort, vía `<img>`). */
+async function probeImageDimensions(file: File): Promise<{ width: number; height: number } | null> {
+  if (typeof window === 'undefined') return null
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      const w = img.naturalWidth || img.width || 0
+      const h = img.naturalHeight || img.height || 0
+      URL.revokeObjectURL(url)
+      resolve(w > 0 && h > 0 ? { width: w, height: h } : null)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve(null)
+    }
+    img.src = url
+  })
+}
+
+/**
+ * Sube una imagen al storage del proyecto. Devuelve el asset listo para
+ * insertar en el editor: `asset.url` apunta al backend (no expira).
+ *
+ * Lanza `ApiError` con codes: `UNAUTHORIZED`, `FILE_TOO_LARGE`,
+ * `UNSUPPORTED_MEDIA`, `VALIDATION_ERROR`, `NOT_FOUND` (proyecto ajeno).
+ */
+export async function uploadProjectAsset(
+  projectId: string,
+  file: File,
+  options?: { altText?: string }
+): Promise<ProjectAsset> {
+  const token = getStoredToken()
+  if (!token) {
+    throw new ApiError('Debes iniciar sesión para subir imágenes.', 'UNAUTHORIZED', 401)
+  }
+
+  // Detectar dimensiones en cliente — el backend las acepta como hint y las
+  // guarda en DB para que el editor pueda renderizar layouts sin "saltos".
+  const dimensions = await probeImageDimensions(file)
+
+  const form = new FormData()
+  form.append('file', file)
+  if (dimensions) {
+    form.append('width', String(dimensions.width))
+    form.append('height', String(dimensions.height))
+  }
+  if (options?.altText) {
+    form.append('alt', options.altText)
+  }
+
+  const res = await fetch(
+    `${getPbmApiBaseUrl()}/api/projects/${encodeURIComponent(projectId)}/assets`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    }
+  )
+
+  const text = await res.text()
+  let data: { asset?: ProjectAsset; error?: { code?: string; message?: string } } = {}
+  if (text) {
+    try {
+      data = JSON.parse(text) as typeof data
+    } catch {
+      data = {}
+    }
+  }
+  if (!res.ok || !data.asset) {
+    const code = (data.error?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
+    throw new ApiError(
+      data.error?.message || `Request failed (${res.status})`,
+      code,
+      res.status
+    )
+  }
+  return data.asset
+}
+
+export async function listProjectAssets(projectId: string): Promise<ProjectAsset[]> {
+  try {
+    const data = await pbmFetch<{ assets: ProjectAsset[] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/assets`
+    )
+    return data.assets ?? []
+  } catch {
+    return []
+  }
+}
+
+export async function deleteProjectAsset(projectId: string, assetId: string): Promise<void> {
+  await pbmFetch(
+    `/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(assetId)}`,
+    { method: 'DELETE' }
+  )
+}
