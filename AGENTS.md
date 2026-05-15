@@ -40,6 +40,23 @@ python manage.py runserver
 - AI config (`AI_API_KEY`, `AI_API_URL`, `AI_MODEL_NAME`, etc.) is **validated strictly at startup** via `backend/ai_config.py`. Test mode auto-injects dummy values; a missing `.env` in dev will crash the server.
 - `backend/ai_config.py` auto-reloads `.env` changes on each request (non-production only); if tests fail unexpectedly check that your `.env` AI variables aren't interfering.
 
+### Media storage (uploads de usuarios)
+
+- Por defecto los archivos van a `backend/media/` (filesystem local).
+- **En Railway el filesystem es efímero** — cada redeploy borra los uploads. Para producción usamos S3-compatible storage (Cloudflare R2 recomendado, también funciona AWS S3, Backblaze B2, MinIO).
+- Para activar object storage en Railway, agregar estas env vars al servicio backend:
+  ```
+  AWS_STORAGE_BUCKET_NAME   # o R2_BUCKET, ej: wordy-prod-assets
+  AWS_S3_ACCESS_KEY_ID      # o R2_ACCESS_KEY_ID
+  AWS_S3_SECRET_ACCESS_KEY  # o R2_SECRET_ACCESS_KEY
+  AWS_S3_ENDPOINT_URL       # o R2_ENDPOINT, ej: https://<account>.r2.cloudflarestorage.com (requerido para R2/B2)
+  AWS_S3_CUSTOM_DOMAIN      # o R2_PUBLIC_HOST (opcional, ej: assets.tudominio.com)
+  AWS_S3_REGION_NAME        # default "auto" para R2; AWS pide "us-east-1" etc.
+  AWS_QUERYSTRING_AUTH      # default "1": URLs firmadas con expiración para attachments privados
+  ```
+- El switch es automático: si `AWS_STORAGE_BUCKET_NAME` (o `R2_BUCKET`) está vacío, cae a filesystem.
+- Tests siempre usan filesystem (forzado vía `"test" in sys.argv` en `settings.py`) → no necesitan credenciales de R2 aunque estén configuradas en el entorno.
+
 ## Running tests
 
 ```bash

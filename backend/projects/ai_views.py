@@ -23,7 +23,12 @@ from .models import (
     RequirementAttachment,
 )
 from .prepare_jobs import enqueue_prepare_job
-from .ai_provider import AIProviderError, chat_completion_stream, reasoning_completion_stream
+from .ai_provider import (
+    AIProviderError,
+    chat_completion_stream,
+    fim_completion_stream,
+    reasoning_completion_stream,
+)
 from .rate_limit import check_rate_limit
 from .renderers import EventStreamRenderer
 
@@ -839,6 +844,217 @@ class ProjectAIMessageEventsView(APIView):
         resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
         resp["Cache-Control"] = "no-cache"
         resp["X-Accel-Buffering"] = "no"
+        return resp
+
+
+_INLINE_EDIT_ACTION_INSTRUCTIONS = {
+    "improve": (
+        "Reescribe el texto con mayor claridad, fluidez y precisión. Mantén el mismo idioma, "
+        "el mismo significado y un tono coherente con el contexto. No cambies la longitud sustancialmente."
+    ),
+    "shorten": (
+        "Acorta el texto eliminando redundancias y palabras vacías. Mantén las ideas clave y el "
+        "mismo idioma. Devuelve aproximadamente el 60–80% de la longitud original."
+    ),
+    "expand": (
+        "Expande el texto con mayor detalle y precisión. Añade contexto, ejemplos o matices que "
+        "enriquezcan las ideas. Mantén el mismo idioma y registro."
+    ),
+    "proofread": (
+        "Corrige ortografía, gramática y puntuación SIN cambiar el estilo, las ideas ni el tono. "
+        "No reescribas: solo limpia errores."
+    ),
+    "translate": (
+        "Traduce el texto al idioma objetivo indicado en el contexto. Si no se indica idioma "
+        "objetivo, traduce al inglés. Mantén el sentido, registro y estructura. No comentes."
+    ),
+}
+
+
+def _build_inline_edit_user_prompt(
+    *,
+    action: str,
+    instruction: str,
+    selected_text: str,
+    context: dict,
+) -> str:
+    target_lang = (context.get("targetLanguage") or "").strip()
+    section_title = (context.get("sectionTitle") or "").strip()
+    before = _clip(str(context.get("before") or ""), 240)
+    after = _clip(str(context.get("after") or ""), 240)
+    document_name = (context.get("documentName") or "").strip()
+
+    parts = [
+        f"Acción: {action}",
+        f"Instrucción: {instruction}",
+    ]
+    if action == "translate" and target_lang:
+        parts.append(f"Idioma objetivo: {target_lang}")
+    if document_name:
+        parts.append(f"Documento: {document_name}")
+    if section_title:
+        parts.append(f"Sección: {section_title}")
+    if before:
+        parts.append(f"Contexto antes:\n{before}")
+    parts.append(f"Texto seleccionado:\n{selected_text}")
+    if after:
+        parts.append(f"Contexto después:\n{after}")
+    parts.append("Responde con el reemplazo final, en una sola entrega, sin comentarios.")
+    return "\n\n".join(parts)
+
+
+class ProjectAIInlineEditView(APIView):
+    """Endpoint optimizado para edits de selección rápidos.
+
+    A diferencia de `ProjectAIDocumentSelectionView`:
+    - No persiste ningún `AIMessage` (cero writes a DB → menos latencia).
+    - Devuelve SSE en streaming: el frontend pinta el reemplazo a medida que la IA lo genera.
+    - Usa `chat_completion_stream` (sin reasoning) por defecto: time-to-first-token ~1–2 s.
+    - Prompt cortos y específicos por acción (improve/shorten/expand/proofread/translate/custom).
+    - Recorta `context.before`/`after` a 240 caracteres para no perder tiempo en tokens irrelevantes.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="projects_ai_inline_edit_sse_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        selected_text = (payload.get("selectedText") or "").strip()
+        action = (payload.get("action") or "").strip().lower()
+        context = payload.get("context") or {}
+        custom_instruction = (payload.get("customInstruction") or "").strip()
+        # mode: 'insert' → FIM (Fill In the Middle, ~30–50% más rápido al primer token);
+        # 'replace' → chat completion (necesita instruction-following).
+        # Default 'replace' por backward-compat con la firma original.
+        edit_mode = (payload.get("mode") or "replace").strip().lower()
+
+        if not selected_text:
+            return error_response("VALIDATION_ERROR", "selectedText is required", status.HTTP_400_BAD_REQUEST)
+        if action not in ALLOWED_SELECTION_ACTIONS:
+            return error_response("VALIDATION_ERROR", "Invalid action", status.HTTP_400_BAD_REQUEST)
+        if action == "custom" and not custom_instruction:
+            return error_response("VALIDATION_ERROR", "customInstruction is required", status.HTTP_400_BAD_REQUEST)
+        if not isinstance(context, dict):
+            return error_response("VALIDATION_ERROR", "context must be an object", status.HTTP_400_BAD_REQUEST)
+        if edit_mode not in ("insert", "replace"):
+            return error_response("VALIDATION_ERROR", "mode must be 'insert' or 'replace'", status.HTTP_400_BAD_REQUEST)
+
+        cfg = get_ai_config()
+        ok = check_rate_limit(key=f"{request.user.id}:ai_messages", limit_per_minute=cfg.rate_limit_per_min)
+        if not ok:
+            return error_response("RATE_LIMITED", "Rate limit exceeded", status.HTTP_429_TOO_MANY_REQUESTS)
+
+        instruction = (
+            custom_instruction if action == "custom" else _INLINE_EDIT_ACTION_INSTRUCTIONS[action]
+        )
+        system_prompt = (
+            "Eres un editor de texto integrado en un procesador de documentos. "
+            "Devuelves SOLO el texto resultante para reemplazar la selección, sin explicaciones, "
+            "sin comillas envolventes, sin encabezados ni etiquetas. Conserva el idioma original "
+            "salvo que la acción sea 'translate'."
+        )
+        user_prompt = _build_inline_edit_user_prompt(
+            action=action,
+            instruction=instruction,
+            selected_text=selected_text,
+            context=context,
+        )
+
+        # ---- FIM prompt para mode='insert' ----
+        # Para "insert" no tenemos texto a transformar: el `selectedText` es el bloque actual
+        # y el modelo debe generar contenido que continúe naturalmente. FIM brilla aquí porque:
+        # - No necesita instruction-following ("escribe esto"), solo continúa el contexto.
+        # - El proveedor optimiza el TTFT para FIM (objetivo: code/text completion).
+        # Construimos prefix = before + selectedText, suffix = after; FIM rellena entre ambos.
+        fim_prefix = ""
+        fim_suffix = ""
+        if edit_mode == "insert":
+            section_title = (context.get("sectionTitle") or "").strip()
+            before = _clip(str(context.get("before") or ""), 600)
+            after = _clip(str(context.get("after") or ""), 600)
+            header_lines: list[str] = []
+            if section_title:
+                header_lines.append(f"# {section_title}")
+            if action == "custom" and custom_instruction:
+                # Comentario inline que guía al modelo sin atravesar la frontera prefix→suffix.
+                header_lines.append(f"<!-- {custom_instruction} -->")
+            header = ("\n".join(header_lines) + "\n\n") if header_lines else ""
+            fim_prefix = header + (before + ("\n\n" if before else "") + selected_text).rstrip() + " "
+            fim_suffix = ("\n\n" + after) if after else ""
+
+        def stream():
+            yield ":" + (" " * 2048) + "\n\n"
+            yield _sse("started", {"action": action, "mode": edit_mode})
+            yield _sse("connecting", {"provider": "ai", "engine": "fim" if edit_mode == "insert" else "chat"})
+            full_response = ""
+            try:
+                if edit_mode == "insert":
+                    try:
+                        chunks = fim_completion_stream(prefix=fim_prefix, suffix=fim_suffix)
+                        for chunk in chunks:
+                            if not chunk.delta:
+                                continue
+                            full_response += chunk.delta
+                            yield _sse(
+                                "delta",
+                                {"delta": chunk.delta, "text": full_response},
+                            )
+                    except AIProviderError as fim_err:
+                        # Fallback silencioso a chat si FIM no está disponible (otro provider).
+                        # Solo aplicamos fallback cuando aún NO hemos emitido deltas.
+                        if fim_err.code == "AI_FIM_UNAVAILABLE" and not full_response:
+                            yield _sse("connecting", {"provider": "ai", "engine": "chat_fallback"})
+                            for chunk in chat_completion_stream(
+                                system=system_prompt, user=user_prompt
+                            ):
+                                if not chunk.delta:
+                                    continue
+                                full_response += chunk.delta
+                                yield _sse(
+                                    "delta",
+                                    {"delta": chunk.delta, "text": full_response},
+                                )
+                        else:
+                            raise
+                else:
+                    for chunk in chat_completion_stream(system=system_prompt, user=user_prompt):
+                        if not chunk.delta:
+                            continue
+                        full_response += chunk.delta
+                        yield _sse(
+                            "delta",
+                            {"delta": chunk.delta, "text": full_response},
+                        )
+                cleaned = full_response.strip()
+                if not cleaned:
+                    yield _sse(
+                        "failed",
+                        {"errorCode": "AI_PROVIDER_ERROR", "message": "Respuesta vacía del proveedor."},
+                    )
+                    return
+                yield _sse("completed", {"text": cleaned})
+            except AIProviderError as e:
+                yield _sse(
+                    "failed",
+                    {"errorCode": e.code, "message": "Error del proveedor IA durante el stream."},
+                )
+            except Exception:
+                yield _sse(
+                    "failed",
+                    {"errorCode": "AI_PROVIDER_ERROR", "message": "Error inesperado durante el stream."},
+                )
+
+        resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
+        resp["Cache-Control"] = "no-cache"
+        # X-Accel-Buffering=no: estándar para deshabilitar buffering en nginx/Railway/Cloudflare.
+        resp["X-Accel-Buffering"] = "no"
+        # Content-Encoding identity: evita que algún middleware intente comprimir y, al hacerlo,
+        # acumule el stream completo antes de mandarlo.
+        resp["Content-Encoding"] = "identity"
         return resp
 
 

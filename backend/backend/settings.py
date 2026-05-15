@@ -85,6 +85,10 @@ INSTALLED_APPS = [
     'projects',
 ]
 
+# `storages` (django-storages) solo se carga cuando hay credenciales de object
+# storage configuradas. En dev y tests usamos FileSystemStorage local, así nadie
+# necesita una cuenta de R2/S3 para correr el backend.
+
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     'django.middleware.security.SecurityMiddleware',
@@ -198,10 +202,85 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+
+# ---------------------------------------------------------------------------
+# Media storage
+# ---------------------------------------------------------------------------
+# Por defecto guardamos archivos en BASE_DIR/media (filesystem local). En
+# Railway eso es EFÍMERO: cada redeploy borra todo. Por eso, cuando hay
+# credenciales de object storage S3-compatible, conmutamos a django-storages
+# y los archivos viven en R2 / S3 / B2 / MinIO. Compatible con cualquier
+# proveedor que hable el protocolo S3.
+#
+# Para activarlo en Railway basta con setear AWS_STORAGE_BUCKET_NAME (o el
+# alias R2_BUCKET, idéntico) más las llaves del proveedor. Si esa variable
+# está vacía, seguimos usando filesystem local — perfecto para dev y tests.
+#
+# Variables soportadas (priorizamos los nombres AWS_* que django-storages
+# entiende nativamente; los R2_* son aliases por legibilidad):
+#   AWS_STORAGE_BUCKET_NAME   | R2_BUCKET
+#   AWS_S3_ACCESS_KEY_ID      | R2_ACCESS_KEY_ID
+#   AWS_S3_SECRET_ACCESS_KEY  | R2_SECRET_ACCESS_KEY
+#   AWS_S3_ENDPOINT_URL       | R2_ENDPOINT          (requerido para R2/B2;
+#                                                     AWS S3 lo deja vacío)
+#   AWS_S3_CUSTOM_DOMAIN      | R2_PUBLIC_HOST       (opcional, recomendado)
+#   AWS_S3_REGION_NAME        (default "auto" para R2; AWS pide "us-east-1")
+#   AWS_QUERYSTRING_AUTH      (default "1": URLs firmadas con expiración,
+#                              recomendado para attachments privados)
+#   AWS_QUERYSTRING_EXPIRE    (segundos, default 3600)
+# ---------------------------------------------------------------------------
+
+
+def _env(*names: str) -> str:
+    for n in names:
+        value = (os.getenv(n) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+_object_bucket = _env("AWS_STORAGE_BUCKET_NAME", "R2_BUCKET")
+
+# Bloqueamos object storage durante `manage.py test` para que los tests sigan
+# usando el filesystem temporal (los tests existentes hacen
+# @override_settings(MEDIA_ROOT=tempfile.gettempdir()), que solo funciona con
+# FileSystemStorage). Sin esto, los tests intentarían subir a S3 con
+# credenciales reales — desastre.
+USE_OBJECT_STORAGE = bool(_object_bucket) and "test" not in sys.argv
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+if USE_OBJECT_STORAGE:
+    INSTALLED_APPS = [*INSTALLED_APPS, "storages"]
+
+    AWS_STORAGE_BUCKET_NAME = _object_bucket
+    AWS_S3_ACCESS_KEY_ID = _env("AWS_S3_ACCESS_KEY_ID", "R2_ACCESS_KEY_ID")
+    AWS_S3_SECRET_ACCESS_KEY = _env("AWS_S3_SECRET_ACCESS_KEY", "R2_SECRET_ACCESS_KEY")
+    AWS_S3_ENDPOINT_URL = _env("AWS_S3_ENDPOINT_URL", "R2_ENDPOINT") or None
+    AWS_S3_CUSTOM_DOMAIN = _env("AWS_S3_CUSTOM_DOMAIN", "R2_PUBLIC_HOST") or None
+    AWS_S3_REGION_NAME = _env("AWS_S3_REGION_NAME") or "auto"
+    AWS_S3_SIGNATURE_VERSION = "s3v4"
+    # Cloudflare R2 exige addressing virtual; AWS S3 lo soporta también.
+    AWS_S3_ADDRESSING_STYLE = _env("AWS_S3_ADDRESSING_STYLE") or "virtual"
+    AWS_DEFAULT_ACL = None  # R2 ignora ACLs por objeto; usar policy de bucket
+    # URLs firmadas por defecto: protege attachments privados aunque el bucket
+    # sea público accidentalmente. Para imágenes públicas (ProjectAsset futuro)
+    # podemos overridear por archivo o cambiar a "0".
+    AWS_QUERYSTRING_AUTH = (_env("AWS_QUERYSTRING_AUTH") or "1").lower() in ("1", "true", "yes")
+    AWS_QUERYSTRING_EXPIRE = int(_env("AWS_QUERYSTRING_EXPIRE") or "3600")
+    AWS_S3_FILE_OVERWRITE = False
+    AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=604800"}  # 7 días
+
+    STORAGES = {
+        "default": {"BACKEND": "storages.backends.s3.S3Storage"},
+        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    }
+else:
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    }
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field

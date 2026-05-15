@@ -115,6 +115,45 @@ export default function PreparandoProyectoPage() {
   const toPrepareErrorRef = useRef<(error: unknown) => string>(() => '')
   const abandonProcessRef = useRef<(message: string) => void>(() => {})
   const isMissingResourceErrorRef = useRef<(error: unknown) => boolean>(() => false)
+  /** Espejo monotónico del progreso (0–100). El backend devuelve 0–100 y la composición de
+   * secciones añade su propia escala; usamos un ref para no permitir retrocesos visuales
+   * cuando cambia la fase (p. ej. backend done=100 → composición empezando en sección 0). */
+  const progressRef = useRef(0)
+  const attemptNumberRef = useRef(0)
+
+  /** Setter único de progreso para toda la página:
+   * - Monotónico (Math.max contra el valor previo) → la barra nunca retrocede.
+   * - Espejea a `setProjectCreationState` para que el sidebar y otras vistas
+   *   vean el mismo % en vivo, incluso durante la composición de secciones.
+   * - `opts.final = true` evita reescribir el creation state cuando ya se va
+   *   a limpiar (paso de cierre justo antes de redirigir al editor).
+   */
+  const applyUiProgress = useCallback(
+    (target: number, opts?: { message?: string | null; final?: boolean }) => {
+      if (!Number.isFinite(target)) return progressRef.current
+      const clamped = Math.max(0, Math.min(100, Math.round(target)))
+      const next = Math.max(progressRef.current, clamped)
+      progressRef.current = next
+      setProgress(next)
+      if (!opts?.final && projectId) {
+        setProjectCreationState(projectId, {
+          phase: 'creating',
+          attempt: attemptNumberRef.current,
+          lastError: null,
+          nextRetryAt: null,
+          progress: next,
+          message: opts?.message ?? undefined,
+        })
+      }
+      return next
+    },
+    [projectId]
+  )
+
+  const resetProgressBaseline = useCallback(() => {
+    progressRef.current = 0
+    setProgress(0)
+  }, [])
 
   const haltTimersAndStream = useCallback(() => {
     cancelledByErrorRef.current = true
@@ -344,16 +383,32 @@ export default function PreparandoProyectoPage() {
      * - sin idle-cut de CloudFront porque los chunks fluyen continuos
      * - cada delta repinta palabras/etiqueta en vivo en la UI
      * Mantiene la fallback chain de reasoning effort original. */
+    // Composición ocupa el tramo 70..99 de la UI (deja 100 para el cierre final).
+    // Usamos los contadores reales `sectionsCompletedCounter` (no `i`) porque las
+    // secciones se generan en paralelo y `i` puede saltar fuera de orden.
+    const COMPOSE_BASE = 70
+    const COMPOSE_RANGE = 29
+    let sectionsCompletedCounter = 0
+    let sectionsStartedCounter = 0
+    const computeComposeProgress = () => {
+      const total = Math.max(1, sectionsForGeneration.length)
+      // Cuenta cada inicio como 30% de avance de su sección, cada fin como el 70% restante.
+      const fractional = sectionsCompletedCounter + sectionsStartedCounter * 0.3
+      return COMPOSE_BASE + Math.min(COMPOSE_RANGE, (fractional / total) * COMPOSE_RANGE)
+    }
+
     const runOneSection = async (i: number) => {
       if (cancelledByErrorRef.current) return
       const section = sectionsForGeneration[i]
       const existing = section.body.trim()
 
-      setStatusMessage(`Generando en paralelo ${i + 1}/${sectionsForGeneration.length}: ${section.title}`)
+      const startMsg = `Generando en paralelo ${i + 1}/${sectionsForGeneration.length}: ${section.title}`
+      setStatusMessage(startMsg)
       setActiveSectionLabel(section.title)
       setActiveSectionWords(countWords(section.body))
       setActiveStageLabel('streaming IA')
-      setProgress(76 + Math.round(((i + 0.3) / Math.max(1, sectionsForGeneration.length)) * 22))
+      sectionsStartedCounter += 1
+      applyUiProgress(computeComposeProgress(), { message: startMsg })
 
       const sectionPref = generationPrefs.plannedSections.find(
         (pref) => pref.title.trim().toLowerCase() === section.title.trim().toLowerCase()
@@ -429,9 +484,12 @@ export default function PreparandoProyectoPage() {
             setCompletedAiResponses((prev) => prev + 1)
             setCompletedSections((prev) => prev + 1)
           }
-          setProgress(
-            76 + Math.round(((i + 1) / Math.max(1, sectionsForGeneration.length)) * 22)
-          )
+          // Una vez completada esta sección, su contribución pasa de "iniciada" a "finalizada".
+          sectionsStartedCounter = Math.max(0, sectionsStartedCounter - 1)
+          sectionsCompletedCounter += 1
+          applyUiProgress(computeComposeProgress(), {
+            message: `Sección "${section.title}" lista (${sectionsCompletedCounter}/${sectionsForGeneration.length}).`,
+          })
           return
         } catch (error) {
           lastError = error
@@ -465,12 +523,13 @@ export default function PreparandoProyectoPage() {
 
     setCompletedSections(sectionsForGeneration.length)
     setActiveStageLabel('guardando')
+    applyUiProgress(99, { message: 'Guardando borrador en el servidor…' })
     await updateProject(projectId, {
       sections: sectionsForGeneration.map((s) => ({ id: s.id, title: s.title, body: s.body })),
     })
 
     return true
-  }, [extractMarkdown, projectId])
+  }, [applyUiProgress, extractMarkdown, projectId])
 
   const finalizeDraftAndOpenEditor = useCallback(async () => {
     if (composingRef.current || cancelledByErrorRef.current) return
@@ -484,7 +543,7 @@ export default function PreparandoProyectoPage() {
       }
       setActiveSectionLabel('Finalizado')
       setActiveStageLabel('completo')
-      setProgress(100)
+      applyUiProgress(100, { final: true })
       await updateProject(projectId, { status: 'draft' }).catch(() => null)
       clearProjectCreationState(projectId)
       router.replace(`/proyectos/${projectId}/editar`)
@@ -495,7 +554,15 @@ export default function PreparandoProyectoPage() {
     } finally {
       composingRef.current = false
     }
-  }, [attemptNumber, cancelProcess, composeDocumentBySections, projectId, router, scheduleRetry])
+  }, [
+    applyUiProgress,
+    attemptNumber,
+    cancelProcess,
+    composeDocumentBySections,
+    projectId,
+    router,
+    scheduleRetry,
+  ])
 
   useLayoutEffect(() => {
     finalizeDraftRef.current = finalizeDraftAndOpenEditor
@@ -504,6 +571,7 @@ export default function PreparandoProyectoPage() {
     toPrepareErrorRef.current = toPrepareErrorMessage
     abandonProcessRef.current = abandonProcess
     isMissingResourceErrorRef.current = isMissingResourceError
+    attemptNumberRef.current = attemptNumber
   }, [
     finalizeDraftAndOpenEditor,
     cancelProcess,
@@ -511,6 +579,7 @@ export default function PreparandoProyectoPage() {
     toPrepareErrorMessage,
     abandonProcess,
     isMissingResourceError,
+    attemptNumber,
   ])
 
   useEffect(() => {
@@ -601,14 +670,20 @@ export default function PreparandoProyectoPage() {
       retryCountdownIntervalRef.current = undefined
     }
     setRetryCountdownSec(null)
+    // El backend usa 0..100 para "prepare", pero la UI reserva 0..70 para esa fase
+    // y 70..99 para la composición de secciones (la parte larga). 100 se setea al
+    // terminar todo. Así evitamos que la barra salte hacia atrás entre fases.
+    resetProgressBaseline()
+    const PREPARE_RANGE = 70
     const startPollingFallback = () => {
       pollingIntervalRef.current = window.setInterval(async () => {
         if (cancelled || cancelledByErrorRef.current) return
         try {
           const job = await getPrepareStatus(projectId)
           if (cancelled || cancelledByErrorRef.current) return
-          setProgress(Math.max(0, Math.min(100, job.progress || 0)))
-          setStatusMessage(job.message || 'Procesando...')
+          const message = job.message || 'Procesando...'
+          applyUiProgress(((job.progress || 0) * PREPARE_RANGE) / 100, { message })
+          setStatusMessage(message)
           if (job.status === 'done') {
             if (pollingIntervalRef.current) {
               window.clearInterval(pollingIntervalRef.current)
@@ -641,15 +716,9 @@ export default function PreparandoProyectoPage() {
     }
     const run = async () => {
       try {
-        setStatusMessage(`Iniciando intento ${attemptNumber + 1} de preparación…`)
-        setProjectCreationState(projectId, {
-          phase: 'creating',
-          attempt: attemptNumber,
-          lastError: null,
-          nextRetryAt: null,
-          progress: 6,
-          message: `Iniciando intento ${attemptNumber + 1}...`,
-        })
+        const startMsg = `Iniciando intento ${attemptNumber + 1} de preparación…`
+        setStatusMessage(startMsg)
+        applyUiProgress(4, { message: startMsg })
         await updateProject(projectId, { status: 'review' }).catch(() => null)
         const generationPrefs = getGenerationPreferences(projectId)
         const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'low'
@@ -657,16 +726,9 @@ export default function PreparandoProyectoPage() {
           reasoning: { effort: prepareReasoningEffort },
           timeoutMs: 90_000,
         })
-        setStatusMessage(createdJob.message || 'Preparando...')
-        setProgress(Math.max(0, Math.min(100, createdJob.progress || 0)))
-        setProjectCreationState(projectId, {
-          phase: 'creating',
-          attempt: attemptNumber,
-          lastError: null,
-          nextRetryAt: null,
-          progress: Math.max(0, Math.min(100, createdJob.progress || 0)),
-          message: createdJob.message || 'Preparando...',
-        })
+        const createdMsg = createdJob.message || 'Preparando...'
+        setStatusMessage(createdMsg)
+        applyUiProgress(((createdJob.progress || 0) * PREPARE_RANGE) / 100, { message: createdMsg })
       } catch (error) {
         if (error instanceof ApiError && error.code === 'REQUIREMENTS_REQUIRED') {
           setStatusMessage('Continuando con composición por secciones…')
@@ -687,20 +749,14 @@ export default function PreparandoProyectoPage() {
           onEvent: (event, payload) => {
             if (cancelled || cancelledByErrorRef.current) return
             if (typeof payload.progress === 'number') {
-              setProgress(Math.max(0, Math.min(100, payload.progress)))
+              applyUiProgress((payload.progress * PREPARE_RANGE) / 100, {
+                message: payload.message || null,
+              })
+            } else if (payload.message) {
+              // Solo mensaje, sin progreso; preservamos posición y refrescamos texto.
+              applyUiProgress(progressRef.current, { message: payload.message })
             }
             if (payload.message) setStatusMessage(payload.message)
-            setProjectCreationState(projectId, {
-              phase: 'creating',
-              attempt: attemptNumber,
-              lastError: null,
-              nextRetryAt: null,
-              progress:
-                typeof payload.progress === 'number'
-                  ? Math.max(0, Math.min(100, payload.progress))
-                  : undefined,
-              message: payload.message || null,
-            })
             if (event === 'completed') {
               void finalizeDraftRef.current()
             }
@@ -750,7 +806,16 @@ export default function PreparandoProyectoPage() {
       stopStreamRef.current?.()
       stopStreamRef.current = null
     }
-  }, [attemptNumber, booting, projectId, retryCountdownSec, runNonce, showIntro])
+  }, [
+    applyUiProgress,
+    attemptNumber,
+    booting,
+    projectId,
+    resetProgressBaseline,
+    retryCountdownSec,
+    runNonce,
+    showIntro,
+  ])
 
   const activePhaseIndex = useMemo(() => {
     return Math.min(
@@ -758,13 +823,6 @@ export default function PreparandoProyectoPage() {
       Math.floor((progress / 100) * PROCESS_PHASES.length)
     )
   }, [progress])
-
-  const aiProgress = useMemo(() => {
-    if (plannedAiResponses > 0) {
-      return Math.min(100, Math.round((completedAiResponses / plannedAiResponses) * 100))
-    }
-    return progress
-  }, [completedAiResponses, plannedAiResponses, progress])
 
   const loadingNarrative = useMemo(() => {
     if (prepareFailed) return 'Se detuvo la creación del documento por un error.'
@@ -788,9 +846,10 @@ export default function PreparandoProyectoPage() {
     }
     setPrepareFailed(null)
     setRetryCountdownSec(null)
+    resetProgressBaseline()
     setAttemptNumber((prev) => prev + 1)
     setRunNonce((prev) => prev + 1)
-  }, [])
+  }, [resetProgressBaseline])
 
   const handleStopPreparation = useCallback(async () => {
     if (stoppingPrepare) return
@@ -938,7 +997,7 @@ export default function PreparandoProyectoPage() {
                         fill="none"
                         strokeDasharray={301.6}
                         animate={{
-                          strokeDashoffset: 301.6 - (Math.max(2, aiProgress) / 100) * 301.6,
+                          strokeDashoffset: 301.6 - (Math.max(2, progress) / 100) * 301.6,
                         }}
                         transition={{ duration: 0.45, ease: 'easeOut' }}
                       />
@@ -950,12 +1009,12 @@ export default function PreparandoProyectoPage() {
                       </defs>
                     </svg>
                     <div className="absolute inset-0 grid place-items-center text-[11px] font-bold text-slate-700">
-                      {aiProgress}%
+                      {progress}%
                     </div>
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-lg font-semibold tracking-tight text-slate-800">
-                      Generando documento... {aiProgress}%
+                      Generando documento... {progress}%
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
                       Respuestas IA completadas: {completedAiResponses}/{plannedAiResponses || '...'}
@@ -964,7 +1023,7 @@ export default function PreparandoProyectoPage() {
                       <motion.div
                         className="h-full rounded-full bg-gradient-to-r from-[#185ABD] via-[#2d6fd1] to-primary"
                         initial={{ width: 0 }}
-                        animate={{ width: `${Math.max(6, aiProgress)}%` }}
+                        animate={{ width: `${Math.max(6, progress)}%` }}
                         transition={{ ease: 'easeOut', duration: 0.35 }}
                       />
                     </div>
@@ -1028,7 +1087,7 @@ export default function PreparandoProyectoPage() {
                     {completedSections}/{totalSections || '...'}
                   </p>
                   <p>
-                    <span className="font-semibold">Progreso real IA:</span> {aiProgress}%
+                    <span className="font-semibold">Progreso real IA:</span> {progress}%
                   </p>
                 </div>
               )}

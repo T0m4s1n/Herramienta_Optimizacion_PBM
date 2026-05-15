@@ -365,6 +365,242 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertIn("message", payload)
             self.assertEqual(payload["message"]["scope"]["mode"], "selection")
 
+    def test_ai_inline_edit_stream_success(self):
+        """Endpoint nuevo SSE para edits rápidos: sin AIMessage en DB, streaming chunks."""
+        from projects.models import AIMessage
+
+        project = self.create_project()
+        pid = project["id"]
+        messages_before = AIMessage.objects.count()
+
+        with patch("projects.ai_views.chat_completion_stream") as stream:
+            stream.return_value = iter(
+                [
+                    AIProviderStreamChunk(delta="Texto"),
+                    AIProviderStreamChunk(delta=" mejorado."),
+                ]
+            )
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit",
+                {
+                    "selectedText": "texto original",
+                    "action": "improve",
+                    "context": {
+                        "sectionTitle": "INTRODUCCION",
+                        "before": "antes",
+                        "after": "después",
+                        "documentName": "Tesis",
+                    },
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertEqual(res["content-type"], "text/event-stream")
+            # `Content-Encoding: identity` evita que algún middleware comprima y bufferee el stream.
+            self.assertEqual(res["content-encoding"], "identity")
+            payload = "".join(c.decode("utf-8") for c in res.streaming_content)
+            # Pre-flush de ~2KB para deshabilitar buffering de proxies/CDN.
+            self.assertIn(":", payload[:64])
+            self.assertIn("event: started", payload)
+            self.assertIn("event: connecting", payload)
+            self.assertIn("event: delta", payload)
+            self.assertIn("event: completed", payload)
+            self.assertIn('"text":"Texto mejorado."', payload)
+            self.assertEqual(stream.call_count, 1)
+            # CRÍTICO: el endpoint nuevo NO persiste AIMessage en DB.
+            self.assertEqual(AIMessage.objects.count(), messages_before)
+
+    def test_ai_inline_edit_stream_validation(self):
+        project = self.create_project()
+        pid = project["id"]
+        cases = [
+            ({"selectedText": "  ", "action": "improve", "context": {}}, "VALIDATION_ERROR"),
+            ({"selectedText": "x", "action": "nope", "context": {}}, "VALIDATION_ERROR"),
+            ({"selectedText": "x", "action": "custom", "context": {}}, "VALIDATION_ERROR"),
+            ({"selectedText": "x", "action": "improve", "context": "bad"}, "VALIDATION_ERROR"),
+        ]
+        for body, expected in cases:
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit", body, format="json"
+            )
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST, msg=str(body))
+            self.assertEqual(res.json()["error"]["code"], expected, msg=str(body))
+
+    def test_ai_inline_edit_stream_empty_response(self):
+        project = self.create_project()
+        pid = project["id"]
+        with patch("projects.ai_views.chat_completion_stream") as stream:
+            stream.return_value = iter([AIProviderStreamChunk(delta="   ")])
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit",
+                {"selectedText": "x", "action": "improve", "context": {}},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            payload = "".join(c.decode("utf-8") for c in res.streaming_content)
+            self.assertIn("event: failed", payload)
+            self.assertIn("AI_PROVIDER_ERROR", payload)
+
+    def test_ai_inline_edit_stream_provider_error(self):
+        project = self.create_project()
+        pid = project["id"]
+        with patch("projects.ai_views.chat_completion_stream") as stream:
+            def boom(**_kwargs):
+                raise AIProviderError("AI_PROVIDER_TIMEOUT", "timeout")
+                yield  # pragma: no cover
+            stream.side_effect = boom
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit",
+                {"selectedText": "x", "action": "improve", "context": {}},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            payload = "".join(c.decode("utf-8") for c in res.streaming_content)
+            self.assertIn("event: failed", payload)
+            self.assertIn("AI_PROVIDER_TIMEOUT", payload)
+
+    def test_ai_inline_edit_stream_insert_mode_uses_fim(self):
+        """mode='insert' rutea a FIM en vez de chat. FIM tiene TTFT más bajo (~30–50%) porque
+        no procesa instruction-following: solo continúa el contexto entre prefix y suffix."""
+        project = self.create_project()
+        pid = project["id"]
+        with (
+            patch("projects.ai_views.fim_completion_stream") as fim,
+            patch("projects.ai_views.chat_completion_stream") as chat,
+        ):
+            fim.return_value = iter([AIProviderStreamChunk(delta="texto FIM")])
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit",
+                {
+                    "selectedText": "bloque actual",
+                    "action": "custom",
+                    "customInstruction": "continúa el párrafo",
+                    "mode": "insert",
+                    "context": {
+                        "sectionTitle": "INTRO",
+                        "before": "Antes del cursor.",
+                        "after": "Después del cursor.",
+                        "documentName": "Doc",
+                    },
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            payload = "".join(c.decode("utf-8") for c in res.streaming_content)
+            self.assertIn('"engine":"fim"', payload)
+            self.assertIn('"text":"texto FIM"', payload)
+            fim.assert_called_once()
+            chat.assert_not_called()
+            # El prefix de FIM debe incluir el `before` y el `selectedText` para que el modelo
+            # continúe naturalmente; el suffix debe contener el `after`.
+            kwargs = fim.call_args.kwargs
+            self.assertIn("Antes del cursor.", kwargs.get("prefix", ""))
+            self.assertIn("bloque actual", kwargs.get("prefix", ""))
+            self.assertIn("Después del cursor.", kwargs.get("suffix", ""))
+            # La instrucción custom va como comentario HTML (no atraviesa la frontera FIM).
+            self.assertIn("continúa el párrafo", kwargs.get("prefix", ""))
+
+    def test_ai_inline_edit_stream_insert_mode_falls_back_to_chat_on_fim_unavailable(self):
+        """Si el proveedor no expone /beta/completions, FIM lanza AI_FIM_UNAVAILABLE y la vista
+        degrada a chat completion sin que el usuario lo perciba (solo se emite un evento extra)."""
+        project = self.create_project()
+        pid = project["id"]
+
+        def _fim_404(**_kwargs):
+            raise AIProviderError("AI_FIM_UNAVAILABLE", "no fim here")
+            yield  # pragma: no cover
+
+        with (
+            patch("projects.ai_views.fim_completion_stream", side_effect=_fim_404),
+            patch("projects.ai_views.chat_completion_stream") as chat,
+        ):
+            chat.return_value = iter([AIProviderStreamChunk(delta="from chat")])
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit",
+                {
+                    "selectedText": "x",
+                    "action": "improve",
+                    "mode": "insert",
+                    "context": {},
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            payload = "".join(c.decode("utf-8") for c in res.streaming_content)
+            self.assertIn('"engine":"chat_fallback"', payload)
+            self.assertIn('"text":"from chat"', payload)
+            chat.assert_called_once()
+
+    def test_ai_inline_edit_stream_replace_mode_keeps_chat(self):
+        """mode='replace' (default) sigue usando chat porque las quick actions necesitan
+        instruction-following ("mejora esto"), cosa que FIM puro no maneja."""
+        project = self.create_project()
+        pid = project["id"]
+        with (
+            patch("projects.ai_views.chat_completion_stream") as chat,
+            patch("projects.ai_views.fim_completion_stream") as fim,
+        ):
+            chat.return_value = iter([AIProviderStreamChunk(delta="mejorado")])
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit",
+                {
+                    "selectedText": "texto",
+                    "action": "improve",
+                    "mode": "replace",
+                    "context": {},
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            payload = "".join(c.decode("utf-8") for c in res.streaming_content)
+            self.assertIn('"engine":"chat"', payload)
+            chat.assert_called_once()
+            fim.assert_not_called()
+
+    def test_ai_inline_edit_stream_invalid_mode(self):
+        project = self.create_project()
+        pid = project["id"]
+        res = self.auth.post(
+            f"/api/projects/{pid}/ai/inline-edit",
+            {"selectedText": "x", "action": "improve", "mode": "bogus", "context": {}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res.json()["error"]["code"], "VALIDATION_ERROR")
+
+    def test_ai_inline_edit_stream_custom_action(self):
+        project = self.create_project()
+        pid = project["id"]
+        with patch("projects.ai_views.chat_completion_stream") as stream:
+            stream.return_value = iter([AIProviderStreamChunk(delta="resultado")])
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit",
+                {
+                    "selectedText": "x",
+                    "action": "custom",
+                    "customInstruction": "Formaliza el lenguaje",
+                    "context": {},
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            # Forzamos a consumir el generador SSE para que el mock se invoque.
+            b"".join(res.streaming_content)
+            self.assertIsNotNone(stream.call_args)
+            kwargs = stream.call_args.kwargs
+            user_prompt = kwargs.get("user", "")
+            self.assertIn("Formaliza el lenguaje", user_prompt)
+
+    def test_ai_inline_edit_unauthorized_project(self):
+        # Proyecto de otro usuario → 404 NOT_FOUND.
+        res = self.auth.post(
+            f"/api/projects/{uuid.uuid4()}/ai/inline-edit",
+            {"selectedText": "x", "action": "improve", "context": {}},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(res.json()["error"]["code"], "NOT_FOUND")
+
     def test_ai_rate_limit_enforced(self):
         import os
 
@@ -427,6 +663,7 @@ class ProjectAIEndpointsTestCase(TestCase):
             ("get", f"/api/projects/{fid}/ai/messages"),
             ("post", f"/api/projects/{fid}/ai/messages"),
             ("post", f"/api/projects/{fid}/ai/document-selection"),
+            ("post", f"/api/projects/{fid}/ai/inline-edit"),
             ("get", f"/api/projects/{fid}/ai/messages/events"),
         ]
         for method, path in paths:
@@ -439,9 +676,9 @@ class ProjectAIEndpointsTestCase(TestCase):
                 payload = (
                     {"attachmentIds": [str(uuid.uuid4())], "mergeMode": "suggest"}
                     if "autofill" in path
-                    else {"prompt": "x", "scope": {"mode": "document"}}
-                    if "document-selection" not in path
                     else {"selectedText": "t", "action": "improve", "context": {}}
+                    if ("document-selection" in path or "inline-edit" in path)
+                    else {"prompt": "x", "scope": {"mode": "document"}}
                 )
                 res = self.auth.post(path, payload, format="json")
             self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND, msg=path)

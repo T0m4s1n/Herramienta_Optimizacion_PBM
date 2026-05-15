@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -118,13 +118,97 @@ import { htmlPreview, markdownToRichHtml, normalizeRichInputHtml, richHtmlToMark
 import { isTableOfContentsTitle, normalizeSectionTitle, toRoman } from '@/lib/editor/tocUtils'
 import { EDITOR_NAV_ITEMS } from '@/editor/nav/navItems'
 import { SIDEBAR_PANEL_SHELL, SIDEBAR_PANEL_SUBTITLE, SIDEBAR_PANEL_TITLE } from '@/editor/constants'
-import { isDocumentSelectionAssistEndpointMissing, requestDocumentSelectionAssist, sendAiEditMessage } from '@/lib/projectApi'
+import { isDocumentSelectionAssistEndpointMissing, requestDocumentSelectionAssist, sendAiEditMessage, streamInlineEdit, uploadProjectAsset } from '@/lib/projectApi'
+import { ApiError } from '@/lib/pbmApi'
 import { useEditorAIChat } from '@/hooks/ai/useEditorAIChat'
 
 const STATUS_LABEL: Record<ProjectStatus, string> = {
  draft: 'Borrador',
  review: 'En revisión',
  ready: 'Listo',
+}
+
+/** Paleta de colores estilo Word para el selector de color de texto / resaltado / sombreado. */
+const COLOR_PICKER_PRESETS: string[] = [
+ // Negros/grises
+ '#000000', '#404040', '#7F7F7F', '#BFBFBF', '#D9D9D9', '#F2F2F2', '#FFFFFF',
+ // Primarios apagados
+ '#C0504D', '#F79646', '#F7C744', '#9BBB59', '#4BACC6', '#4F81BD', '#8064A2',
+ // Saturados
+ '#E11D48', '#F97316', '#EAB308', '#22C55E', '#06B6D4', '#3B82F6', '#A855F7',
+ // Claros
+ '#FECACA', '#FED7AA', '#FEF08A', '#BBF7D0', '#A5F3FC', '#BFDBFE', '#E9D5FF',
+]
+
+function ColorPickerPopover({
+ label,
+ current,
+ onPick,
+ onClose,
+ onClear,
+}: {
+ label: string
+ current: string
+ onPick: (color: string) => void
+ onClose: () => void
+ onClear: () => void
+}) {
+ const [customColor, setCustomColor] = useState(current)
+ useEffect(() => {
+  const onDocClick = (e: MouseEvent) => {
+   const t = e.target as HTMLElement
+   if (t.closest('[data-color-popover="true"]')) return
+   onClose()
+  }
+  document.addEventListener('mousedown', onDocClick)
+  return () => document.removeEventListener('mousedown', onDocClick)
+ }, [onClose])
+ return (
+  <div
+   data-color-popover="true"
+   className="absolute left-0 top-full z-50 mt-1 w-56 rounded-md border border-[#D1D1D1] bg-white p-2 shadow-lg"
+   onMouseDown={(e) => e.preventDefault()}
+  >
+   <div className="mb-1.5 px-1 text-[11px] font-medium uppercase tracking-wide text-[#605E5C]">{label}</div>
+   <div className="grid grid-cols-7 gap-1">
+    {COLOR_PICKER_PRESETS.map((c) => (
+     <button
+      key={c}
+      type="button"
+      className={cn(
+       'h-5 w-5 rounded border border-[#D1D1D1] transition-transform hover:scale-110',
+       current.toLowerCase() === c.toLowerCase() && 'ring-2 ring-[#185ABD] ring-offset-1'
+      )}
+      style={{ background: c }}
+      title={c}
+      onClick={() => onPick(c)}
+     />
+    ))}
+   </div>
+   <div className="mt-2 flex items-center gap-1.5 border-t border-[#E1DFDD] pt-2">
+    <input
+     type="color"
+     value={customColor}
+     onChange={(e) => setCustomColor(e.target.value)}
+     className="h-7 w-9 cursor-pointer rounded border border-[#D1D1D1] bg-transparent p-0"
+    />
+    <button
+     type="button"
+     className="flex h-7 flex-1 items-center justify-center rounded border border-[#D1D1D1] bg-white px-2 text-[11px] hover:bg-[#F3F2F1]"
+     onClick={() => onPick(customColor)}
+    >
+     Aplicar personalizado
+    </button>
+   </div>
+   <button
+    type="button"
+    className="mt-1.5 flex h-7 w-full items-center justify-center rounded text-[11px] text-[#605E5C] hover:bg-[#F3F2F1]"
+    onClick={onClear}
+   >
+    Quitar
+   </button>
+  </div>
+ )
 }
 
 export function ProjectEditorWorkspaceCore({ projectId }: { projectId: string }) {
@@ -175,6 +259,46 @@ const [focusModeEnabled, setFocusModeEnabled] = useState(false)
   subscript: false,
   superscript: false,
  })
+ // Estado para los nuevos controles de la ribbon estilo Word.
+ const [textColor, setTextColor] = useState<string>('#000000')
+ const [highlightColor, setHighlightColor] = useState<string>('#FFEB3B')
+ /** ID del popover abierto en la ribbon (color, highlight, paragraphStyle, shading, borders). */
+ const [ribbonPopover, setRibbonPopover] = useState<
+  null | 'textColor' | 'highlight' | 'paragraphStyle' | 'shading' | 'borders' | 'paragraphMore'
+ >(null)
+ /** Marcas de formato (pilcrows + tabs visibles), como el toggle de Word. */
+ const [showFormatMarks, setShowFormatMarks] = useState(false)
+ /** Panel Buscar/Reemplazar abierto. */
+ const [findReplaceOpen, setFindReplaceOpen] = useState(false)
+ /** Popover único del header para los ajustes de diseño del documento (tamaño/interlineado/espacio/vista).
+  *  Antes eran 4 `<select>` consecutivos en la barra superior, lo que la saturaba visualmente. */
+ const [documentDesignOpen, setDocumentDesignOpen] = useState(false)
+ /** Toast transitorio del header (acciones de menú: "Próximamente", "5 palabras", etc.). */
+ const [menuToast, setMenuToast] = useState<{ kind: 'info' | 'success' | 'warn'; text: string } | null>(null)
+ const menuToastTimerRef = useRef<number | null>(null)
+ const showMenuToast = useCallback((text: string, kind: 'info' | 'success' | 'warn' = 'info') => {
+  setMenuToast({ text, kind })
+  if (menuToastTimerRef.current) window.clearTimeout(menuToastTimerRef.current)
+  menuToastTimerRef.current = window.setTimeout(() => setMenuToast(null), 3000)
+ }, [])
+ useEffect(() => () => {
+  if (menuToastTimerRef.current) window.clearTimeout(menuToastTimerRef.current)
+ }, [])
+ const [findQuery, setFindQuery] = useState('')
+ const [replaceWith, setReplaceWith] = useState('')
+ const [findMatchCount, setFindMatchCount] = useState<number | null>(null)
+ /** Format painter: cuando está activo, el próximo clic en texto aplica el formato copiado. */
+ const formatPainterRef = useRef<{
+  fontFamily: string
+  fontSize: string | null
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  color: string | null
+  background: string | null
+ } | null>(null)
+ const [formatPainterArmed, setFormatPainterArmed] = useState(false)
+ const [activeParagraphStyle, setActiveParagraphStyle] = useState<string>('normal')
  const [measuredBlockHeights, setMeasuredBlockHeights] = useState<Record<string, number>>({})
  const selectedIdRef = useRef<string | null>(null)
  const [aiChatDraft, setAiChatDraft] = useState('')
@@ -183,12 +307,24 @@ const [focusModeEnabled, setFocusModeEnabled] = useState(false)
 
  const navRailStepPx = editorViewportWide ? 48 : 56
  const chatDockAnimation = useChatPanelAnimation(editorViewportWide, sidebarTab === 'ai')
+ /**
+  * Panel lateral compartido (Apartados / Plantillas / Análisis / Referencias). Reusa la
+  * misma mecánica de slide-in width del chat dock para que la apertura/cierre sea
+  * consistente y el lienzo se desplace suavemente (sin saltos). En narrow viewport, el
+  * panel sigue siendo overlay con translateX — esa lógica vive en las clases Tailwind.
+  */
+ const sidePanelLogicallyOpen =
+  sidebarTab === 'sections' ||
+  sidebarTab === 'templates' ||
+  sidebarTab === 'analysis' ||
+  sidebarTab === 'references'
+ const sidePanelAnimation = useChatPanelAnimation(editorViewportWide, sidePanelLogicallyOpen)
+ const sidePanelWidthPx = 340
  /** Mientras el dock existe (entrada, abierto o salida con width→0), el lienzo sigue modo “al lado del chat”. Si usáramos solo `isAnimatingIn`, al cerrar pasaría a centrado antes de tiempo y el papel saltaba a la izquierda y luego se movía a la derecha. */
  const docAiDockExpanded =
   editorViewportWide && chatDockAnimation.mounted
  const showWideAiDock = editorViewportWide && chatDockAnimation.mounted
  const hideAsideFully = sidebarTab === 'home'
- const hideAsideOnMdUpForAiDock = editorViewportWide && sidebarTab === 'ai'
  const [selectionToolbar, setSelectionToolbar] = useState<{
   text: string
   x: number
@@ -205,7 +341,102 @@ const [focusModeEnabled, setFocusModeEnabled] = useState(false)
  } | null>(null)
  const [inlinePrompt, setInlinePrompt] = useState('')
  const [inlineProcessing, setInlineProcessing] = useState(false)
+ /** Etiqueta de la acción rápida activa (improve/shorten/...) mientras la IA responde.
+  *  Sirve para pintar spinner solo en el botón pulsado en lugar de toda la toolbar. */
+ const [inlineProcessingAction, setInlineProcessingAction] = useState<string | null>(null)
+ const [inlineError, setInlineError] = useState<string | null>(null)
+ /** Texto que la IA va emitiendo por SSE en el endpoint inline-edit; lo pintamos en vivo en la toolbar. */
+ const [inlinePreviewText, setInlinePreviewText] = useState<string>('')
+ /**
+  * Fase de la operación inline. `idle`: nada activo. `dispatching`: request enviado al backend.
+  * `connecting`: backend confirmó y está pidiendo al proveedor IA (TTFT). `streaming`: ya hay
+  * tokens fluyendo. Mostramos el spinner con un mensaje distinto en cada fase para que el
+  * usuario no sienta que "se quedó colgado" durante la latencia normal del proveedor.
+  */
+ const [inlinePhase, setInlinePhase] = useState<'idle' | 'dispatching' | 'connecting' | 'streaming'>('idle')
  const [inlineDiffs, setInlineDiffs] = useState<InlineDiff[]>([])
+ /**
+  * Typewriter del preview de streaming inline.
+  *
+  * Problema: DeepSeek emite chunks SSE relativamente grandes (~30–80 chars). Si pintamos cada
+  * chunk de golpe, la UI se siente "salta–pausa–salta" y el usuario reporta que la barra
+  * "se queda estática en carga". La solución es desacoplar el target (último texto recibido)
+  * del valor mostrado: el target se actualiza vía ref (sin setState), y un loop con
+  * `requestAnimationFrame` avanza el valor displayed hacia el target de forma suave a una
+  * velocidad alta pero perceptible (~700–1200 chars/s).
+  *
+  * `inlinePreviewText` sigue siendo la fuente de verdad que renderiza la UI; solo cambia
+  * el path de actualización.
+  */
+ const inlinePreviewTargetRef = useRef<string>('')
+ const inlineTypewriterRafRef = useRef<number | null>(null)
+ const inlinePreviewScrollRef = useRef<HTMLDivElement | null>(null)
+ const inlineComposerPreviewScrollRef = useRef<HTMLDivElement | null>(null)
+ const stopInlineTypewriter = useCallback(() => {
+  if (inlineTypewriterRafRef.current != null) {
+   cancelAnimationFrame(inlineTypewriterRafRef.current)
+   inlineTypewriterRafRef.current = null
+  }
+ }, [])
+ /**
+  * Loop del typewriter. Es una `function` declarada con nombre (hoisted en la closure del
+  * componente) en vez de una arrow asignada a `const`, para que pueda referenciarse a sí
+  * misma dentro del cuerpo sin disparar TDZ ni warnings de `no-use-before-define`. Solo
+  * toca refs y usa el updater funcional de `setInlinePreviewText`, así que no captura
+  * estado obsoleto entre renders.
+  */
+ function tickInlineTypewriter(): void {
+  const target = inlinePreviewTargetRef.current
+  setInlinePreviewText((cur) => {
+   if (cur === target) {
+    inlineTypewriterRafRef.current = null
+    return cur
+   }
+   // Strategy: el step crece con el gap pendiente para que el typewriter no quede
+   // demasiado atrás cuando el stream va rápido, pero hay un mínimo (3 chars/frame)
+   // y un máximo (48 chars/frame ≈ ~2900 chars/s @60fps) para mantener la percepción de
+   // typing. Esto hace que un chunk DeepSeek de 80 chars se pinte en ~2-3 frames en
+   // vez de un solo paint instantáneo.
+   const gap = target.length - cur.length
+   if (gap <= 0) {
+    inlineTypewriterRafRef.current = null
+    return cur
+   }
+   const step = Math.min(48, Math.max(3, Math.ceil(gap / 4)))
+   const nextLen = Math.min(target.length, cur.length + step)
+   return target.slice(0, nextLen)
+  })
+  // Auto-scroll a la cola para que el cursor siempre se vea moviéndose.
+  if (inlinePreviewScrollRef.current) {
+   inlinePreviewScrollRef.current.scrollTop = inlinePreviewScrollRef.current.scrollHeight
+  }
+  if (inlineComposerPreviewScrollRef.current) {
+   inlineComposerPreviewScrollRef.current.scrollTop = inlineComposerPreviewScrollRef.current.scrollHeight
+  }
+  inlineTypewriterRafRef.current = requestAnimationFrame(tickInlineTypewriter)
+ }
+ const updateInlinePreviewTarget = useCallback((text: string) => {
+  inlinePreviewTargetRef.current = text
+  if (inlineTypewriterRafRef.current == null) {
+   inlineTypewriterRafRef.current = requestAnimationFrame(tickInlineTypewriter)
+  }
+  // tickInlineTypewriter intencionalmente fuera de deps: es una fn hoisted, estable por
+  // referencia para el RAF aunque se redefina cada render (todas versiones son equivalentes).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ }, [])
+ const resetInlineStreamUi = useCallback(() => {
+  stopInlineTypewriter()
+  inlinePreviewTargetRef.current = ''
+  setInlinePreviewText('')
+ }, [stopInlineTypewriter])
+ useEffect(() => {
+  return () => {
+   if (inlineTypewriterRafRef.current != null) {
+    cancelAnimationFrame(inlineTypewriterRafRef.current)
+    inlineTypewriterRafRef.current = null
+   }
+  }
+ }, [])
 
  const saveEditorCursorSnapshot = useCallback((): EditorCursorSnapshot | null => {
   return buildCursorSnapshotFromSelection({ lastCursor: lastCursorRef.current })
@@ -255,6 +486,21 @@ const [focusModeEnabled, setFocusModeEnabled] = useState(false)
  }
 
  const [changeHistory, setChangeHistory] = useState<ChangeHistoryEntry[]>([])
+ /**
+  * Snapshots de undo/redo para cambios "lógicos" (AI accept, reorder/add/delete de secciones).
+  * Para tipeo libre dentro de contenteditable se delega al undo nativo del navegador. Mantenemos
+  * los snapshots en `useRef` para evitar re-renders innecesarios; las operaciones de pop usan
+  * `forceUndoTick` para refrescar la UI dependiente.
+  */
+ type EditorSnapshot = {
+  label: string
+  sections: ProjectSection[]
+  sectionBlockDrafts: Record<string, string[]>
+ }
+ const undoStackRef = useRef<EditorSnapshot[]>([])
+ const redoStackRef = useRef<EditorSnapshot[]>([])
+ const [, setUndoTick] = useState(0)
+ const forceUndoTick = useCallback(() => setUndoTick((n) => (n + 1) & 0xff), [])
  const [references, setReferences] = useState<ReferenceItem[]>([])
 const [referenceStyle, setReferenceStyle] = useState<ReferenceStyle>('apa7')
  const [refAuthor, setRefAuthor] = useState('')
@@ -312,6 +558,73 @@ const [referenceStyle, setReferenceStyle] = useState<ReferenceStyle>('apa7')
    ...prev,
   ].slice(0, 60))
  }, [])
+
+ /**
+  * Captura un snapshot del estado de secciones ANTES de aplicar una mutación lógica
+  * (no de tipeo libre). Limitamos a 50 snapshots para acotar memoria. Cualquier nuevo
+  * snapshot invalida la pila de redo (mismo modelo que VSCode/Word).
+  */
+ const pushUndoSnapshot = useCallback(
+  (label: string) => {
+   const snapshot: EditorSnapshot = {
+    label,
+    sections: sections.map((s) => ({ ...s })),
+    sectionBlockDrafts: Object.fromEntries(
+     Object.entries(sectionBlockDrafts).map(([k, v]) => [k, [...v]])
+    ),
+   }
+   undoStackRef.current.push(snapshot)
+   if (undoStackRef.current.length > 50) undoStackRef.current.shift()
+   if (redoStackRef.current.length > 0) redoStackRef.current = []
+   forceUndoTick()
+  },
+  [sections, sectionBlockDrafts, forceUndoTick]
+ )
+
+ const popUndo = useCallback(() => {
+  const snap = undoStackRef.current.pop()
+  if (!snap) return false
+  const current: EditorSnapshot = {
+   label: snap.label,
+   sections: sections.map((s) => ({ ...s })),
+   sectionBlockDrafts: Object.fromEntries(
+    Object.entries(sectionBlockDrafts).map(([k, v]) => [k, [...v]])
+   ),
+  }
+  redoStackRef.current.push(current)
+  if (redoStackRef.current.length > 50) redoStackRef.current.shift()
+  setSections(snap.sections.map((s) => ({ ...s })))
+  setSectionBlockDrafts(
+   Object.fromEntries(Object.entries(snap.sectionBlockDrafts).map(([k, v]) => [k, [...v]]))
+  )
+  // Limpiamos diffs pendientes: ya no son válidos sobre el estado restaurado.
+  setInlineDiffs([])
+  pushHistory(`Deshecho: ${snap.label}`)
+  forceUndoTick()
+  return true
+ }, [sections, sectionBlockDrafts, pushHistory, forceUndoTick])
+
+ const popRedo = useCallback(() => {
+  const snap = redoStackRef.current.pop()
+  if (!snap) return false
+  const current: EditorSnapshot = {
+   label: snap.label,
+   sections: sections.map((s) => ({ ...s })),
+   sectionBlockDrafts: Object.fromEntries(
+    Object.entries(sectionBlockDrafts).map(([k, v]) => [k, [...v]])
+   ),
+  }
+  undoStackRef.current.push(current)
+  if (undoStackRef.current.length > 50) undoStackRef.current.shift()
+  setSections(snap.sections.map((s) => ({ ...s })))
+  setSectionBlockDrafts(
+   Object.fromEntries(Object.entries(snap.sectionBlockDrafts).map(([k, v]) => [k, [...v]]))
+  )
+  setInlineDiffs([])
+  pushHistory(`Rehecho: ${snap.label}`)
+  forceUndoTick()
+  return true
+ }, [sections, sectionBlockDrafts, pushHistory, forceUndoTick])
 
  const buildApaReference = useCallback((r: ReferenceItem) => {
   const author = r.author.trim() || 'Autor, A. A.'
@@ -752,6 +1065,7 @@ const pageCanvasMinHeight =
  }
 
  const addSection = () => {
+  pushUndoSnapshot('Crear apartado')
   const title = `Apartado ${sections.length + 1}`
   const s: ProjectSection = { id: newSectionId(), title, body: '' }
   setSections((prev) => [...prev, s])
@@ -763,6 +1077,7 @@ const pageCanvasMinHeight =
 
  const moveSection = (id: string, dir: -1 | 1) => {
   let moved: ProjectSection[] | null = null
+  let didMove = false
   setSections((prev) => {
    const i = prev.findIndex((s) => s.id === id)
    const j = i + dir
@@ -770,16 +1085,21 @@ const pageCanvasMinHeight =
    const c = [...prev]
    ;[c[i], c[j]] = [c[j], c[i]]
    moved = c
+   didMove = true
    return c
   })
-  markDirty()
-  pushHistory(`Se reordenó un apartado (${dir === -1 ? 'subir' : 'bajar'}).`)
+  if (didMove) {
+   pushUndoSnapshot('Reordenar apartado')
+   markDirty()
+   pushHistory(`Se reordenó un apartado (${dir === -1 ? 'subir' : 'bajar'}).`)
+  }
   if (moved) syncTableOfContentsSection(moved, { persistChange: true })
  }
 
  const removeSection = (id: string) => {
   if (sections.length <= 1) return
   if (!confirm('¿Eliminar este apartado?')) return
+  pushUndoSnapshot('Eliminar apartado')
   const filtered = sections.filter((s) => s.id !== id)
   setSections(filtered)
   setSelectedId((cur) => {
@@ -883,7 +1203,13 @@ const pageCanvasMinHeight =
  }
 
 const applyInlineDiffPreview = useCallback(
- (input: { sectionId: string; blockIndex: number; proposedText: string; kind?: 'replace' | 'insert' }): string | undefined => {
+ (input: {
+  sectionId: string
+  blockIndex: number
+  proposedText: string
+  kind?: 'replace' | 'insert'
+  selectedSubstring?: string
+ }): string | undefined => {
   const section = sections.find((s) => s.id === input.sectionId)
   if (!section) return undefined
   const currentBlocks = sectionBlockDrafts[input.sectionId] ?? splitSectionMarkdownIntoBlocks(section.body)
@@ -903,6 +1229,7 @@ const applyInlineDiffPreview = useCallback(
      proposedText: input.proposedText.trim(),
      kind: input.kind ?? 'replace',
      status: 'pending',
+     selectedSubstring: input.selectedSubstring?.trim() ? input.selectedSubstring : undefined,
     },
    ]
   })
@@ -921,15 +1248,34 @@ const acceptInlineDiff = useCallback(
   if (diff.kind === 'insert') {
    blocks.splice(diff.blockIndex + 1, 0, diff.proposedText)
   } else {
-   blocks[diff.blockIndex] = diff.proposedText
+   // Reemplazo quirúrgico: si tenemos la subcadena exacta seleccionada y aparece una sola vez
+   // dentro del bloque, reemplazamos SOLO esa subcadena. Si aparece varias veces o no aparece
+   // (típico cuando el formato markdown rodea la selección, ej. **dolor**), caemos al
+   // reemplazo de bloque completo para no producir un resultado ambiguo.
+   const original = blocks[diff.blockIndex] ?? ''
+   const sub = diff.selectedSubstring
+   if (sub && sub.length > 0) {
+    const firstIdx = original.indexOf(sub)
+    const lastIdx = original.lastIndexOf(sub)
+    if (firstIdx !== -1 && firstIdx === lastIdx) {
+     blocks[diff.blockIndex] =
+      original.slice(0, firstIdx) + diff.proposedText + original.slice(firstIdx + sub.length)
+    } else {
+     blocks[diff.blockIndex] = diff.proposedText
+    }
+   } else {
+    blocks[diff.blockIndex] = diff.proposedText
+   }
   }
+  // Snapshot ANTES de mutar el estado (para Cmd+Z).
+  pushUndoSnapshot('Cambio inline de IA')
   const nextBody = blocks.map((chunk) => chunk.trim()).filter(Boolean).join('\n\n')
   setSectionBlockDrafts((prev) => ({ ...prev, [diff.sectionId]: blocks }))
   updateSection(diff.sectionId, { body: nextBody })
   setInlineDiffs((prev) => prev.filter((item) => item.id !== diffId))
   pushHistory('Aceptaste un cambio inline de IA.')
  },
- [inlineDiffs, sections, sectionBlockDrafts]
+ [inlineDiffs, sections, sectionBlockDrafts, pushUndoSnapshot, pushHistory]
 )
 
 const rejectInlineDiff = useCallback((diffId: string) => {
@@ -980,6 +1326,173 @@ const rejectInlineDiff = useCallback((diffId: string) => {
 
  const insertHeading = () => exec('formatBlock', 'h2')
  const insertList = (ordered: boolean) => exec(ordered ? 'insertOrderedList' : 'insertUnorderedList', undefined, 'content')
+ /** Inserta un hipervínculo. Prompt para URL; mantiene el texto seleccionado como anchor.
+  *  Si no hay selección, inserta el URL como texto-link. */
+ const insertHyperlink = () => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  const url = window.prompt('Introduce la URL:', 'https://')?.trim()
+  if (!url) return
+  // Saneo mínimo para evitar javascript: y data: como vectores XSS via paste.
+  const safe = /^(https?:|mailto:|tel:|\/)/i.test(url) ? url : `https://${url}`
+  editor.focus()
+  const sel = window.getSelection()
+  if (sel && sel.toString().trim()) {
+   document.execCommand('createLink', false, safe)
+  } else {
+   // Sin selección: insertHTML con un <a> que contiene el URL como texto.
+   const escaped = safe.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+   document.execCommand('insertHTML', false, `<a href="${escaped}" target="_blank" rel="noopener noreferrer">${escaped}</a>`)
+  }
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Inserta una imagen via URL externa. */
+ const insertImageFromUrl = () => {
+  const url = window.prompt('URL de la imagen:', 'https://')?.trim()
+  if (!url) return
+  const safe = /^(https?:|\/)/i.test(url) ? url : `https://${url}`
+  exec('insertImage', safe, 'content')
+ }
+ /**
+  * Sube `file` al storage del proyecto y lo inserta como `<img>` en la posición
+  * actual del cursor. Muestra placeholder mientras sube y lo reemplaza al
+  * recibir la URL definitiva. Maneja errores con toast.
+  */
+ const uploadAndInsertImage = useCallback(
+  async (file: File, opts?: { editor?: HTMLElement | null }) => {
+   if (!projectId) {
+    showMenuToast('No se puede subir: proyecto no cargado.', 'warn')
+    return
+   }
+   const editor = opts?.editor ?? resolveRibbonExecEditor()
+   if (!editor) return
+
+   // 1) Validación cliente — duplicada en backend pero acelera UX rechazando
+   //    archivos obviamente malos antes del round-trip.
+   const allowed = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']
+   if (!allowed.includes(file.type)) {
+    showMenuToast(`Formato no soportado: ${file.type || 'desconocido'}.`, 'warn')
+    return
+   }
+   if (file.size > 10 * 1024 * 1024) {
+    showMenuToast('La imagen supera el límite de 10 MB.', 'warn')
+    return
+   }
+
+   // 2) Insertar placeholder local (objectURL) para feedback inmediato.
+   //    `data-asset-uploading="1"` marca el nodo para reemplazo posterior.
+   editor.focus()
+   const placeholderId = `asset-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+   const localUrl = URL.createObjectURL(file)
+   const escapedAlt = (file.name || 'image').replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+   const placeholderHtml = `<img id="${placeholderId}" data-asset-uploading="1" src="${localUrl}" alt="${escapedAlt}" style="max-width:100%;height:auto;opacity:0.55;filter:grayscale(0.4);" />`
+   document.execCommand('insertHTML', false, placeholderHtml)
+
+   // 3) Subir al backend. Si falla, eliminamos el placeholder y avisamos.
+   try {
+    showMenuToast('Subiendo imagen…', 'info')
+    const asset = await uploadProjectAsset(projectId, file)
+
+    // 4) Reemplazar src en el <img> placeholder con la URL persistente.
+    //    Si el nodo desapareció (usuario lo borró durante la subida), no hacemos nada.
+    const node = editor.querySelector<HTMLImageElement>(`img#${placeholderId}`)
+    URL.revokeObjectURL(localUrl)
+    if (node) {
+     node.removeAttribute('data-asset-uploading')
+     node.setAttribute('data-asset-id', asset.id)
+     node.src = asset.url
+     node.style.opacity = ''
+     node.style.filter = ''
+     if (asset.altText) node.alt = asset.altText
+    }
+
+    const activeId = editor.getAttribute('data-section-id')
+    if (activeId) syncSectionEditorToState(activeId)
+    showMenuToast('Imagen insertada.', 'success')
+   } catch (error) {
+    URL.revokeObjectURL(localUrl)
+    const node = editor.querySelector<HTMLImageElement>(`img#${placeholderId}`)
+    node?.remove()
+    const msg =
+     error instanceof ApiError && error.code === 'FILE_TOO_LARGE'
+      ? 'La imagen supera el límite del servidor.'
+      : error instanceof ApiError && error.code === 'UNSUPPORTED_MEDIA'
+      ? 'Formato de imagen no soportado.'
+      : error instanceof ApiError && error.code === 'UNAUTHORIZED'
+      ? 'Debes iniciar sesión.'
+      : 'No se pudo subir la imagen.'
+    showMenuToast(msg, 'warn')
+   }
+  },
+  // showMenuToast / resolveRibbonExecEditor / syncSectionEditorToState son estables
+  // (definidos en este mismo componente). Solo `projectId` cambia entre proyectos.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [projectId]
+ )
+ /** Abre un file picker nativo y dispara `uploadAndInsertImage` con la imagen elegida. */
+ const insertImageFromFile = useCallback(() => {
+  if (typeof document === 'undefined') return
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/png,image/jpeg,image/webp,image/gif'
+  input.style.display = 'none'
+  input.addEventListener('change', () => {
+   const file = input.files?.[0]
+   if (file) void uploadAndInsertImage(file)
+   input.remove()
+  })
+  document.body.appendChild(input)
+  input.click()
+ }, [uploadAndInsertImage])
+ /** Inserta una tabla básica 3x3 con bordes APA-friendly. */
+ const insertBasicTable = (rows = 3, cols = 3) => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  editor.focus()
+  const cellHtml = '<td style="border:1px solid #94A3B8;padding:6px 8px;min-width:60px;">&nbsp;</td>'
+  const rowHtml = `<tr>${Array.from({ length: cols }).map(() => cellHtml).join('')}</tr>`
+  const tableHtml = `<table style="border-collapse:collapse;margin:6px 0;">${Array.from({ length: rows }).map(() => rowHtml).join('')}</table><p><br></p>`
+  document.execCommand('insertHTML', false, tableHtml)
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Inserta un salto de página visible en el lienzo (CSS print-friendly). */
+ const insertPageBreak = () => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  editor.focus()
+  // `page-break-after: always` cuando exportes a PDF o imprimas Word lo respeta. En el
+  // lienzo lo pintamos como una franja sutil para que el usuario sepa que está ahí.
+  const html = '<div style="page-break-after:always;border-top:1px dashed #CBD5E1;margin:8px 0;color:#94A3B8;font-size:10px;text-align:center;">— Salto de página —</div><p><br></p>'
+  document.execCommand('insertHTML', false, html)
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Cuenta las palabras totales del documento (todas las secciones). */
+ const countDocumentWords = (): { words: number; chars: number; sections: number } => {
+  let words = 0
+  let chars = 0
+  for (const sec of sections) {
+   const blocks = sectionBlockDrafts[sec.id] ?? splitSectionMarkdownIntoBlocks(sec.body)
+   for (const b of blocks) {
+    const txt = b.replace(/<[^>]*>/g, '').trim()
+    if (!txt) continue
+    chars += txt.length
+    words += txt.split(/\s+/).filter(Boolean).length
+   }
+  }
+  return { words, chars, sections: sections.length }
+ }
+ /** Toggle de pantalla completa del documento. */
+ const toggleFullscreen = () => {
+  if (typeof document === 'undefined') return
+  if (!document.fullscreenElement) {
+   document.documentElement.requestFullscreen?.().catch(() => {})
+  } else {
+   document.exitFullscreen?.().catch(() => {})
+  }
+ }
  const applyFontName = (name: string) => {
   setFontFamily(name)
   exec('fontName', name, 'style')
@@ -989,6 +1502,249 @@ const rejectInlineDiff = useCallback((diffId: string) => {
   const nextPt = map[size] ?? 12
   setFontSizePt(nextPt)
   exec('fontSize', size, 'style')
+ }
+ /** Mapa pt → execCommand fontSize bucket (`1..7`). Necesitamos esta inversa para los botones A↑/A↓. */
+ const fontSizePtToBucket = (pt: number): string => {
+  if (pt <= 9) return '1'
+  if (pt <= 11) return '2'
+  if (pt <= 13) return '3'
+  if (pt <= 16) return '4'
+  if (pt <= 21) return '5'
+  if (pt <= 28) return '6'
+  return '7'
+ }
+ const stepFontSize = (delta: 1 | -1) => {
+  const stops = [8, 10, 12, 14, 18, 24, 32]
+  const idx = stops.findIndex((p) => p >= fontSizePt)
+  const nextIdx = delta === 1
+   ? Math.min(stops.length - 1, (idx === -1 ? stops.length - 1 : idx) + (stops[idx] === fontSizePt ? 1 : 0))
+   : Math.max(0, (idx === -1 ? stops.length - 1 : idx) - 1)
+  const nextPt = stops[nextIdx]
+  setFontSizePt(nextPt)
+  exec('fontSize', fontSizePtToBucket(nextPt), 'style')
+ }
+ /** Aplica color al texto seleccionado (foreColor). */
+ const applyTextColor = (color: string) => {
+  setTextColor(color)
+  exec('foreColor', color)
+ }
+ /** Aplica resaltado al texto seleccionado. Algunos navegadores requieren `hiliteColor`,
+  *  otros `backColor`. Probamos ambos para máxima compatibilidad. */
+ const applyHighlight = (color: string) => {
+  setHighlightColor(color)
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  editor.focus()
+  // `styleWithCSS` para que use inline styles en vez de tags `<font>` deprecados.
+  try { document.execCommand('styleWithCSS', false, 'true') } catch { /* ignore */ }
+  // Intento moderno; si falla fallbackeamos.
+  const ok = document.execCommand('hiliteColor', false, color)
+  if (!ok) document.execCommand('backColor', false, color)
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Estilos de párrafo estilo Word: normal / título 1-3 / cita / código. */
+ const applyParagraphStyle = (style: 'normal' | 'h1' | 'h2' | 'h3' | 'h4' | 'blockquote' | 'pre') => {
+  setActiveParagraphStyle(style)
+  const tag = style === 'normal' ? 'p' : style
+  exec('formatBlock', tag, 'content')
+ }
+ const PARAGRAPH_STYLE_LABELS: Record<string, string> = {
+  normal: 'Normal',
+  h1: 'Título 1',
+  h2: 'Título 2',
+  h3: 'Título 3',
+  h4: 'Título 4',
+  blockquote: 'Cita',
+  pre: 'Código',
+ }
+ /** Sombreado: aplica background-color al párrafo (no a la selección). */
+ const applyParagraphShading = (color: string | null) => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return
+  // Subimos hasta el bloque (P/H1-6/LI/BLOCKQUOTE) que contiene la selección.
+  let node: Node | null = sel.getRangeAt(0).commonAncestorContainer
+  while (node && node !== editor) {
+   if (node instanceof HTMLElement && /^(P|H1|H2|H3|H4|H5|H6|LI|BLOCKQUOTE|PRE|DIV)$/.test(node.tagName)) {
+    if (color) node.style.backgroundColor = color
+    else node.style.removeProperty('background-color')
+    break
+   }
+   node = node.parentNode
+  }
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Border bottom como el botón "Bordes" simplificado de Word. */
+ const applyParagraphBorder = (placement: 'bottom' | 'top' | 'all' | 'none') => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return
+  let node: Node | null = sel.getRangeAt(0).commonAncestorContainer
+  while (node && node !== editor) {
+   if (node instanceof HTMLElement && /^(P|H1|H2|H3|H4|H5|H6|LI|BLOCKQUOTE|PRE|DIV)$/.test(node.tagName)) {
+    node.style.borderTop = ''
+    node.style.borderBottom = ''
+    node.style.borderLeft = ''
+    node.style.borderRight = ''
+    node.style.paddingTop = ''
+    node.style.paddingBottom = ''
+    if (placement === 'all') {
+     node.style.border = '1px solid #94A3B8'
+     node.style.padding = '6px 8px'
+    } else if (placement === 'bottom') {
+     node.style.borderBottom = '1px solid #94A3B8'
+     node.style.paddingBottom = '4px'
+    } else if (placement === 'top') {
+     node.style.borderTop = '1px solid #94A3B8'
+     node.style.paddingTop = '4px'
+    }
+    break
+   }
+   node = node.parentNode
+  }
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Pegar desde el clipboard del sistema (no podemos solo confiar en execCommand('paste')
+  *  porque algunos navegadores lo bloquean por seguridad). */
+ const handlePaste = async () => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  editor.focus()
+  try {
+   const text = await navigator.clipboard.readText()
+   if (!text) return
+   document.execCommand('insertText', false, text)
+   const activeId = editor.getAttribute('data-section-id')
+   if (activeId) syncSectionEditorToState(activeId)
+  } catch {
+   // Sin permisos de clipboard: fallback al execCommand directo. Si tampoco funciona,
+   // el usuario verá silenciosamente que no pasó nada — esperable por la API.
+   document.execCommand('paste')
+  }
+ }
+ /** Format painter (copiar formato): captura el formato del cursor actual y lo guarda.
+  *  El siguiente clic/selección lo aplica. */
+ const captureFormatting = () => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return
+  let el: HTMLElement | null = null
+  const node = sel.getRangeAt(0).startContainer
+  el = (node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element)) as HTMLElement | null
+  if (!el) return
+  const cs = window.getComputedStyle(el)
+  formatPainterRef.current = {
+   fontFamily: cs.fontFamily,
+   fontSize: cs.fontSize,
+   bold: cs.fontWeight === '700' || parseInt(cs.fontWeight) >= 600,
+   italic: cs.fontStyle === 'italic',
+   underline: cs.textDecorationLine.includes('underline'),
+   color: cs.color || null,
+   background: cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : null,
+  }
+  setFormatPainterArmed(true)
+ }
+ const applyCapturedFormatting = () => {
+  const fmt = formatPainterRef.current
+  if (!fmt) return
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  editor.focus()
+  try { document.execCommand('styleWithCSS', false, 'true') } catch { /* ignore */ }
+  // Aplicamos secuencialmente sobre la nueva selección.
+  document.execCommand('fontName', false, fmt.fontFamily.replace(/['"]/g, '').split(',')[0].trim())
+  if (fmt.bold) document.execCommand('bold')
+  if (fmt.italic) document.execCommand('italic')
+  if (fmt.underline) document.execCommand('underline')
+  if (fmt.color) document.execCommand('foreColor', false, fmt.color)
+  if (fmt.background) document.execCommand('hiliteColor', false, fmt.background)
+  setFormatPainterArmed(false)
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Ordena las líneas de la selección alfabéticamente. Word style "Sort". */
+ const sortSelection = () => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor) return
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return
+  const range = sel.getRangeAt(0)
+  const text = range.toString()
+  if (!text.includes('\n')) return
+  const sorted = text.split('\n').map((l) => l.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es')).join('\n')
+  document.execCommand('insertText', false, sorted)
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+ }
+ /** Multinivel: convertir la lista actual en un nivel anidado. */
+ const insertMultilevelList = () => {
+  exec('insertOrderedList', undefined, 'content')
+  setTimeout(() => exec('indent', undefined, 'content'), 0)
+ }
+ /** Buscar y resaltar todos los matches en el editor activo. Devuelve count. */
+ const runFind = (query: string): number => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor || !query.trim()) {
+   setFindMatchCount(null)
+   return 0
+  }
+  // Limpiar resaltados previos (mark.wordy-find-hit). No usamos document.execCommand('findReplace')
+  // porque no es estándar; en su lugar hacemos un walk con TreeWalker.
+  const root = editor as HTMLElement
+  const prevMarks = root.querySelectorAll('mark.wordy-find-hit')
+  prevMarks.forEach((m) => {
+   const parent = m.parentNode
+   while (m.firstChild) parent?.insertBefore(m.firstChild, m)
+   parent?.removeChild(m)
+  })
+  root.normalize()
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const textNodes: Text[] = []
+  let n: Node | null = walker.nextNode()
+  while (n) { textNodes.push(n as Text); n = walker.nextNode() }
+  let count = 0
+  for (const t of textNodes) {
+   const txt = t.nodeValue ?? ''
+   if (!re.test(txt)) { re.lastIndex = 0; continue }
+   re.lastIndex = 0
+   const frag = document.createDocumentFragment()
+   let last = 0
+   let m: RegExpExecArray | null
+   while ((m = re.exec(txt))) {
+    if (m.index > last) frag.appendChild(document.createTextNode(txt.slice(last, m.index)))
+    const mark = document.createElement('mark')
+    mark.className = 'wordy-find-hit'
+    mark.style.backgroundColor = '#FEF08A'
+    mark.style.color = 'inherit'
+    mark.textContent = m[0]
+    frag.appendChild(mark)
+    last = m.index + m[0].length
+    count++
+   }
+   if (last < txt.length) frag.appendChild(document.createTextNode(txt.slice(last)))
+   t.parentNode?.replaceChild(frag, t)
+  }
+  setFindMatchCount(count)
+  return count
+ }
+ const runReplace = (query: string, withText: string, mode: 'one' | 'all') => {
+  const editor = resolveRibbonExecEditor()
+  if (!editor || !query) return 0
+  const text = (editor as HTMLElement).innerHTML
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), mode === 'all' ? 'gi' : 'i')
+  const next = text.replace(re, withText.replace(/\$/g, '$$$$'))
+  if (next === text) return 0
+  ;(editor as HTMLElement).innerHTML = next
+  const activeId = editor.getAttribute('data-section-id')
+  if (activeId) syncSectionEditorToState(activeId)
+  return mode === 'all' ? (text.match(new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'))?.length ?? 0) : 1
  }
 
  const applyApaBase = () => {
@@ -1426,6 +2182,25 @@ const rejectInlineDiff = useCallback((diffId: string) => {
   }
  }, [openMenu])
 
+ // Cierre del popover "Diseño" del header al click fuera o Escape.
+ useEffect(() => {
+  if (!documentDesignOpen) return
+  const onDoc = (e: MouseEvent) => {
+   const target = e.target as HTMLElement | null
+   if (target?.closest('[data-document-design-root]')) return
+   setDocumentDesignOpen(false)
+  }
+  const onKey = (e: KeyboardEvent) => {
+   if (e.key === 'Escape') setDocumentDesignOpen(false)
+  }
+  document.addEventListener('mousedown', onDoc)
+  document.addEventListener('keydown', onKey)
+  return () => {
+   document.removeEventListener('mousedown', onDoc)
+   document.removeEventListener('keydown', onKey)
+  }
+ }, [documentDesignOpen])
+
  useEffect(() => {
   const onSelectionChange = () => {
    const selection = window.getSelection()
@@ -1498,16 +2273,34 @@ const rejectInlineDiff = useCallback((diffId: string) => {
   })
    activeSectionIdRef.current = sectionId
    setSelectedId(sectionId)
-  setSelectionToolbar({
-   text: selectedText,
-   x: rect.left + rect.width / 2,
-   y: Math.max(96, rect.top - 12),
-   sectionId,
-   blockIndex: Number.isFinite(blockIndex) ? blockIndex : 0,
+  setSelectionToolbar((prev) => {
+   const nextSection = sectionId
+   const nextBlock = Number.isFinite(blockIndex) ? blockIndex : 0
+   if (prev && (prev.sectionId !== nextSection || prev.blockIndex !== nextBlock)) {
+    // Cambio de bloque: limpiamos error inline para que no se vea texto desactualizado.
+    setInlineError(null)
+   }
+   return {
+    text: selectedText,
+    x: rect.left + rect.width / 2,
+    y: Math.max(96, rect.top - 12),
+    sectionId: nextSection,
+    blockIndex: nextBlock,
+   }
   })
-  }
+ }
 
- const onPointerDown = () => {
+ const onPointerDown = (event: MouseEvent) => {
+  // Si el clic ocurre dentro de la toolbar flotante o del composer inline NO debemos
+  // cerrarla: si lo hacemos, el botón se desmonta antes de que dispare `click` y la
+  // acción (Mejorar/Acortar/...) jamás se ejecuta.
+  const target = event.target as Element | null
+  if (
+   target?.closest('[data-selection-toolbar="true"]') ||
+   target?.closest('[data-inline-composer="true"]')
+  ) {
+   return
+  }
   setSelectionToolbar(null)
  }
   document.addEventListener('selectionchange', onSelectionChange)
@@ -1552,6 +2345,48 @@ useEffect(() => {
    event.stopPropagation()
    if (manualSaveToast === 'confirm' || manualSaveToast === 'saving_doc') return
    openManualSaveConfirmation()
+   return
+  }
+
+  // Cmd+F / Ctrl+F → abrir panel buscar.
+  if (mod && !event.shiftKey && k.toLowerCase() === 'f') {
+   event.preventDefault()
+   event.stopPropagation()
+   setFindReplaceOpen(true)
+   return
+  }
+  // Cmd+H / Ctrl+H → abrir buscar+reemplazar.
+  if (mod && !event.shiftKey && k.toLowerCase() === 'h') {
+   event.preventDefault()
+   event.stopPropagation()
+   setFindReplaceOpen(true)
+   return
+  }
+
+  // Cmd+Z / Ctrl+Z → undo de cambios "lógicos" (AI accept, reorder, etc.) si los hay.
+  // Si NO hay snapshots, dejamos pasar el evento para que contenteditable haga su propio undo de tipeo.
+  // Cmd+Shift+Z (o Cmd+Y en Windows) → redo.
+  if (mod && k.toLowerCase() === 'z' && !event.altKey) {
+   const wantsRedo = event.shiftKey
+   const stack = wantsRedo ? redoStackRef.current : undoStackRef.current
+   if (stack.length > 0) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (wantsRedo) popRedo()
+    else popUndo()
+    return
+   }
+   // Si no hay snapshot propio, NO prevenimos default: el navegador ejecuta `undo` nativo
+   // en el contenteditable activo (caracteres tipeados).
+   return
+  }
+  if (mod && !event.shiftKey && k.toLowerCase() === 'y') {
+   if (redoStackRef.current.length > 0) {
+    event.preventDefault()
+    event.stopPropagation()
+    popRedo()
+    return
+   }
    return
   }
 
@@ -1621,6 +2456,8 @@ useEffect(() => {
  cancelManualSaveConfirmation,
  activateDocumentAnalysisShortcut,
  closeDocumentAnalysisPanel,
+ popUndo,
+ popRedo,
 ])
 
 const runInlineCommand = useCallback(
@@ -1634,7 +2471,7 @@ const runInlineCommand = useCallback(
   if (!projectId) return
   if (intent.kind === 'custom' && !intent.instruction.trim()) return
   if (inlineDiffs.length >= 10) {
-   alert('Tienes demasiados diffs pendientes. Resuelve algunos antes de continuar.')
+   setInlineError('Tienes demasiados diffs pendientes. Acepta o rechaza algunos antes de continuar.')
    return
   }
   const section = sections.find((item) => item.id === sectionId)
@@ -1643,9 +2480,10 @@ const runInlineCommand = useCallback(
   const blockText = blocks[blockIndex] ?? ''
   const effectiveSelection = (selectedText?.trim() || blockText).trim()
   if (!effectiveSelection) {
-   alert('No hay texto para enviar a la IA.')
+   setInlineError('No hay texto para enviar a la IA.')
    return
   }
+  setInlineError(null)
   const before = blockText.slice(0, 300)
   const after = blockText.slice(Math.max(0, blockText.length - 300))
   const userCommandLine = selectionIntentUserCommand(intent)
@@ -1663,37 +2501,88 @@ const runInlineCommand = useCallback(
   const assistAction = intent.kind === 'quick' ? intent.action : 'custom'
   const customInstruction = intent.kind === 'custom' ? intent.instruction.trim() : undefined
   setInlineProcessing(true)
+  setInlineProcessingAction(assistAction)
+  resetInlineStreamUi()
+  setInlinePhase('dispatching')
   try {
    let output = ''
+   const sharedContext = {
+    sectionTitle: section.title,
+    before,
+    after,
+    documentName: name,
+    paperSize,
+   } as const
    try {
-    const assist = await requestDocumentSelectionAssist({
-     projectId,
-     sectionId,
-     blockIndex,
-     selectedText: effectiveSelection,
-     action: assistAction,
-     ...(assistAction === 'custom' ? { customInstruction } : {}),
-     context: {
-      sectionTitle: section.title,
-      before,
-      after,
-      documentName: name,
-      paperSize,
+    // Ruteo IA por UX:
+    // - `mode: 'inline'` (Ctrl+K en cursor, sin selección real) → FIM. Es completion
+    //   contextual: prefix + suffix; ~30–50% más rápido al primer token.
+    // - `mode: 'selection'` (toolbar Mejorar/Acortar/... con selección) → chat completion
+    //   con instrucción explícita. FIM no sirve aquí porque no sigue "mejora esto".
+    const engineMode: 'insert' | 'replace' = mode === 'inline' ? 'insert' : 'replace'
+    const streamed = await streamInlineEdit(
+     {
+      projectId,
+      sectionId,
+      blockIndex,
+      selectedText: effectiveSelection,
+      action: assistAction,
+      mode: engineMode,
+      ...(assistAction === 'custom' && customInstruction ? { customInstruction } : {}),
+      context: sharedContext,
+      timeoutMs: 90_000,
      },
-     timeoutMs: 120_000,
-    })
-    output = extractAiRewriteText(extractMarkdownFromAiResponse(assist.replacementText))
-   } catch (error) {
-    if (!isDocumentSelectionAssistEndpointMissing(error)) {
-     throw error
+     {
+      onStarted: () => {
+       setInlinePhase('connecting')
+      },
+      onConnecting: () => {
+       setInlinePhase('connecting')
+      },
+      onDelta: (text) => {
+       setInlinePhase('streaming')
+       // No usamos `setInlinePreviewText(text)` porque DeepSeek emite chunks grandes
+       // (~30–80 chars) y eso produce saltos visibles. El typewriter desacopla
+       // chunk-arrival de paint y avanza char-by-char a alta velocidad.
+       updateInlinePreviewTarget(text)
+      },
+     }
+    )
+    output = extractAiRewriteText(extractMarkdownFromAiResponse(streamed.text))
+   } catch (streamError) {
+    const streamFailed404 =
+     streamError instanceof ApiError && (streamError.status === 404 || streamError.status === 405)
+    if (!streamFailed404) {
+     // Si NO es 404 (endpoint ausente), propagamos el error real: no degradamos a un path lento
+     // sin avisar al usuario; eso fue el origen del bug previo de "se siente bloqueado".
+     throw streamError
     }
-    const result = await sendAiEditMessage({
-     projectId,
-     prompt: contextPrompt,
-     selectedText: effectiveSelection,
-     timeoutMs: 120_000,
-    })
-    output = extractAiRewriteText(extractMarkdownFromAiResponse(result.response || ''))
+    // 2) Fallback al endpoint document-selection (síncrono, mismo dominio de prompt).
+    try {
+     const assist = await requestDocumentSelectionAssist({
+      projectId,
+      sectionId,
+      blockIndex,
+      selectedText: effectiveSelection,
+      action: assistAction,
+      ...(assistAction === 'custom' ? { customInstruction } : {}),
+      context: sharedContext,
+      timeoutMs: 120_000,
+     })
+     output = extractAiRewriteText(extractMarkdownFromAiResponse(assist.replacementText))
+    } catch (assistError) {
+     if (!isDocumentSelectionAssistEndpointMissing(assistError)) {
+      throw assistError
+     }
+     // 3) Último recurso: el chat genérico `ai/messages`.
+     const result = await sendAiEditMessage({
+      projectId,
+      prompt: contextPrompt,
+      selectedText: effectiveSelection,
+      timeoutMs: 120_000,
+     })
+     output = extractAiRewriteText(extractMarkdownFromAiResponse(result.response || ''))
+    }
    }
    if (!output.trim()) throw new Error('La IA no devolvió texto utilizable.')
    applyInlineDiffPreview({
@@ -1701,17 +2590,27 @@ const runInlineCommand = useCallback(
     blockIndex,
     proposedText: output,
     kind: mode === 'selection' ? 'replace' : 'insert',
+    // Solo enviamos la subcadena cuando el usuario realmente seleccionó algo. En modo `inline`
+    // (Ctrl+K sin selección) `selectedText` viene undefined y queremos reemplazo de bloque.
+    ...(mode === 'selection' && selectedText && selectedText.trim()
+     ? { selectedSubstring: selectedText.trim() }
+     : {}),
    })
    setInlineComposer(null)
    setSelectionToolbar(null)
    setInlinePrompt('')
+   setInlineError(null)
   } catch (error) {
-   alert(error instanceof Error ? error.message : 'No se pudo generar el diff inline.')
+   const msg = error instanceof Error ? error.message : 'No se pudo generar el diff inline.'
+   setInlineError(msg)
   } finally {
    setInlineProcessing(false)
+   setInlineProcessingAction(null)
+   resetInlineStreamUi()
+   setInlinePhase('idle')
   }
  },
- [projectId, inlineDiffs.length, sections, sectionBlockDrafts, name, paperSize, applyInlineDiffPreview]
+ [projectId, inlineDiffs.length, sections, sectionBlockDrafts, name, paperSize, applyInlineDiffPreview, resetInlineStreamUi, updateInlinePreviewTarget]
 )
 
  if (loadError || project === null) {
@@ -1739,190 +2638,442 @@ const runInlineCommand = useCallback(
 const navActiveTab = hoveredSidebarTab ?? sidebarTab
 const navActiveIndex = Math.max(0, EDITOR_NAV_ITEMS.findIndex((item) => item.tab === navActiveTab))
 
- const menuBar: { id: string; label: string; items: string[] }[] = [
-  { id: 'archivo', label: 'Archivo', items: ['Nuevo', 'Abrir', 'Guardar', 'Guardar como', 'Exportar PDF', 'Imprimir', 'Cerrar'] },
-  { id: 'editar', label: 'Editar', items: ['Deshacer', 'Rehacer', 'Cortar', 'Copiar', 'Pegar', 'Pegar sin formato', 'Seleccionar todo', 'Buscar', 'Reemplazar'] },
-  { id: 'ver', label: 'Ver', items: ['Zoom', 'Regla', 'Cuadrícula', 'Panel de navegación', 'Modo lectura', 'Pantalla completa'] },
-  { id: 'insertar', label: 'Insertar', items: ['Imagen', 'Tabla', 'Enlace', 'Comentario', 'Nota al pie', 'Número de página', 'Encabezado', 'Pie de página', 'Salto de página', 'Forma', 'Gráfico', 'Ecuación'] },
-  { id: 'formato', label: 'Formato', items: ['Fuente', 'Párrafo', 'Listas', 'Tabulaciones', 'Bordes y sombreado', 'Columnas', 'Marca de agua'] },
-  { id: 'herramientas', label: 'Herramientas', items: ['Ortografía y gramática', 'Contar palabras', 'Idioma', 'Macros', 'Opciones'] },
-  { id: 'tabla', label: 'Tabla', items: ['Insertar tabla', 'Eliminar', 'Combinar celdas', 'Dividir celdas', 'Propiedades de tabla'] },
-  { id: 'ayuda', label: 'Ayuda', items: ['Centro de ayuda', 'Atajos', 'Soporte'] },
+ /**
+  * Barra de menús estilo Word con acciones REALES.
+  *
+  * Cada item lleva `action` (handler invocable) y opcionalmente `shortcut` (atajo de
+  * teclado mostrado a la derecha). Los items que no tienen implementación nativa en
+  * este editor web no aparecen en el menú — antes había placeholders ("Marcas de agua",
+  * "Macros", "Forma", etc.) que daban sensación de inacabado. Mejor mantener el menú
+  * limpio con lo que SÍ funciona.
+  */
+ type MenuItem = { label: string; action: () => void; shortcut?: string; divider?: boolean }
+ const menuBar: { id: string; label: string; items: MenuItem[] }[] = [
+  {
+   id: 'archivo', label: 'Archivo', items: [
+    { label: 'Nuevo proyecto', action: () => { router.push('/proyectos/nuevo') } },
+    { label: 'Abrir proyectos', action: () => { router.push('/proyectos') } },
+    { label: 'Guardar', shortcut: '⌘S', action: () => { openManualSaveConfirmation() } },
+    { label: 'Exportar PDF', action: () => { showMenuToast('Abriendo diálogo de exportación…', 'info'); setTimeout(() => window.print(), 80) } },
+    { label: 'Imprimir', shortcut: '⌘P', action: () => { window.print() } },
+    { label: 'Cerrar', action: () => { router.push('/proyectos') } },
+   ],
+  },
+  {
+   id: 'editar', label: 'Editar', items: [
+    { label: 'Deshacer', shortcut: '⌘Z', action: () => { if (!popUndo()) exec('undo') } },
+    { label: 'Rehacer', shortcut: '⇧⌘Z', action: () => { if (!popRedo()) exec('redo') } },
+    { label: 'Cortar', shortcut: '⌘X', action: () => exec('cut') },
+    { label: 'Copiar', shortcut: '⌘C', action: () => exec('copy') },
+    { label: 'Pegar', shortcut: '⌘V', action: () => { void handlePaste() } },
+    { label: 'Seleccionar todo', shortcut: '⌘A', action: () => exec('selectAll') },
+    { label: 'Buscar', shortcut: '⌘F', action: () => setFindReplaceOpen(true) },
+    { label: 'Reemplazar', shortcut: '⌘H', action: () => setFindReplaceOpen(true) },
+   ],
+  },
+  {
+   id: 'ver', label: 'Ver', items: [
+    { label: 'Modo borrador', action: () => setViewMode('borrador') },
+    { label: 'Modo diseño de impresión', action: () => setViewMode('diseño') },
+    { label: 'Modo lectura', action: () => setViewMode('lectura') },
+    { label: 'Panel de apartados', action: () => setSidebarTab('sections') },
+    { label: 'Análisis de documento', action: () => setSidebarTab('analysis') },
+    { label: 'Pantalla completa', shortcut: 'F11', action: () => toggleFullscreen() },
+    { label: showFormatMarks ? 'Ocultar marcas de formato' : 'Marcas de formato', action: () => setShowFormatMarks((v) => !v) },
+   ],
+  },
+  {
+   id: 'insertar', label: 'Insertar', items: [
+    { label: 'Enlace…', shortcut: '⌘K', action: () => insertHyperlink() },
+    { label: 'Imagen desde archivo…', action: () => insertImageFromFile() },
+    { label: 'Imagen desde URL…', action: () => insertImageFromUrl() },
+    { label: 'Tabla 3 × 3', action: () => insertBasicTable(3, 3) },
+    { label: 'Salto de página', action: () => insertPageBreak() },
+    { label: 'Línea horizontal', action: () => exec('insertHorizontalRule', undefined, 'content') },
+    { label: 'Nuevo apartado', action: () => addSection() },
+   ],
+  },
+  {
+   id: 'formato', label: 'Formato', items: [
+    { label: 'Negrita', shortcut: '⌘B', action: () => insertFormat('bold') },
+    { label: 'Cursiva', shortcut: '⌘I', action: () => insertFormat('italic') },
+    { label: 'Subrayado', shortcut: '⌘U', action: () => insertFormat('underline') },
+    { label: 'Tachado', action: () => insertFormat('strikeThrough') },
+    { label: 'Lista con viñetas', action: () => insertList(false) },
+    { label: 'Lista numerada', action: () => insertList(true) },
+    { label: 'Aumentar sangría', action: () => exec('indent', undefined, 'content') },
+    { label: 'Reducir sangría', action: () => exec('outdent', undefined, 'content') },
+    { label: 'Borrar formato', action: () => exec('removeFormat') },
+    { label: 'Aplicar plantilla APA', action: () => applyApaBase() },
+   ],
+  },
+  {
+   id: 'herramientas', label: 'Herramientas', items: [
+    {
+     label: 'Contar palabras',
+     action: () => {
+      const stats = countDocumentWords()
+      showMenuToast(`${stats.words.toLocaleString('es-CO')} palabras · ${stats.chars.toLocaleString('es-CO')} caracteres · ${stats.sections} secciones`, 'success')
+     },
+    },
+    { label: 'Chat con IA', shortcut: '⌘K', action: () => setSidebarTab('ai') },
+    { label: 'Análisis de documento', shortcut: '⇧⌘A', action: () => setSidebarTab('analysis') },
+    { label: 'Modo enfoque', action: () => setSidebarTab('templates') },
+   ],
+  },
+  {
+   id: 'tabla', label: 'Tabla', items: [
+    { label: 'Insertar 2 × 2', action: () => insertBasicTable(2, 2) },
+    { label: 'Insertar 3 × 3', action: () => insertBasicTable(3, 3) },
+    { label: 'Insertar 4 × 4', action: () => insertBasicTable(4, 4) },
+   ],
+  },
+  {
+   id: 'ayuda', label: 'Ayuda', items: [
+    {
+     label: 'Atajos de teclado',
+     action: () => {
+      showMenuToast('⌘S Guardar · ⌘F Buscar · ⌘K Chat IA · ⇧⌘A Análisis · ⌘Z Deshacer · ⌘B/I/U Formato', 'info')
+     },
+    },
+    { label: 'Acerca de Wordy', action: () => showMenuToast('Wordy — Editor PBM con IA. Versión web.', 'info') },
+   ],
+  },
  ]
 
 return (
-<div className="grid-paper-bg flex h-screen flex-col overflow-hidden font-poppins text-[#323130]">
-   {/* Barra título */}
-  <header className="sticky top-0 z-40 flex h-11 shrink-0 items-center gap-2 border-b border-[#D1D1D1]/80 bg-gradient-to-r from-[#F8FAFD] via-[#F3F6FC] to-[#EDF3FB] px-2 shadow-[0_6px_24px_-18px_rgba(24,90,189,0.55)] backdrop-blur sm:h-12 sm:px-3">
+<div
+ className={cn(
+  'grid-paper-bg flex h-screen flex-col overflow-hidden font-poppins text-[#323130]',
+  showFormatMarks && 'wordy-format-marks'
+ )}
+>
+   {/* Barra título.
+    *
+    * Diseño compacto: la mayoría de selects de formato del documento (tamaño de página,
+    * interlineado, espacio párrafo, modo de vista) se consolidan en un único popover
+    * "Diseño" para reducir ruido visual. Lo que queda en la barra: navegación, nombre
+    * del proyecto, menú clásico (xl+), badge de plantilla (sutil), status, popover
+    * de diseño, estado de guardado.
+    */}
+  <header className="sticky top-0 z-40 flex h-11 shrink-0 items-center gap-1.5 border-b border-[#E5E7EB] bg-gradient-to-r from-[#FAFBFC] via-[#F5F7FA] to-[#EFF3F8] px-2 shadow-[0_1px_0_rgba(15,23,42,0.04),0_6px_20px_-18px_rgba(24,90,189,0.45)] backdrop-blur sm:h-12 sm:px-3 sm:gap-2">
+    {/* Volver al listado de proyectos */}
     <Link
      href="/proyectos"
      onClick={(e) => {
       void saveAndGoHome(e)
      }}
-     className="rounded p-1.5 text-[#605E5C] hover:bg-black/[0.05]"
+     className="rounded-md p-1.5 text-[#475569] transition hover:bg-white hover:text-[#0F172A]"
+     title="Volver a proyectos"
     >
-     <ChevronLeft className="h-5 w-5" />
+     <ChevronLeft className="h-4 w-4" />
     </Link>
+
+    {/* Nombre del proyecto — ocupa todo el espacio remanente */}
     <input
      value={name}
      onChange={(e) => {
       setName(e.target.value)
       markDirty()
      }}
-     className="min-w-0 flex-1 truncate border-0 bg-transparent text-sm font-semibold outline-none sm:text-base"
+     placeholder="Nombre del proyecto"
+     className="min-w-0 flex-1 truncate border-0 bg-transparent text-sm font-semibold text-[#0F172A] outline-none placeholder:text-[#94A3B8] focus:placeholder:text-[#CBD5E1] sm:text-[15px]"
     />
-   <div data-menubar-root className="relative ml-1 hidden items-center gap-0.5 xl:flex">
-    {menuBar.map((m) => (
-     <button
-      key={m.id}
-      type="button"
-      onClick={() => setOpenMenu((cur) => (cur === m.id ? null : m.id))}
+
+    {/* Divider sutil entre identidad del proyecto y barra de menús */}
+    <span aria-hidden className="hidden h-5 w-px shrink-0 bg-[#CBD5E1]/50 xl:block" />
+
+    {/* Barra de menús estilo Word (solo xl+).
+     *
+     * Cada item es un wrapper `relative` con su propio dropdown anclado a `left-0 top-full`,
+     * así el menú aparece SIEMPRE debajo del botón que lo abrió. Antes había un único dropdown
+     * con `absolute right-0` en el contenedor raíz, lo que lo dejaba clavado al extremo derecho
+     * de la barra de menús (visible en el bug: abrir "Archivo" desplegaba el menú bajo
+     * "Formato/Herramientas" en vez de bajo "Archivo").
+     */}
+   <div data-menubar-root className="hidden items-center gap-0 xl:flex">
+    {menuBar.map((m, index) => {
+     // Los últimos 3 menús (Herramientas, Tabla, Ayuda) anclan su dropdown a la derecha
+     // del botón para que no se salga del viewport al extenderse 220px a la derecha.
+     const alignRight = index >= menuBar.length - 3
+     return (
+      <div key={m.id} className="relative">
+       <button
+        type="button"
+        onClick={() => setOpenMenu((cur) => (cur === m.id ? null : m.id))}
+        className={cn(
+         'rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+         openMenu === m.id
+          ? 'bg-white text-[#185ABD] shadow-sm ring-1 ring-[#185ABD]/15'
+          : 'text-[#64748B] hover:bg-white/80 hover:text-[#0F172A]'
+        )}
+       >
+        {m.label}
+       </button>
+       <AnimatePresence>
+        {openMenu === m.id && (
+         <motion.div
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 4 }}
+          transition={{ duration: 0.14 }}
+          className={cn(
+           'absolute top-[calc(100%+4px)] z-50 max-h-[260px] w-[220px] overflow-y-auto rounded-lg border border-[#E5E7EB] bg-white p-1 shadow-xl',
+           alignRight ? 'right-0' : 'left-0'
+          )}
+         >
+          {m.items.map((item) => (
+           <button
+            key={item.label}
+            type="button"
+            onClick={() => {
+             setOpenMenu(null)
+             // Pequeño delay para que el click sobre el dropdown no afecte la selección/focus
+             // del editor antes de que la acción corra (ej. cut/copy/exec).
+             setTimeout(() => {
+              try { item.action() } catch (err) { console.error('Menu action failed:', err) }
+             }, 0)
+            }}
+            className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-xs text-[#334155] transition-colors hover:bg-[#F1F5F9]"
+           >
+            <span className="truncate">{item.label}</span>
+            {item.shortcut && (
+             <span className="shrink-0 font-mono text-[10px] text-[#94A3B8]">{item.shortcut}</span>
+            )}
+           </button>
+          ))}
+         </motion.div>
+        )}
+       </AnimatePresence>
+      </div>
+     )
+    })}
+   </div>
+
+    {/* Divider sutil entre menús y estado */}
+    <span aria-hidden className="hidden h-5 w-px shrink-0 bg-[#CBD5E1]/50 lg:block" />
+
+    {/* Plantilla activa — chip discreto, solo en pantallas amplias */}
+    <div className="hidden items-center gap-1.5 rounded-full bg-white/70 px-2.5 py-0.5 text-[10.5px] font-medium text-[#64748B] ring-1 ring-[#E2E8F0] lg:flex">
+     <CircleDot className="h-3 w-3 text-[#185ABD]" />
+     <span className="max-w-[120px] truncate">
+      {WORD_TEMPLATE_CARDS.find((c) => c.id === template)?.name ?? 'Plantilla'}
+     </span>
+    </div>
+
+    {/* Status del proyecto — pill con color contextual */}
+    <div className="relative shrink-0">
+     <select
+      value={status}
+      onChange={(e) => {
+       setStatus(e.target.value as ProjectStatus)
+       markDirty()
+      }}
       className={cn(
-       'rounded px-2 py-1 text-[11px] font-semibold transition-all hover:bg-white hover:text-[#323130]',
-       openMenu === m.id ? 'bg-white text-[#185ABD] shadow-sm' : 'text-[#605E5C]'
+       'appearance-none rounded-full border-0 px-2.5 py-0.5 pr-6 text-[10.5px] font-semibold focus:outline-none focus:ring-2 focus:ring-offset-1',
+       status === 'draft' && 'bg-amber-50 text-amber-800 ring-1 ring-amber-200 focus:ring-amber-400',
+       status === 'review' && 'bg-sky-50 text-sky-800 ring-1 ring-sky-200 focus:ring-sky-400',
+       status === 'ready' && 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200 focus:ring-emerald-400'
       )}
      >
-      {m.label}
-     </button>
-    ))}
-    <AnimatePresence>
-     {openMenu && (
-      <motion.div
-       initial={{ opacity: 0, y: 6 }}
-       animate={{ opacity: 1, y: 0 }}
-       exit={{ opacity: 0, y: 6 }}
-       transition={{ duration: 0.15 }}
-       className="absolute right-0 top-[calc(100%+4px)] z-50 max-h-[260px] w-[260px] overflow-y-auto rounded-md border border-[#D1D1D1] bg-white p-1 shadow-lg"
-      >
-       {menuBar.find((m) => m.id === openMenu)?.items.map((item) => (
-        <button
-         key={item}
-         type="button"
-         onClick={() => setOpenMenu(null)}
-         className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-xs text-[#323130] hover:bg-[#F3F3F3]"
-        >
-         {item}
-         <ChevronRight className="h-3 w-3 text-[#8A8886]" />
-        </button>
-       ))}
-      </motion.div>
-     )}
-    </AnimatePresence>
-   </div>
-    <div className="hidden items-center gap-1 text-xs text-[#605E5C] lg:flex">
-     <CircleDot className="h-3.5 w-3.5 text-primary" />
-     {WORD_TEMPLATE_CARDS.find((c) => c.id === template)?.name}
+      {PROJECT_STATUSES.map((s) => (
+       <option key={s} value={s}>
+        {STATUS_LABEL[s]}
+       </option>
+      ))}
+     </select>
+     <ChevronDown
+      className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-current opacity-60"
+      aria-hidden
+     />
     </div>
-    <select
-     value={status}
-     onChange={(e) => {
-      setStatus(e.target.value as ProjectStatus)
-      markDirty()
-     }}
-     className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
-    >
-     {PROJECT_STATUSES.map((s) => (
-      <option key={s} value={s}>
-       {STATUS_LABEL[s]}
-      </option>
-     ))}
-    </select>
-    <select
-     value={paperSize}
-     onChange={(e) => {
-      setPaperSize(e.target.value as PaperSizeId)
-      scheduleRepagination('paperSize')
-     }}
-     className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
-     title="Tamaño de página"
-    >
-     {Object.entries(PAPER_SIZES).map(([id, cfg]) => (
-      <option key={id} value={id}>
-       {cfg.label}
-      </option>
-     ))}
-    </select>
-   <select
-    value={lineHeight}
-    onChange={(e) => {
-     setLineHeight(e.target.value as '1' | '1.5' | '1.75' | '2')
-     scheduleRepagination('style')
-    }}
-    className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
-    title="Interlineado"
-   >
-    <option value="1">Interlineado 1.0</option>
-    <option value="1.5">Interlineado 1.5</option>
-    <option value="1.75">Interlineado 1.75</option>
-    <option value="2">Interlineado 2.0</option>
-   </select>
-   <select
-    value={paragraphGap}
-    onChange={(e) => {
-     setParagraphGap(e.target.value as ParagraphGapSize)
-     scheduleRepagination('style')
-    }}
-    className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
-    title="Espaciado entre párrafos"
-   >
-    <option value="S">Espacio párrafo S</option>
-    <option value="M">Espacio párrafo M</option>
-    <option value="L">Espacio párrafo L</option>
-    <option value="XL">Espacio párrafo XL</option>
-   </select>
-   <select
-    value={viewMode}
-    onChange={(e) => setViewMode(e.target.value as ViewMode)}
-    className="max-w-[7rem] rounded border border-[#D1D1D1] bg-white px-1.5 py-1 text-[11px] font-semibold sm:max-w-none sm:text-xs"
-    title="Modo de vista"
-   >
-    <option value="borrador">Borrador</option>
-    <option value="diseño">Diseño de impresión</option>
-    <option value="lectura">Lectura</option>
-   </select>
+
+    {/* Botón "Diseño" — popover único que reemplaza los 4 selects de formato del documento */}
+    <div data-document-design-root className="relative">
+     <button
+      type="button"
+      onClick={() => setDocumentDesignOpen((v) => !v)}
+      className={cn(
+       'flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-2.5 py-1 text-[10.5px] font-semibold transition-colors',
+       documentDesignOpen
+        ? 'border-[#185ABD]/40 bg-[#EFF6FF] text-[#185ABD]'
+        : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+      )}
+      title="Ajustes de diseño del documento"
+     >
+      <Columns2 className="h-3 w-3" />
+      <span className="hidden sm:inline">Diseño</span>
+      <ChevronDown className="h-3 w-3" />
+     </button>
+     <AnimatePresence>
+      {documentDesignOpen && (
+       <motion.div
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 4 }}
+        transition={{ duration: 0.14 }}
+        className="absolute right-0 top-[calc(100%+4px)] z-50 w-[280px] rounded-lg border border-[#E5E7EB] bg-white p-3 shadow-xl"
+        onMouseDown={(e) => e.stopPropagation()}
+       >
+        {/* Sección: Tamaño de página */}
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+         Tamaño de página
+        </p>
+        <div className="mb-3 grid grid-cols-3 gap-1">
+         {Object.entries(PAPER_SIZES).map(([id, cfg]) => (
+          <button
+           key={id}
+           type="button"
+           onClick={() => {
+            setPaperSize(id as PaperSizeId)
+            scheduleRepagination('paperSize')
+           }}
+           className={cn(
+            'rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors',
+            paperSize === id
+             ? 'border-[#185ABD] bg-[#EFF6FF] text-[#185ABD]'
+             : 'border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F8FAFC]'
+           )}
+          >
+           {cfg.label}
+          </button>
+         ))}
+        </div>
+
+        {/* Sección: Interlineado */}
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+         Interlineado
+        </p>
+        <div className="mb-3 grid grid-cols-4 gap-1">
+         {(['1', '1.5', '1.75', '2'] as const).map((lh) => (
+          <button
+           key={lh}
+           type="button"
+           onClick={() => {
+            setLineHeight(lh)
+            scheduleRepagination('style')
+           }}
+           className={cn(
+            'rounded-md border px-2 py-1.5 text-[11px] font-medium tabular-nums transition-colors',
+            lineHeight === lh
+             ? 'border-[#185ABD] bg-[#EFF6FF] text-[#185ABD]'
+             : 'border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F8FAFC]'
+           )}
+          >
+           {lh}
+          </button>
+         ))}
+        </div>
+
+        {/* Sección: Espacio entre párrafos */}
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+         Espacio entre párrafos
+        </p>
+        <div className="mb-3 grid grid-cols-4 gap-1">
+         {(['S', 'M', 'L', 'XL'] as const).map((g) => (
+          <button
+           key={g}
+           type="button"
+           onClick={() => {
+            setParagraphGap(g)
+            scheduleRepagination('style')
+           }}
+           className={cn(
+            'rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors',
+            paragraphGap === g
+             ? 'border-[#185ABD] bg-[#EFF6FF] text-[#185ABD]'
+             : 'border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F8FAFC]'
+           )}
+          >
+           {g}
+          </button>
+         ))}
+        </div>
+
+        {/* Sección: Modo de vista */}
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+         Modo de vista
+        </p>
+        <div className="grid grid-cols-3 gap-1">
+         {(
+          [
+           { id: 'borrador', label: 'Borrador' },
+           { id: 'diseño', label: 'Diseño' },
+           { id: 'lectura', label: 'Lectura' },
+          ] as const
+         ).map((vm) => (
+          <button
+           key={vm.id}
+           type="button"
+           onClick={() => setViewMode(vm.id as ViewMode)}
+           className={cn(
+            'rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors',
+            viewMode === vm.id
+             ? 'border-[#185ABD] bg-[#EFF6FF] text-[#185ABD]'
+             : 'border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F8FAFC]'
+           )}
+          >
+           {vm.label}
+          </button>
+         ))}
+        </div>
+       </motion.div>
+      )}
+     </AnimatePresence>
+    </div>
+
+    {/* Estado de guardado — pill compacto con color contextual */}
     <div
-     className="flex shrink-0 items-center gap-1.5 rounded border border-[#E1DFDD] bg-white/90 px-2 py-1 text-[10px] font-semibold text-[#605E5C] sm:gap-2 sm:px-3 sm:text-xs"
-     title="El documento se guarda solo en este dispositivo"
+     className={cn(
+      'flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ring-1',
+      saveState === 'saving' && 'bg-sky-50 text-sky-800 ring-sky-200',
+      saveState === 'saved' && 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+      saveState === 'error' && 'bg-red-50 text-red-800 ring-red-200',
+      saveState === 'idle' && (dirty ? 'bg-amber-50 text-amber-800 ring-amber-200' : 'bg-emerald-50 text-emerald-800 ring-emerald-200')
+     )}
+     title="Guardado local"
     >
     <AnimatePresence mode="wait" initial={false}>
      <motion.span
-      key={saveState}
-      initial={{ opacity: 0, y: 4 }}
+      key={`${saveState}-${dirty}`}
+      initial={{ opacity: 0, y: 3 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -4 }}
-      transition={{ duration: 0.18 }}
-      className="flex items-center gap-1.5"
+      exit={{ opacity: 0, y: -3 }}
+      transition={{ duration: 0.16 }}
+      className="flex items-center gap-1"
      >
       {saveState === 'saving' && (
        <>
-        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
-        <span className="hidden sm:inline">Guardando…</span>
+        <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+        <span className="hidden sm:inline">Guardando</span>
        </>
       )}
       {saveState === 'saved' && (
        <>
-        <Save className="h-3.5 w-3.5 shrink-0 text-primary" />
+        <Save className="h-3 w-3 shrink-0" />
         <span className="hidden sm:inline">Guardado</span>
        </>
       )}
       {saveState === 'error' && (
        <>
-        <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />
-        <span className="text-red-600">Error</span>
+        <AlertCircle className="h-3 w-3 shrink-0" />
+        <span>Error</span>
        </>
       )}
       {saveState === 'idle' && (
        <>
-        <CheckCircle2 className={cn('h-3.5 w-3.5 shrink-0', dirty ? 'text-amber-600' : 'text-emerald-600')} />
-        <span className="max-w-[7rem] truncate sm:max-w-none">{dirty ? 'Pendiente…' : 'Listo'}</span>
+        <CheckCircle2 className="h-3 w-3 shrink-0" />
+        <span className="hidden sm:inline">{dirty ? 'Pendiente' : 'Listo'}</span>
        </>
       )}
      </motion.span>
     </AnimatePresence>
     </div>
+
+    {/* AI banner — chip de notificación más sutil */}
     {ribbonAiBanner && (
      <div
-      className="mx-2 hidden max-w-[200px] truncate rounded-xl border border-emerald-100 bg-emerald-50/95 px-2.5 py-1 text-[10px] font-bold text-emerald-900 shadow-sm sm:inline-block sm:max-w-[min(380px,calc(100vw-560px))] sm:truncate"
+      className="ml-1 hidden max-w-[200px] truncate rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-medium text-emerald-800 ring-1 ring-emerald-200 sm:inline-block sm:max-w-[min(320px,calc(100vw-680px))]"
       role="status"
       title={ribbonAiBanner}
      >
@@ -1930,6 +3081,40 @@ return (
      </div>
     )}
    </header>
+
+  {/* Toast transitorio para acciones del menú (Archivo/Ver/Herramientas…). Se ancla a la barra
+   *  de menús y se autodescarta a los 3s. Visualmente discreto, no bloquea la edición. */}
+  <AnimatePresence>
+   {menuToast && (
+    <motion.div
+     key="menu-toast"
+     initial={{ opacity: 0, y: -10, scale: 0.96 }}
+     animate={{ opacity: 1, y: 0, scale: 1 }}
+     exit={{ opacity: 0, y: -10, scale: 0.96 }}
+     transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+     className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2"
+    >
+     <div
+      className={cn(
+       'pointer-events-auto flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-lg backdrop-blur',
+       menuToast.kind === 'success' && 'border-emerald-200 bg-emerald-50/95 text-emerald-700',
+       menuToast.kind === 'warn' && 'border-amber-200 bg-amber-50/95 text-amber-700',
+       menuToast.kind === 'info' && 'border-slate-200 bg-white/95 text-slate-700'
+      )}
+     >
+      <span>{menuToast.text}</span>
+      <button
+       type="button"
+       onClick={() => setMenuToast(null)}
+       className="rounded-full text-[10px] text-current/60 transition-opacity hover:opacity-100"
+       aria-label="Cerrar aviso"
+      >
+       ✕
+      </button>
+     </div>
+    </motion.div>
+   )}
+  </AnimatePresence>
 
   <AnimatePresence>
    {manualSaveToast !== 'hidden' && (
@@ -2027,26 +3212,69 @@ return (
       }}
      >
      <div className="flex items-start gap-1 border-r border-[#E1DFDD] pr-2 sm:pr-3">
-      <button type="button" className={ribbonBtn} title="Deshacer" onClick={() => exec('undo')}><Undo2 className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Rehacer" onClick={() => exec('redo')}><Redo2 className="h-4 w-4" /></button>
+      <button
+       type="button"
+       className={ribbonBtn}
+       title="Deshacer (⌘Z / Ctrl+Z)"
+       onClick={() => {
+        // Prioriza snapshots propios (cambios lógicos como AI accept); si no hay, intenta el undo
+        // del contenteditable activo.
+        if (!popUndo()) exec('undo')
+       }}
+      >
+       <Undo2 className="h-4 w-4" />
+      </button>
+      <button
+       type="button"
+       className={ribbonBtn}
+       title="Rehacer (⇧⌘Z / Ctrl+Y)"
+       onClick={() => {
+        if (!popRedo()) exec('redo')
+       }}
+      >
+       <Redo2 className="h-4 w-4" />
+      </button>
      </div>
 
      <div className="flex items-start gap-1 border-r border-[#E1DFDD] pr-2 sm:pr-3">
-      <button type="button" className={ribbonBtn} title="Pegar"><ClipboardPaste className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Pegar (⌘V / Ctrl+V)" onClick={handlePaste}><ClipboardPaste className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Cortar" onClick={() => exec('cut')}><Scissors className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Copiar" onClick={() => exec('copy')}><Copy className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Copiar formato"><PaintBucket className="h-4 w-4" /></button>
+      <button
+       type="button"
+       className={cn(ribbonBtn, formatPainterArmed && 'border-[#93C5FD] bg-[#EFF6FF] ring-1 ring-[#93C5FD]/60')}
+       title={formatPainterArmed ? 'Selecciona el texto destino para aplicar el formato copiado' : 'Copiar formato'}
+       onClick={() => {
+        if (formatPainterArmed) {
+         applyCapturedFormatting()
+        } else {
+         captureFormatting()
+        }
+       }}
+      >
+       <PaintBucket className="h-4 w-4" />
+      </button>
      </div>
 
      <div className="flex items-start gap-1 border-r border-[#E1DFDD] pr-2 sm:pr-3">
       <select className="h-9 rounded border border-[#D1D1D1] bg-white px-2 text-xs" onChange={(e) => applyFontName(e.target.value)} value={fontFamily}>
        <option>Arial</option><option>Times New Roman</option><option>Calibri</option><option>Georgia</option><option>Verdana</option>
       </select>
-      <select className="h-9 rounded border border-[#D1D1D1] bg-white px-1 text-xs" onChange={(e) => applyFontSize(e.target.value)} value={fontSizePt <= 10 ? '2' : fontSizePt <= 12 ? '3' : fontSizePt <= 14 ? '4' : '5'}>
-       <option value="2">10</option><option value="3">12</option><option value="4">14</option><option value="5">18</option>
+      <select
+       className="h-9 rounded border border-[#D1D1D1] bg-white px-1 text-xs"
+       onChange={(e) => applyFontSize(e.target.value)}
+       value={fontSizePtToBucket(fontSizePt)}
+      >
+       <option value="1">8</option>
+       <option value="2">10</option>
+       <option value="3">12</option>
+       <option value="4">14</option>
+       <option value="5">18</option>
+       <option value="6">24</option>
+       <option value="7">32</option>
       </select>
-      <button type="button" className={ribbonBtn} title="Aumentar tamaño"><Type className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Reducir tamaño"><TextCursorInput className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Aumentar tamaño" onClick={() => stepFontSize(1)}><Type className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Reducir tamaño" onClick={() => stepFontSize(-1)}><TextCursorInput className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Borrar formato" onClick={() => exec('removeFormat')}><Eraser className="h-4 w-4" /></button>
       <button type="button" className={cn(ribbonBtn, formatState.bold && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Negrita" onClick={() => insertFormat('bold')}><Bold className="h-4 w-4" /></button>
       <button type="button" className={cn(ribbonBtn, formatState.italic && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Cursiva" onClick={() => insertFormat('italic')}><Italic className="h-4 w-4" /></button>
@@ -2054,44 +3282,322 @@ return (
       <button type="button" className={cn(ribbonBtn, formatState.strikeThrough && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Tachado" onClick={() => insertFormat('strikeThrough')}><Strikethrough className="h-4 w-4" /></button>
       <button type="button" className={cn(ribbonBtn, formatState.subscript && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Subíndice" onClick={() => insertFormat('subscript')}><Subscript className="h-4 w-4" /></button>
       <button type="button" className={cn(ribbonBtn, formatState.superscript && 'border-[#93C5FD] bg-[#EFF6FF]')} title="Superíndice" onClick={() => insertFormat('superscript')}><Superscript className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Color de texto"><Palette className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Resaltado"><Highlighter className="h-4 w-4" /></button>
+      {/* Color de texto */}
+      <div className="relative">
+       <div className="flex items-stretch">
+        <button
+         type="button"
+         className={cn(ribbonBtn, 'pr-1')}
+         title="Aplicar color"
+         onClick={() => applyTextColor(textColor)}
+        >
+         <div className="flex flex-col items-center justify-center gap-0.5">
+          <Palette className="h-4 w-4" />
+          <span className="block h-1 w-4 rounded-sm" style={{ background: textColor }} />
+         </div>
+        </button>
+        <button
+         type="button"
+         className={cn(ribbonBtn, 'min-w-[1.25rem] px-1')}
+         title="Elegir color de texto"
+         onClick={() => setRibbonPopover((cur) => (cur === 'textColor' ? null : 'textColor'))}
+        >
+         <ChevronDown className="h-3 w-3" />
+        </button>
+       </div>
+       {ribbonPopover === 'textColor' && (
+        <ColorPickerPopover
+         label="Color de texto"
+         current={textColor}
+         onPick={(c) => { applyTextColor(c); setRibbonPopover(null) }}
+         onClose={() => setRibbonPopover(null)}
+         onClear={() => { applyTextColor('#000000'); setRibbonPopover(null) }}
+        />
+       )}
+      </div>
+      {/* Resaltado */}
+      <div className="relative">
+       <div className="flex items-stretch">
+        <button
+         type="button"
+         className={cn(ribbonBtn, 'pr-1')}
+         title="Aplicar resaltado"
+         onClick={() => applyHighlight(highlightColor)}
+        >
+         <div className="flex flex-col items-center justify-center gap-0.5">
+          <Highlighter className="h-4 w-4" />
+          <span className="block h-1 w-4 rounded-sm" style={{ background: highlightColor }} />
+         </div>
+        </button>
+        <button
+         type="button"
+         className={cn(ribbonBtn, 'min-w-[1.25rem] px-1')}
+         title="Elegir color de resaltado"
+         onClick={() => setRibbonPopover((cur) => (cur === 'highlight' ? null : 'highlight'))}
+        >
+         <ChevronDown className="h-3 w-3" />
+        </button>
+       </div>
+       {ribbonPopover === 'highlight' && (
+        <ColorPickerPopover
+         label="Resaltado"
+         current={highlightColor}
+         onPick={(c) => { applyHighlight(c); setRibbonPopover(null) }}
+         onClose={() => setRibbonPopover(null)}
+         onClear={() => { applyHighlight('transparent'); setRibbonPopover(null) }}
+        />
+       )}
+      </div>
      </div>
 
      <div className="flex items-start gap-1 border-r border-[#E1DFDD] pr-2 sm:pr-3">
       <button type="button" className={ribbonBtn} title="Viñetas" onClick={() => insertList(false)}><List className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Numeración" onClick={() => insertList(true)}><ListOrdered className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Multinivel"><ListChecks className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Multinivel" onClick={insertMultilevelList}><ListChecks className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Disminuir sangría" onClick={() => exec('outdent')}><IndentDecrease className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Aumentar sangría" onClick={() => exec('indent')}><IndentIncrease className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Ordenar"><ArrowDownWideNarrow className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Marcas de formato"><Pilcrow className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Ordenar selección alfabéticamente" onClick={sortSelection}><ArrowDownWideNarrow className="h-4 w-4" /></button>
+      <button
+       type="button"
+       className={cn(ribbonBtn, showFormatMarks && 'border-[#93C5FD] bg-[#EFF6FF]')}
+       title="Marcas de formato"
+       onClick={() => setShowFormatMarks((v) => !v)}
+      >
+       <Pilcrow className="h-4 w-4" />
+      </button>
       <button type="button" className={ribbonBtn} title="Alinear izquierda" onClick={() => exec('justifyLeft')}><AlignLeft className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Centrar" onClick={() => exec('justifyCenter')}><AlignCenter className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Alinear derecha" onClick={() => exec('justifyRight')}><AlignRight className="h-4 w-4" /></button>
       <button type="button" className={ribbonBtn} title="Justificar" onClick={() => exec('justifyFull', undefined, 'style')}><AlignJustify className="h-4 w-4" /></button>
       <select className="h-9 rounded border border-[#D1D1D1] bg-white px-1 text-xs" value={lineHeight} onChange={(e) => { setLineHeight(e.target.value as '1' | '1.5' | '1.75' | '2'); scheduleRepagination('style') }}><option value="1">1.0</option><option value="1.5">1.5</option><option value="1.75">1.75</option><option value="2">2.0</option></select>
-      <button type="button" className={ribbonBtn} title="Sombreado"><PaintBucket className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Bordes"><Table className="h-4 w-4" /></button>
+      {/* Sombreado */}
+      <div className="relative">
+       <button
+        type="button"
+        className={ribbonBtn}
+        title="Sombreado"
+        onClick={() => setRibbonPopover((cur) => (cur === 'shading' ? null : 'shading'))}
+       >
+        <PaintBucket className="h-4 w-4" />
+       </button>
+       {ribbonPopover === 'shading' && (
+        <ColorPickerPopover
+         label="Sombreado de párrafo"
+         current="#F1F5F9"
+         onPick={(c) => { applyParagraphShading(c); setRibbonPopover(null) }}
+         onClose={() => setRibbonPopover(null)}
+         onClear={() => { applyParagraphShading(null); setRibbonPopover(null) }}
+        />
+       )}
+      </div>
+      {/* Bordes */}
+      <div className="relative">
+       <button
+        type="button"
+        className={ribbonBtn}
+        title="Bordes"
+        onClick={() => setRibbonPopover((cur) => (cur === 'borders' ? null : 'borders'))}
+       >
+        <Table className="h-4 w-4" />
+       </button>
+       {ribbonPopover === 'borders' && (
+        <div
+         className="absolute left-0 top-full z-50 mt-1 w-44 rounded-md border border-[#D1D1D1] bg-white p-1 shadow-lg"
+         onMouseDown={(e) => e.preventDefault()}
+        >
+         {[
+          { id: 'bottom' as const, label: 'Borde inferior' },
+          { id: 'top' as const, label: 'Borde superior' },
+          { id: 'all' as const, label: 'Marco completo' },
+          { id: 'none' as const, label: 'Sin borde' },
+         ].map((opt) => (
+          <button
+           key={opt.id}
+           type="button"
+           className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-xs hover:bg-[#F3F2F1]"
+           onClick={() => { applyParagraphBorder(opt.id); setRibbonPopover(null) }}
+          >
+           <span>{opt.label}</span>
+          </button>
+         ))}
+        </div>
+       )}
+      </div>
      </div>
 
      <div className="flex items-start gap-1 border-r border-[#E1DFDD] pr-2 sm:pr-3">
-      <button type="button" className={ribbonBtn} title="Normal" onClick={() => exec('formatBlock', 'p')}><Text className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Título 2" onClick={insertHeading}><Heading2 className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Título 3" onClick={() => exec('formatBlock', 'h3')}><Heading3 className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Cambiar estilos"><Columns2 className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Aplicar base APA" onClick={applyApaBase}><Text className="h-4 w-4" /></button>
+      {/* Dropdown de estilo de párrafo: "Normal", "Título 1-3", "Cita", "Código" */}
+      <div className="relative">
+       <button
+        type="button"
+        className={cn(
+         'flex h-9 items-center gap-1.5 rounded border border-[#D1D1D1] bg-white px-3 text-xs text-[#323130] hover:bg-[#F3F2F1]'
+        )}
+        title="Estilo de párrafo"
+        onClick={() => setRibbonPopover((cur) => (cur === 'paragraphStyle' ? null : 'paragraphStyle'))}
+       >
+        <span className="min-w-[5.5rem] text-left">
+         {PARAGRAPH_STYLE_LABELS[activeParagraphStyle] ?? 'Normal'}
+        </span>
+        <ChevronDown className="h-3 w-3" />
+       </button>
+       {ribbonPopover === 'paragraphStyle' && (
+        <div
+         className="absolute left-0 top-full z-50 mt-1 w-56 rounded-md border border-[#D1D1D1] bg-white p-1 shadow-lg"
+         onMouseDown={(e) => e.preventDefault()}
+        >
+         {(['normal', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'pre'] as const).map((style) => (
+          <button
+           key={style}
+           type="button"
+           className={cn(
+            'flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-xs hover:bg-[#F3F2F1]',
+            activeParagraphStyle === style && 'bg-[#EFF6FF] text-[#185ABD]'
+           )}
+           onClick={() => { applyParagraphStyle(style); setRibbonPopover(null) }}
+          >
+           <span
+            className={cn(
+             style === 'h1' && 'text-base font-semibold',
+             style === 'h2' && 'text-sm font-semibold',
+             style === 'h3' && 'font-semibold',
+             style === 'h4' && 'font-medium',
+             style === 'blockquote' && 'italic text-[#525252]',
+             style === 'pre' && 'font-mono'
+            )}
+           >
+            {PARAGRAPH_STYLE_LABELS[style]}
+           </span>
+           {activeParagraphStyle === style && <Check className="h-3 w-3" />}
+          </button>
+         ))}
+        </div>
+       )}
+      </div>
+      <button type="button" className={ribbonBtn} title="Título 2 rápido" onClick={insertHeading}><Heading2 className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Título 3 rápido" onClick={() => exec('formatBlock', 'h3')}><Heading3 className="h-4 w-4" /></button>
+      <button type="button" className={ribbonBtn} title="Aplicar base APA" onClick={applyApaBase}><Columns2 className="h-4 w-4" /></button>
      </div>
 
      <div className="flex items-start gap-1">
-      <button type="button" className={ribbonBtn} title="Buscar"><Search className="h-4 w-4" /></button>
-      <button type="button" className={ribbonBtn} title="Reemplazar"><Replace className="h-4 w-4" /></button>
+      <button
+       type="button"
+       className={cn(ribbonBtn, findReplaceOpen && 'border-[#93C5FD] bg-[#EFF6FF]')}
+       title="Buscar (⌘F / Ctrl+F)"
+       onClick={() => setFindReplaceOpen((v) => !v)}
+      >
+       <Search className="h-4 w-4" />
+      </button>
+      <button
+       type="button"
+       className={cn(ribbonBtn, findReplaceOpen && 'border-[#93C5FD] bg-[#EFF6FF]')}
+       title="Reemplazar (⌘H / Ctrl+H)"
+       onClick={() => setFindReplaceOpen(true)}
+      >
+       <Replace className="h-4 w-4" />
+      </button>
       <button type="button" className={ribbonBtn} title="Seleccionar todo" onClick={() => exec('selectAll')}><FileSearch className="h-4 w-4" /></button>
      </div>
      </div>
     </div>
    </div>
   </div>
+  )}
+
+  {/* Panel flotante Buscar/Reemplazar, anclado debajo de la ribbon. */}
+  {findReplaceOpen && (
+   <div className="pointer-events-none fixed right-4 top-[6.5rem] z-50 flex justify-end sm:top-[7rem]">
+    <div
+     className="pointer-events-auto w-[320px] rounded-md border border-[#D1D1D1] bg-white p-3 shadow-xl wordy-toolbar-pop"
+     onMouseDown={(e) => e.stopPropagation()}
+    >
+     <div className="mb-2 flex items-center justify-between">
+      <span className="text-xs font-semibold text-[#323130]">Buscar y reemplazar</span>
+      <button
+       type="button"
+       className="rounded p-1 text-[#605E5C] hover:bg-[#F3F2F1]"
+       onClick={() => {
+        setFindReplaceOpen(false)
+        setFindMatchCount(null)
+        // Limpiar resaltados al cerrar.
+        const editor = resolveRibbonExecEditor()
+        if (editor) {
+         const prevMarks = (editor as HTMLElement).querySelectorAll('mark.wordy-find-hit')
+         prevMarks.forEach((m) => {
+          const parent = m.parentNode
+          while (m.firstChild) parent?.insertBefore(m.firstChild, m)
+          parent?.removeChild(m)
+         })
+         ;(editor as HTMLElement).normalize()
+        }
+       }}
+       title="Cerrar"
+      >
+       <X className="h-3.5 w-3.5" />
+      </button>
+     </div>
+     <div className="space-y-2">
+      <div>
+       <label className="mb-1 block text-[10px] uppercase tracking-wide text-[#605E5C]">Buscar</label>
+       <input
+        type="text"
+        value={findQuery}
+        onChange={(e) => setFindQuery(e.target.value)}
+        onKeyDown={(e) => {
+         if (e.key === 'Enter') {
+          e.preventDefault()
+          runFind(findQuery)
+         } else if (e.key === 'Escape') {
+          e.preventDefault()
+          setFindReplaceOpen(false)
+         }
+        }}
+        className="h-8 w-full rounded border border-[#D1D1D1] bg-white px-2 text-xs focus:border-[#185ABD] focus:outline-none focus:ring-1 focus:ring-[#185ABD]/40"
+        placeholder="Texto a buscar"
+        autoFocus
+       />
+      </div>
+      <div>
+       <label className="mb-1 block text-[10px] uppercase tracking-wide text-[#605E5C]">Reemplazar con</label>
+       <input
+        type="text"
+        value={replaceWith}
+        onChange={(e) => setReplaceWith(e.target.value)}
+        className="h-8 w-full rounded border border-[#D1D1D1] bg-white px-2 text-xs focus:border-[#185ABD] focus:outline-none focus:ring-1 focus:ring-[#185ABD]/40"
+        placeholder="Texto nuevo"
+       />
+      </div>
+      <div className="flex items-center justify-between gap-1.5 pt-1">
+       <div className="text-[11px] text-[#605E5C]">
+        {findMatchCount === null ? '\u00A0' : findMatchCount === 0 ? 'Sin coincidencias' : `${findMatchCount} coincidencia${findMatchCount === 1 ? '' : 's'}`}
+       </div>
+       <div className="flex items-center gap-1">
+        <button
+         type="button"
+         className="h-7 rounded border border-[#D1D1D1] bg-white px-2 text-[11px] hover:bg-[#F3F2F1]"
+         onClick={() => runFind(findQuery)}
+        >
+         Buscar
+        </button>
+        <button
+         type="button"
+         className="h-7 rounded border border-[#D1D1D1] bg-white px-2 text-[11px] hover:bg-[#F3F2F1]"
+         onClick={() => runReplace(findQuery, replaceWith, 'one')}
+        >
+         Reemplazar
+        </button>
+        <button
+         type="button"
+         className="h-7 rounded bg-[#185ABD] px-2 text-[11px] text-white hover:bg-[#0F4FB0]"
+         onClick={() => runReplace(findQuery, replaceWith, 'all')}
+        >
+         Todo
+        </button>
+       </div>
+      </div>
+     </div>
+    </div>
+   </div>
   )}
 
    <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -2235,19 +3741,63 @@ return (
      />
     )}
 
-    {/* Panel lateral (todas las pestañas salvo IA en escritorio ancho IA) */}
+    {/* Panel lateral (todas las pestañas salvo IA en escritorio ancho IA).
+     *
+     * Animación: en `editorViewportWide` (≥1100px) el ancho transiciona 0 → 340px con la
+     * misma curva del chat dock (380ms, cubic-bezier(0.4, 0, 0.2, 1)). Esto reemplaza el
+     * antiguo `hidden` instantáneo cuando `sidebarTab === 'home'` y hace que el lienzo
+     * (que ahora está `items-center` siempre) se deslice suavemente a la derecha al
+     * tomar espacio desde la izquierda. En narrow viewport (<1100px), seguimos usando
+     * overlay fijo con translateX para no comer espacio de lectura.
+     */}
     <aside
      className={cn(
-      'z-40 flex w-[min(100%,360px)] shrink-0 flex-col border-r border-[#D1D1D1] bg-white max-md:fixed max-md:inset-y-0 max-md:left-[92px] max-md:z-40 max-md:shadow-xl max-md:transition-transform md:relative md:translate-x-0',
-      hideAsideFully && 'hidden',
-      hideAsideOnMdUpForAiDock && 'flex max-md:flex md:hidden',
-      mobileSidebar ? 'max-md:translate-x-0' : 'max-md:-translate-x-full'
+      'z-40 flex shrink-0 flex-col bg-white',
+      // El borde derecho solo cuando el panel está visiblemente abierto en desktop wide:
+      // así, durante transiciones a/desde el chat dock no queda un 1px line residual
+      // entre side-nav y chat dock cuando el panel lateral está a width:0.
+      editorViewportWide && sidePanelAnimation.isAnimatingIn && 'md:border-r md:border-[#D1D1D1]',
+      // En narrow, mantenemos el borde siempre como antes (overlay con borde derecho).
+      !editorViewportWide && 'border-r border-[#D1D1D1]',
+      // Mobile/narrow: overlay fijo deslizable.
+      'max-md:fixed max-md:inset-y-0 max-md:left-[92px] max-md:z-40 max-md:w-[min(100%,360px)] max-md:shadow-xl max-md:transition-transform',
+      mobileSidebar ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
+      // Mobile/narrow: oculto cuando estamos en home (no hay panel que mostrar).
+      hideAsideFully && 'max-md:hidden',
+      // Desktop wide: layout relativo + overflow-hidden para clip durante la animación de width.
+      'md:relative md:translate-x-0 md:overflow-hidden'
      )}
+     // Bug previo: cuando `sidebarTab` pasaba de 'analysis' a 'ai', el side aside se ocultaba
+     // con `md:hidden` (display:none) INSTANTÁNEAMENTE, lo que hacía que el lienzo se
+     // recolocara, y un instante después el chat dock arrancaba su animación de width 0→460,
+     // recolocándolo otra vez. Sensación: "se cierra y se abre".
+     //
+     // Fix: el side aside ya NO se oculta con display:none en desktop wide. Cuando
+     // `sidebarTab === 'ai'`, `sidePanelLogicallyOpen` es false → su width anima 340→0 en
+     // PARALELO con el chat dock animando 0→460, con la misma curva y duración. La suma de
+     // ambos anchos cambia de forma continua, así que el lienzo (`items-center`) se desliza
+     // suavemente sin saltos ni "cerrar y volver a abrir".
+     style={
+      editorViewportWide
+       ? {
+          width: sidePanelAnimation.isAnimatingIn ? sidePanelWidthPx : 0,
+          transition: `width ${CHAT_PANEL_ANIMATION_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+         }
+       : undefined
+     }
     >
      <div
       className={cn(
-       'flex-1',
-       sidebarTab === 'ai' || sidebarTab === 'analysis' ? 'overflow-hidden p-0' : 'overflow-y-auto p-3 sm:p-4'
+       'flex h-full min-h-0 flex-1 flex-col',
+       // En desktop wide forzamos un ancho fijo del contenido para que NO se aplaste mientras
+       // el aside anima de 0→340 (lo que produciría reflow molesto). El overflow-hidden del
+       // aside se encarga de clipear lo que sobre.
+       editorViewportWide && 'md:w-[340px] md:shrink-0',
+       // El panel `sections` ahora trae su propio chrome (header + lista scrollable interna),
+       // así que no le aplicamos padding ni scroll desde el contenedor.
+       sidebarTab === 'ai' || sidebarTab === 'analysis' || sidebarTab === 'sections'
+        ? 'overflow-hidden p-0'
+        : 'overflow-y-auto p-3 sm:p-4'
       )}
      >
       <AnimatePresence mode="wait" initial={false}>
@@ -2305,82 +3855,139 @@ return (
        {sidebarTab === 'sections' && (
         <motion.div
          key="panel-sections"
-         initial={{ opacity: 0, y: 14, scale: 0.985, filter: 'blur(4px)' }}
-         animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-         exit={{ opacity: 0, y: -8, scale: 0.992, filter: 'blur(2px)' }}
-         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-         className={cn(SIDEBAR_PANEL_SHELL, 'space-y-3')}
+         initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
+         animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+         exit={{ opacity: 0, y: -6, filter: 'blur(2px)' }}
+         transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+         className="flex h-full flex-col"
         >
-        <p className={SIDEBAR_PANEL_TITLE}>Apartados</p>
-        <button
-         type="button"
-         onClick={addSection}
-         className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 py-2 text-xs font-bold text-primary transition-all duration-200 hover:-translate-y-0.5 hover:bg-primary/10"
-        >
-         <Plus className="h-4 w-4" />
-         Nuevo apartado
-        </button>
-        <button
-         type="button"
-         onClick={() => syncTableOfContentsSection(sections, { persistChange: true })}
-         className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#D1D1D1] bg-white py-2 text-xs font-bold text-[#323130] transition hover:bg-[#F3F3F3]"
-        >
-         Actualizar tabla de contenido
-        </button>
-        <ul className="space-y-1">
-         {sections.map((s, idx) => (
-          <li
-           key={s.id}
-           className={cn(
-            'rounded-xl border p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5',
-            selectedId === s.id ? 'border-primary bg-primary/5' : 'border-[#E1DFDD] hover:bg-[#FAFAFA]'
-           )}
-          >
-           <button
-            type="button"
-            className="w-full text-left"
-            onClick={() => {
-             setSelectedId(s.id)
-             activeSectionIdRef.current = s.id
-             sectionContainerRefs.current[s.id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }}
-           >
-            <span className="text-xs font-bold text-[#323130]">{s.title}</span>
-            <span className="mt-0.5 block line-clamp-2 text-[10px] text-[#605E5C]">{htmlPreview(s.body) || 'Vacío'}</span>
-           </button>
-           <div className="mt-2 flex items-center justify-between gap-1 border-t border-[#F3F2F1] pt-2">
-            <div className="flex gap-0.5">
-             <button
-              type="button"
-              className="rounded p-1 text-[#605E5C] hover:bg-slate-100"
-              disabled={idx === 0}
-              onClick={() => moveSection(s.id, -1)}
-              aria-label="Subir"
-             >
-              <ChevronUp className="h-4 w-4" />
-             </button>
-             <button
-              type="button"
-              className="rounded p-1 text-[#605E5C] hover:bg-slate-100"
-              disabled={idx === sections.length - 1}
-              onClick={() => moveSection(s.id, 1)}
-              aria-label="Bajar"
-             >
-              <ChevronDown className="h-4 w-4" />
-             </button>
-            </div>
-            <button
-             type="button"
-             className="rounded p-1 text-red-600 hover:bg-red-50"
-             onClick={() => removeSection(s.id)}
-             aria-label="Eliminar apartado"
-            >
-             <Trash2 className="h-4 w-4" />
-            </button>
+         {/* Header: estilo chat-dock — título + contador + acciones discretas. */}
+         <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white/95 px-4 py-3 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-2">
+           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#185ABD] to-[#0EA5E9] text-white shadow-sm">
+            <List className="h-3.5 w-3.5" />
            </div>
-          </li>
-         ))}
-        </ul>
+           <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-[#0F172A]">Apartados</p>
+            <p className="truncate text-[10px] text-[#64748B]">
+             {sections.length} {sections.length === 1 ? 'sección' : 'secciones'}
+            </p>
+           </div>
+          </div>
+          <button
+           type="button"
+           onClick={() => syncTableOfContentsSection(sections, { persistChange: true })}
+           className="rounded-md p-1.5 text-[#64748B] transition hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+           title="Actualizar tabla de contenido"
+           aria-label="Actualizar tabla de contenido"
+          >
+           <ListChecks className="h-4 w-4" />
+          </button>
+         </div>
+
+         {/* Acciones primarias: bloque sticky de "Nuevo apartado" como un quick action. */}
+         <div className="px-3 pt-3">
+          <button
+           type="button"
+           onClick={addSection}
+           className="group flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#CBD5E1] bg-gradient-to-b from-white to-[#F8FAFC] px-3 py-2.5 text-xs font-semibold text-[#475569] shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60 hover:bg-primary/5 hover:text-primary"
+          >
+           <Plus className="h-3.5 w-3.5 transition-transform group-hover:rotate-90" />
+           Nuevo apartado
+          </button>
+         </div>
+
+         {/* Lista de secciones — cards estilo conversación, con preview y acciones en hover. */}
+         <ul className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3 [scrollbar-width:thin]">
+          {sections.length === 0 && (
+           <li className="rounded-xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] p-4 text-center">
+            <p className="text-[11px] text-[#94A3B8]">Aún no hay apartados.</p>
+            <p className="mt-1 text-[10px] text-[#CBD5E1]">Crea uno arriba para empezar.</p>
+           </li>
+          )}
+          {sections.map((s, idx) => {
+           const isActive = selectedId === s.id
+           const preview = htmlPreview(s.body) || ''
+           const wordCount = preview ? preview.trim().split(/\s+/).filter(Boolean).length : 0
+           return (
+            <li
+             key={s.id}
+             className={cn(
+              'group relative overflow-hidden rounded-xl border bg-white transition-all duration-200',
+              isActive
+               ? 'border-primary/50 shadow-[0_2px_8px_-2px_rgba(24,90,189,0.18)] ring-1 ring-primary/30'
+               : 'border-[#E5E7EB] hover:-translate-y-0.5 hover:border-[#CBD5E1] hover:shadow-sm'
+             )}
+            >
+             {/* Indicador lateral cuando está activo (estilo chat dock con la respuesta activa). */}
+             {isActive && (
+              <span className="absolute inset-y-2 left-0 w-0.5 rounded-r bg-gradient-to-b from-[#185ABD] to-[#0EA5E9]" />
+             )}
+             <button
+              type="button"
+              className="block w-full px-3 py-2.5 text-left"
+              onClick={() => {
+               setSelectedId(s.id)
+               activeSectionIdRef.current = s.id
+               sectionContainerRefs.current[s.id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }}
+             >
+              <div className="flex items-start justify-between gap-2">
+               <div className="min-w-0 flex-1">
+                <span className={cn('block break-words text-[11px] font-bold leading-snug', isActive ? 'text-primary' : 'text-[#0F172A]')}>
+                 {s.title || 'Sin título'}
+                </span>
+                <span className="mt-1 block line-clamp-2 text-[10px] leading-relaxed text-[#64748B]">
+                 {preview || <em className="text-[#CBD5E1]">Vacío</em>}
+                </span>
+               </div>
+               <span className={cn(
+                'shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold tabular-nums',
+                isActive ? 'bg-primary/10 text-primary' : 'bg-[#F1F5F9] text-[#64748B]'
+               )}>
+                {wordCount}
+               </span>
+              </div>
+             </button>
+             {/* Acciones — visibles siempre pero discretas; se realzan en hover. */}
+             <div className="flex items-center justify-between gap-1 border-t border-[#F1F5F9] bg-[#FAFBFC] px-2 py-1">
+              <div className="flex gap-0.5">
+               <button
+                type="button"
+                className="rounded-md p-1 text-[#94A3B8] transition hover:bg-white hover:text-[#0F172A] disabled:opacity-30"
+                disabled={idx === 0}
+                onClick={() => moveSection(s.id, -1)}
+                aria-label="Subir"
+                title="Mover arriba"
+               >
+                <ChevronUp className="h-3 w-3" />
+               </button>
+               <button
+                type="button"
+                className="rounded-md p-1 text-[#94A3B8] transition hover:bg-white hover:text-[#0F172A] disabled:opacity-30"
+                disabled={idx === sections.length - 1}
+                onClick={() => moveSection(s.id, 1)}
+                aria-label="Bajar"
+                title="Mover abajo"
+               >
+                <ChevronDown className="h-3 w-3" />
+               </button>
+              </div>
+              <span className="text-[9px] font-medium uppercase tracking-wider text-[#94A3B8]">#{idx + 1}</span>
+              <button
+               type="button"
+               className="rounded-md p-1 text-[#94A3B8] transition hover:bg-red-50 hover:text-red-600"
+               onClick={() => removeSection(s.id)}
+               aria-label="Eliminar apartado"
+               title="Eliminar"
+              >
+               <Trash2 className="h-3 w-3" />
+              </button>
+             </div>
+            </li>
+           )
+          })}
+         </ul>
         </motion.div>
        )}
 
@@ -2581,10 +4188,14 @@ return (
        {sidebarTab === 'analysis' && (
         <motion.div
          key="panel-analysis"
-         initial={{ opacity: 0, y: 8 }}
-         animate={{ opacity: 1, y: 0 }}
-         exit={{ opacity: 0, y: -6 }}
-         transition={{ duration: 0.2, ease: 'easeOut' }}
+         // Animación unificada con el resto del panel lateral y el chat dock: misma curva
+         // (cubic-bezier(0.22, 1, 0.36, 1)) y duración (~260ms), encadenada con la
+         // transición de width del `<aside>` para que el contenido aparezca dentro del
+         // panel mientras éste se abre, sin "popping" abrupto.
+         initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
+         animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+         exit={{ opacity: 0, y: -6, filter: 'blur(2px)' }}
+         transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
          className="flex h-full min-h-0 flex-col overflow-hidden"
         >
          <DocumentAnalysisPanel
@@ -2625,23 +4236,28 @@ return (
 
      <div
       className={cn(
-       /** Columna: items-center alinea el lienzo en el eje horizontal (como Word). */
-       'flex min-h-0 flex-1 flex-col overflow-x-auto overflow-y-auto bg-transparent ease-[cubic-bezier(0.4,0,0.2,1)]',
-       'transition-[padding] duration-[380ms]',
-       editorViewportWide &&
-        cn('py-8 pb-20', docAiDockExpanded ? 'items-start pl-8 pr-6 sm:pr-8' : 'items-center px-6'),
+       /** Columna: items-center alinea el lienzo en el eje horizontal (como Word).
+        *
+        * Importante: mantenemos `items-center` también con el chat dock abierto.
+        * Antes la columna cambiaba a `items-start` + `pl-8 pr-6` + `mr-auto` en el lienzo
+        * en cuanto `docAiDockExpanded` se volvía true (que ocurre con `mounted = true`,
+        * 2 rAFs antes de que el dock empezara su transición de width). Eso causaba que el
+        * lienzo "saltara a la izquierda" instantáneamente y luego se viera empujado a la
+        * derecha por el dock creciendo. Manteniendo `items-center` siempre, el lienzo
+        * permanece centrado en el espacio restante del flex y se desliza suavemente a la
+        * derecha a medida que el dock toma espacio desde la izquierda (porque el centro
+        * del flex-space se desplaza con la misma curva de easing del dock).
+        */
+       'flex min-h-0 flex-1 flex-col overflow-x-auto overflow-y-auto bg-transparent',
+       editorViewportWide && 'items-center px-6 py-8 pb-20',
        !editorViewportWide && 'items-start px-3 py-4 sm:px-6 sm:py-6'
       )}
       data-editor-scroll-root="true"
      >
       <div
-       className={cn(
-        'flex min-h-0 shrink-0 flex-col items-start',
-        editorViewportWide && docAiDockExpanded && 'mr-auto'
-       )}
+       className="flex min-h-0 shrink-0 flex-col items-start"
        style={{
         width: `${pageWidthPx}px`,
-        transition: `margin-left ${CHAT_PANEL_ANIMATION_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
        }}
       >
        <p className="mb-4 text-xs text-[#605E5C]">
@@ -2691,29 +4307,53 @@ return (
                  sectionContainerRefs.current[section.id] = el
                 }
                }}
-               className={cn(
-                'mb-8 scroll-mt-20 transition-shadow duration-500',
-                selectedId === section.id && 'rounded-md ring-1 ring-primary/25',
-                sectionHighlightId === section.id && 'rounded-md shadow-[0_0_0_4px_rgba(234,179,8,0.35)] ring-amber-400/90'
-               )}
+              className={cn(
+               'mb-8 scroll-mt-20 transition-shadow duration-500',
+               // Sin ring permanente al seleccionar: el usuario pidió texto limpio. La selección
+               // se sigue indicando vía sidebar/breadcrumb. Mantenemos el highlight temporal de
+               // navegación (TOC → click) porque es un destello breve, no un borde permanente.
+               sectionHighlightId === section.id && 'rounded-md shadow-[0_0_0_4px_rgba(234,179,8,0.35)] ring-amber-400/90'
+              )}
               >
                {block.isFirstBlock && (
                 <>
                  <label className="sr-only" htmlFor={`section-title-${section.id}`}>
                   Título del apartado
                  </label>
-                 <input
+                 <textarea
                   id={`section-title-${section.id}`}
                   value={section.title}
+                  rows={1}
+                  // Auto-resize en montaje y en cambios externos: el ref callback se vuelve a
+                  // ejecutar en cada render (por ser inline). Sin esto, un título largo cargado
+                  // del backend renderiza con altura de 1 línea y se ve cortado verticalmente.
+                  ref={(el) => {
+                   if (!el) return
+                   el.style.height = 'auto'
+                   el.style.height = `${el.scrollHeight}px`
+                  }}
                   onFocus={() => {
                    setSelectedId(section.id)
                    activeSectionIdRef.current = section.id
                   }}
-                  onChange={(e) => updateSection(section.id, { title: e.target.value })}
+                  onChange={(e) => {
+                   updateSection(section.id, { title: e.target.value })
+                   // Auto-grow mientras se escribe: reset → recompute → set.
+                   e.currentTarget.style.height = 'auto'
+                   e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`
+                  }}
+                  onKeyDown={(e) => {
+                   // Enter en un título nunca debería insertar salto de línea: lo
+                   // tratamos como "confirmar" → blur (dispara onBlur que sincroniza TOC).
+                   if (e.key === 'Enter') {
+                    e.preventDefault()
+                    e.currentTarget.blur()
+                   }
+                  }}
                   onBlur={() => {
                    syncTableOfContentsSection(sections, { persistChange: true })
                   }}
-                  className="mb-3 w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent pb-2 font-serif text-xl font-bold text-[#201F1E] outline-none focus:border-primary sm:text-2xl"
+                  className="mb-3 block w-full resize-none overflow-hidden border-0 border-b-2 border-[#E1DFDD] bg-transparent pb-2 font-serif text-xl font-bold leading-tight text-[#201F1E] outline-none focus:border-primary sm:text-2xl"
                  />
                 </>
                )}
@@ -2779,6 +4419,47 @@ return (
                 onInput={() => {
                  markDirty()
                  queueSectionContentSyncDebounced(section.id)
+                }}
+                onPaste={(event) => {
+                 // Si el clipboard contiene una imagen (p. ej. captura de pantalla
+                 // o copy desde otra web), interceptamos: subimos al backend y
+                 // dejamos pegar el `<img>` con URL definitiva. Para texto seguimos
+                 // el flujo nativo del navegador.
+                 const items = Array.from(event.clipboardData?.items ?? [])
+                 const imageItem = items.find((it) => it.kind === 'file' && it.type.startsWith('image/'))
+                 if (!imageItem) return
+                 const file = imageItem.getAsFile()
+                 if (!file) return
+                 event.preventDefault()
+                 void uploadAndInsertImage(file, { editor: event.currentTarget })
+                }}
+                onDragOver={(event) => {
+                 // Habilita el drop indicando al navegador que aceptamos archivos
+                 // en este target (sin esto, drop nunca dispara).
+                 if (Array.from(event.dataTransfer?.types ?? []).includes('Files')) {
+                  event.preventDefault()
+                 }
+                }}
+                onDrop={(event) => {
+                 const files = Array.from(event.dataTransfer?.files ?? [])
+                 const image = files.find((f) => f.type.startsWith('image/'))
+                 if (!image) return
+                 event.preventDefault()
+                 // Mover el caret al punto de drop para que insertHTML lo respete.
+                 // Algunos browsers no exponen API estándar; usamos
+                 // `caretRangeFromPoint` (Chromium/Safari) o el fallback.
+                 const target = event.currentTarget
+                 type DocWithCaretRange = Document & {
+                  caretRangeFromPoint?: (x: number, y: number) => Range | null
+                 }
+                 const docWithCaret = document as DocWithCaretRange
+                 const range = docWithCaret.caretRangeFromPoint?.(event.clientX, event.clientY) ?? null
+                 if (range) {
+                  const sel = window.getSelection()
+                  sel?.removeAllRanges()
+                  sel?.addRange(range)
+                 }
+                 void uploadAndInsertImage(image, { editor: target })
                 }}
                 onBlur={() => {
                  flushSectionContentSyncDebounced(section.id)
@@ -2861,95 +4542,84 @@ return (
     </div>
    </div>
 
-  {selectionToolbar && (
+ {selectionToolbar && (() => {
+  const wordCount = selectionToolbar.text.split(/\s+/).length
+  const renderQuickButton = (
+   action: 'improve' | 'shorten' | 'expand' | 'proofread' | 'translate',
+   Icon: ComponentType<{ className?: string }>,
+   label: string
+  ) => {
+   const isThisAction = inlineProcessing && inlineProcessingAction === action
+   return (
+    <button
+     type="button"
+     disabled={inlineProcessing}
+     className={cn(
+      'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors duration-150',
+      inlineProcessing && !isThisAction
+       ? 'opacity-40'
+       : 'hover:bg-white/10',
+      isThisAction && 'wordy-toolbar-button-active bg-white/15'
+     )}
+     onClick={() =>
+      void runInlineCommand(
+       { kind: 'quick', action },
+       'selection',
+       selectionToolbar.sectionId,
+       selectionToolbar.blockIndex,
+       selectionToolbar.text
+      )
+     }
+    >
+     {isThisAction ? (
+      <Loader2 className="h-3 w-3 animate-spin" />
+     ) : (
+      <Icon className="h-3 w-3" />
+     )}{' '}
+     {label}
+    </button>
+   )
+  }
+  // Key incluye sección+bloque: si el usuario salta a otro bloque, React remonta el wrapper y
+  // la animación de entrada se replay. Dentro del mismo bloque (drag de selección), no remonta:
+  // la posición se actualiza vía style, sin animación de pop que distraiga.
+  const toolbarKey = `${selectionToolbar.sectionId}__${selectionToolbar.blockIndex}`
+  return (
    <div
-    className="fixed z-[120] -translate-x-1/2 -translate-y-full rounded-2xl border border-[#1E293B]/40 bg-[#0F172A]/75 p-1.5 text-white shadow-[0_12px_30px_rgba(2,6,23,0.35)] backdrop-blur"
+    key={toolbarKey}
+    data-selection-toolbar="true"
+    className="pointer-events-none fixed z-[120] -translate-x-1/2 -translate-y-full"
     style={{ left: selectionToolbar.x, top: selectionToolbar.y }}
-    onMouseDown={(e) => e.preventDefault()}
+    onMouseDown={(e) => {
+     // preventDefault: no perder la selección al hacer mousedown sobre la toolbar.
+     // stopPropagation: defensa extra para que el listener global `mousedown` no
+     // cierre la toolbar antes de que dispare el `click` del botón.
+     e.preventDefault()
+     e.stopPropagation()
+    }}
    >
-    <div className="flex items-center gap-1">
-     <button
-      type="button"
-      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
-      onClick={() =>
-       void runInlineCommand(
-        { kind: 'quick', action: 'improve' },
-        'selection',
-        selectionToolbar.sectionId,
-        selectionToolbar.blockIndex,
-        selectionToolbar.text
-       )
-      }
-     >
-      <Sparkles className="h-3 w-3" /> Mejorar
-     </button>
-     {selectionToolbar.text.split(/\s+/).length >= 5 && (
+    <div
+     className={cn(
+      'wordy-toolbar-pop pointer-events-auto flex flex-col items-stretch gap-1 rounded-2xl border border-[#1E293B]/40 bg-[#0F172A]/80 p-1.5 text-white shadow-[0_12px_30px_rgba(2,6,23,0.35)] backdrop-blur'
+     )}
+    >
+     <div className="flex items-center gap-1">
+     {renderQuickButton('improve', Sparkles, 'Mejorar')}
+     {wordCount >= 5 && (
       <>
-       <button
-        type="button"
-        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
-        onClick={() =>
-         void runInlineCommand(
-          { kind: 'quick', action: 'shorten' },
-          'selection',
-          selectionToolbar.sectionId,
-          selectionToolbar.blockIndex,
-          selectionToolbar.text
-         )
-        }
-       >
-        <Shrink className="h-3 w-3" /> Acortar
-       </button>
-       <button
-        type="button"
-        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
-        onClick={() =>
-         void runInlineCommand(
-          { kind: 'quick', action: 'expand' },
-          'selection',
-          selectionToolbar.sectionId,
-          selectionToolbar.blockIndex,
-          selectionToolbar.text
-         )
-        }
-       >
-        <Expand className="h-3 w-3" /> Expandir
-       </button>
+       {renderQuickButton('shorten', Shrink, 'Acortar')}
+       {renderQuickButton('expand', Expand, 'Expandir')}
       </>
      )}
+     {renderQuickButton('proofread', Check, 'Corregir')}
+     {renderQuickButton('translate', Languages, 'Traducir')}
      <button
       type="button"
-      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
-      onClick={() =>
-       void runInlineCommand(
-        { kind: 'quick', action: 'proofread' },
-        'selection',
-        selectionToolbar.sectionId,
-        selectionToolbar.blockIndex,
-        selectionToolbar.text
-       )
-      }
-     >
-      <Check className="h-3 w-3" /> Corregir
-     </button>
-     <button
-      type="button"
-      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
-      onClick={() =>
-       void runInlineCommand(
-        { kind: 'quick', action: 'translate' },
-        'selection',
-        selectionToolbar.sectionId,
-        selectionToolbar.blockIndex,
-        selectionToolbar.text
-       )
-      }
-     >
-      <Languages className="h-3 w-3" /> Traducir
-     </button>
-     <button
-      type="button"
-      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold hover:bg-white/10"
+      disabled={inlineProcessing}
+      className={cn(
+       'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition',
+       inlineProcessing ? 'opacity-40' : 'hover:bg-white/10'
+      )}
       onClick={() =>
        setInlineComposer({
         x: selectionToolbar.x,
@@ -2963,57 +4633,142 @@ return (
       <Command className="h-3 w-3" /> ...
      </button>
     </div>
-   </div>
-  )}
-  {inlineComposer && (
-   <div
-    className="fixed z-[130] w-[min(480px,92vw)] -translate-x-1/2 rounded-2xl border border-[#1E293B]/50 bg-[#0F172A]/80 p-3 text-white shadow-[0_16px_35px_rgba(2,6,23,0.45)] backdrop-blur"
-    style={{ left: inlineComposer.x, top: inlineComposer.y }}
-   >
-    <form
-     onSubmit={(e) => {
-      e.preventDefault()
-      void runInlineCommand(
-       { kind: 'custom', instruction: inlinePrompt },
-       inlineComposer.mode,
-       inlineComposer.sectionId,
-       inlineComposer.blockIndex,
-       selectionToolbar?.text
-      )
-     }}
-    >
-     <div className="flex items-center gap-2">
-      <Sparkles className="h-4 w-4 text-[#93C5FD]" />
-      <input
-       autoFocus
-       value={inlinePrompt}
-       onChange={(e) => setInlinePrompt(e.target.value)}
-       placeholder="Escribe un comando o pregunta..."
-       className="h-9 flex-1 rounded-lg border border-white/15 bg-white/10 px-2.5 text-xs text-white outline-none placeholder:text-white/60"
-      />
+    {inlineProcessing && (
+     <div className="wordy-status-fade-in flex flex-col gap-1 rounded-lg bg-white/5 px-2 py-1.5">
+      <div className="flex items-center gap-1.5">
+       <Loader2 className="h-3 w-3 animate-spin text-[#93C5FD]" />
+       <p className="text-[10px] font-medium text-white/80">
+        {inlinePhase === 'dispatching'
+         ? 'Enviando solicitud…'
+         : inlinePhase === 'connecting'
+         ? 'Conectando con IA…'
+         : 'IA escribiendo…'}
+       </p>
+      </div>
+      {inlinePreviewText && (
+       <div
+        ref={inlinePreviewScrollRef}
+        className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[10px] leading-snug text-white/90 [scrollbar-width:thin]"
+       >
+        {inlinePreviewText}
+        <span className="ml-0.5 inline-block h-2 w-1 animate-pulse bg-white/70 align-middle" aria-hidden />
+       </div>
+      )}
+     </div>
+    )}
+    {inlineError && !inlineProcessing && (
+     <div className="wordy-status-fade-in flex items-start gap-1.5 rounded-lg bg-red-500/15 px-2 py-1 text-[10px] leading-tight text-red-100">
+      <span className="flex-1">{inlineError}</span>
       <button
-       type="submit"
-       disabled={!inlinePrompt.trim() || inlineProcessing}
-       className="rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50"
+       type="button"
+       onClick={() => setInlineError(null)}
+       className="text-[10px] font-semibold text-red-200 hover:text-white"
+       aria-label="Cerrar error"
       >
-       {inlineProcessing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Enter'}
+       ✕
       </button>
      </div>
-     <div className="mt-2 flex flex-wrap gap-1.5">
-      {['Expande', 'Formaliza', 'Agrega ejemplo', 'Simplifica'].map((chip) => (
-       <button
-        key={chip}
-        type="button"
-        onClick={() => setInlinePrompt(chip)}
-        className="rounded-full border border-white/20 px-2 py-0.5 text-[10px] text-white/90"
-       >
-        {chip}
-       </button>
-      ))}
-     </div>
-    </form>
+    )}
+    </div>
    </div>
-  )}
+  )
+ })()}
+ {inlineComposer && (
+  <div
+   key={`${inlineComposer.sectionId}__${inlineComposer.blockIndex}__${inlineComposer.mode}`}
+   data-inline-composer="true"
+   className="pointer-events-none fixed z-[130] w-[min(480px,92vw)] -translate-x-1/2"
+   style={{ left: inlineComposer.x, top: inlineComposer.y }}
+   onMouseDown={(e) => e.stopPropagation()}
+  >
+   <form
+    className="wordy-composer-pop pointer-events-auto rounded-2xl border border-[#1E293B]/50 bg-[#0F172A]/80 p-3 text-white shadow-[0_16px_35px_rgba(2,6,23,0.45)] backdrop-blur"
+    onSubmit={(e) => {
+     e.preventDefault()
+     void runInlineCommand(
+      { kind: 'custom', instruction: inlinePrompt },
+      inlineComposer.mode,
+      inlineComposer.sectionId,
+      inlineComposer.blockIndex,
+      selectionToolbar?.text
+     )
+    }}
+   >
+    <div className="flex items-center gap-2">
+     <Sparkles className="h-4 w-4 text-[#93C5FD]" />
+     <input
+      autoFocus
+      value={inlinePrompt}
+      onChange={(e) => setInlinePrompt(e.target.value)}
+      onKeyDown={(e) => {
+       if (e.key === 'Escape') {
+        e.preventDefault()
+        setInlineComposer(null)
+        setInlinePrompt('')
+       }
+      }}
+      placeholder="Escribe un comando o pregunta..."
+      className="h-9 flex-1 rounded-lg border border-white/15 bg-white/10 px-2.5 text-xs text-white outline-none placeholder:text-white/60"
+     />
+     <button
+      type="submit"
+      disabled={!inlinePrompt.trim() || inlineProcessing}
+      className="rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50"
+     >
+      {inlineProcessing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Enter'}
+     </button>
+    </div>
+    <div className="mt-2 flex flex-wrap gap-1.5">
+     {['Expande', 'Formaliza', 'Agrega ejemplo', 'Simplifica'].map((chip) => (
+      <button
+       key={chip}
+       type="button"
+       onClick={() => setInlinePrompt(chip)}
+       className="rounded-full border border-white/20 px-2 py-0.5 text-[10px] text-white/90"
+      >
+       {chip}
+      </button>
+     ))}
+    </div>
+    {inlineProcessing && (
+     <div className="wordy-status-fade-in mt-2 rounded-lg bg-white/5 px-2 py-1.5">
+      <div className="flex items-center gap-1.5">
+       <Loader2 className="h-3 w-3 animate-spin text-[#93C5FD]" />
+       <p className="text-[10px] font-medium text-white/80">
+        {inlinePhase === 'dispatching'
+         ? 'Enviando solicitud…'
+         : inlinePhase === 'connecting'
+         ? 'Conectando con IA…'
+         : 'IA escribiendo…'}
+       </p>
+      </div>
+      {inlinePreviewText && (
+       <div
+        ref={inlineComposerPreviewScrollRef}
+        className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-snug text-white/90 [scrollbar-width:thin]"
+       >
+        {inlinePreviewText}
+        <span className="ml-0.5 inline-block h-2 w-1 animate-pulse bg-white/70 align-middle" aria-hidden />
+       </div>
+      )}
+     </div>
+    )}
+    {inlineError && !inlineProcessing && (
+     <div className="wordy-status-fade-in mt-2 flex items-start gap-1.5 rounded-lg bg-red-500/15 px-2 py-1 text-[11px] leading-tight text-red-100">
+      <span className="flex-1">{inlineError}</span>
+      <button
+       type="button"
+       onClick={() => setInlineError(null)}
+       className="text-[11px] font-semibold text-red-200 hover:text-white"
+       aria-label="Cerrar error"
+      >
+       ✕
+      </button>
+     </div>
+    )}
+   </form>
+  </div>
+ )}
   </div>
  )
 }

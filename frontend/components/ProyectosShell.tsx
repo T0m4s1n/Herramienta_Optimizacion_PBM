@@ -124,6 +124,9 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
     const preparandoMatch = pathname.match(/^\/proyectos\/([^/]+)\/preparando\/?$/i)
     const preparingOnPageId = preparandoMatch?.[1]?.toLowerCase() ?? ''
 
+    // Timers para mostrar brevemente "100%" antes de borrar el estado de un proyecto
+    // que terminó en segundo plano (sin el usuario en la página /preparando).
+    const completionFlashTimers = new Map<string, number>()
     const poll = window.setInterval(async () => {
       const map = getAllProjectCreationStates()
       const activeIds = Object.entries(map)
@@ -136,7 +139,27 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
           try {
             const job = await getPrepareStatus(projectId)
             if (job.status === 'done') {
-              clearProjectCreationState(projectId)
+              // Importante: si la página /preparando está activa para OTRO proyecto,
+              // la composición de secciones (no el backend) decide el 100%. Para los
+              // background jobs aquí ya no hay composición, así que mostramos un flash
+              // de 100% para que la barra no salte de ~95% a invisible.
+              if (completionFlashTimers.has(projectId)) return
+              const currentProgress = map[projectId]?.progress ?? 0
+              if (currentProgress < 100) {
+                setProjectCreationState(projectId, {
+                  phase: 'creating',
+                  attempt: map[projectId]?.attempt ?? 0,
+                  lastError: null,
+                  nextRetryAt: null,
+                  progress: 100,
+                  message: job.message || 'Preparación lista.',
+                })
+              }
+              const timeoutId = window.setTimeout(() => {
+                completionFlashTimers.delete(projectId)
+                clearProjectCreationState(projectId)
+              }, 1200)
+              completionFlashTimers.set(projectId, timeoutId)
               await updateProject(projectId, { status: 'draft' }).catch(() => null)
               return
             }
@@ -151,6 +174,10 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
               })
               return
             }
+            // Background polling: el backend devuelve 0..100 para la fase prepare. Como
+            // no habrá composición (el usuario no está en /preparando), mostramos su
+            // rango directo. La página /preparando, cuando está abierta, rescala a 0..70
+            // y luego completa hasta 99 con la composición; ese caso está excluido arriba.
             setProjectCreationState(projectId, {
               phase: 'creating',
               attempt: map[projectId]?.attempt ?? 0,
@@ -171,6 +198,8 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
       window.removeEventListener('wordy-projects-changed', onChanged)
       window.removeEventListener('wordy-project-creation-state-changed', syncCreation)
       window.clearInterval(poll)
+      completionFlashTimers.forEach((timeoutId) => window.clearTimeout(timeoutId))
+      completionFlashTimers.clear()
     }
   }, [pathname])
 
@@ -189,6 +218,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
           const isCreating = creation?.phase === 'creating'
           const isRetryWait = creation?.phase === 'retry_wait'
           const progress = Math.max(0, Math.min(100, creation?.progress ?? 0))
+          const isComplete = isCreating && progress >= 100
           return (
             <div key={project.id} className="rounded-lg">
               <Link
@@ -198,11 +228,22 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                   active ? 'bg-[#ECECEC] font-semibold text-slate-900' : 'text-[#4B5563] hover:bg-white/80'
                 )}
               >
-                <Clock3 className={cn('h-3.5 w-3.5 shrink-0 text-[#7b7b7b]', isCreating && 'animate-pulse text-primary')} />
+                <Clock3
+                  className={cn(
+                    'h-3.5 w-3.5 shrink-0 text-[#7b7b7b]',
+                    isCreating && !isComplete && 'animate-pulse text-primary',
+                    isComplete && 'text-emerald-600'
+                  )}
+                />
                 <span className="truncate">{project.name}</span>
                 {(isCreating || isRetryWait) && (
-                  <span className="ml-auto text-[10px] font-bold text-slate-500">
-                    {isCreating ? `${progress}%` : 'pausado'}
+                  <span
+                    className={cn(
+                      'ml-auto text-[10px] font-bold',
+                      isComplete ? 'text-emerald-600' : 'text-slate-500'
+                    )}
+                  >
+                    {isCreating ? (isComplete ? 'Listo' : `${progress}%`) : 'pausado'}
                   </span>
                 )}
               </Link>
@@ -212,13 +253,22 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                     <div
                       className={cn(
                         'h-full rounded-full transition-[width] duration-500',
-                        isCreating ? 'bg-gradient-to-r from-primary to-emerald-400' : 'bg-amber-400'
+                        isComplete
+                          ? 'bg-emerald-500'
+                          : isCreating
+                            ? 'bg-gradient-to-r from-primary to-emerald-400'
+                            : 'bg-amber-400'
                       )}
                       style={{ width: `${isCreating ? progress : 100}%` }}
                     />
                   </div>
                   <p className="mt-1 line-clamp-1 text-[10px] text-slate-500">
-                    {creation?.message || (isCreating ? 'Preparando en segundo plano...' : 'Esperando reintento')}
+                    {creation?.message ||
+                      (isCreating
+                        ? isComplete
+                          ? 'Preparación lista.'
+                          : 'Preparando en segundo plano...'
+                        : 'Esperando reintento')}
                   </p>
                 </div>
               )}

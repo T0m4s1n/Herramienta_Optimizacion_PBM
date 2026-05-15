@@ -385,8 +385,8 @@ export default function LoginPage() {
           <div className="flex items-center gap-6">
             <p className="text-xs text-white/30 font-medium">© 2026 Wordy Inc.</p>
             <div className="h-4 w-[1px] bg-white/10" />
-            <Link href="/privacy" className="text-xs text-white/30 hover:text-white/60 transition-colors">Privacidad</Link>
-            <Link href="/terms" className="text-xs text-white/30 hover:text-white/60 transition-colors">Términos</Link>
+            <Link href="/legal#privacidad" className="text-xs text-white/30 hover:text-white/60 transition-colors">Privacidad</Link>
+            <Link href="/legal#terminos" className="text-xs text-white/30 hover:text-white/60 transition-colors">Términos</Link>
           </div>
         </div>
       </div>

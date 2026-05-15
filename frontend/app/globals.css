@@ -272,6 +272,95 @@ body {
   margin-block: var(--wordy-paragraph-gap, 0.75rem);
 }
 
+/* Floating AI panels (selection toolbar + Ctrl+K composer): entry animation. */
+@keyframes wordy-toolbar-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.wordy-toolbar-pop {
+  animation: wordy-toolbar-pop 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center bottom;
+  will-change: transform, opacity;
+}
+
+@keyframes wordy-composer-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.wordy-composer-pop {
+  animation: wordy-composer-pop 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center top;
+  will-change: transform, opacity;
+}
+
+/* Botón activo de la toolbar mientras la IA procesa: pulso sutil. */
+@keyframes wordy-toolbar-button-active {
+  0%, 100% { background-color: rgba(255, 255, 255, 0.15); }
+  50% { background-color: rgba(255, 255, 255, 0.22); }
+}
+.wordy-toolbar-button-active {
+  animation: wordy-toolbar-button-active 1.6s ease-in-out infinite;
+}
+
+/* Status pill (Conectando / IA escribiendo): aparece con un fade vertical. */
+@keyframes wordy-status-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.wordy-status-fade-in {
+  animation: wordy-status-fade-in 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wordy-toolbar-pop,
+  .wordy-composer-pop,
+  .wordy-status-fade-in,
+  .wordy-toolbar-button-active {
+    animation: none !important;
+  }
+}
+
+/* Marcas de formato estilo Word: pilcrow al final de cada bloque y · para tabs. */
+.wordy-format-marks [data-section-editor='true'] p::after,
+.wordy-format-marks [data-section-editor='true'] h1::after,
+.wordy-format-marks [data-section-editor='true'] h2::after,
+.wordy-format-marks [data-section-editor='true'] h3::after,
+.wordy-format-marks [data-section-editor='true'] h4::after,
+.wordy-format-marks [data-section-editor='true'] li::after,
+.wordy-format-marks [data-section-editor='true'] blockquote::after {
+  content: '¶';
+  color: #94a3b8;
+  margin-left: 2px;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Resaltado de coincidencias del panel buscar/reemplazar. */
+mark.wordy-find-hit {
+  background-color: #fef08a;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
 html {
   scroll-behavior: smooth;
 }
