@@ -307,6 +307,79 @@ def reasoning_completion_stream(
     )
 
 
+def chat_completion_reasoning_with_tools(
+    *,
+    messages: list[dict],
+    tools: list[dict],
+    tool_choice: str | dict | None,
+    model: str,
+    reasoning_effort: str | None,
+) -> dict:
+    """
+    Chat completions no streaming con tools (OpenAI-compatible: DeepSeek, etc.).
+    Devuelve el dict `message` de `choices[0]` (content, tool_calls, …).
+    """
+    cfg = get_ai_config()
+    endpoint = _endpoint_for_chat_completions(cfg.api_url)
+    payload: dict[str, object] = {
+        "model": model,
+        "messages": messages,
+        "tools": tools,
+        "max_tokens": cfg.max_tokens,
+        "temperature": cfg.temperature,
+    }
+    if tool_choice is not None:
+        payload["tool_choice"] = tool_choice
+    if reasoning_effort:
+        payload["thinking"] = {"type": "enabled"}
+        payload["reasoning_effort"] = reasoning_effort
+
+    body = json.dumps(payload).encode("utf-8")
+    req = Request(
+        endpoint,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {cfg.api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        with urlopen(req, timeout=cfg.timeout_ms / 1000.0) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except HTTPError as e:
+        raise AIProviderError("AI_PROVIDER_ERROR", "AI provider error") from e
+    except SystemExit as e:
+        raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider aborted by worker timeout") from e
+    except (URLError, socket.timeout, TimeoutError) as e:
+        raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider timeout") from e
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise AIProviderError("AI_PROVIDER_ERROR", "Invalid JSON from AI provider") from e
+
+    if not isinstance(data, dict):
+        raise AIProviderError("AI_PROVIDER_ERROR", "Unexpected AI response shape")
+
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        err = data.get("error")
+        if isinstance(err, dict) and isinstance(err.get("message"), str):
+            raise AIProviderError("AI_PROVIDER_ERROR", err["message"])
+        raise AIProviderError("AI_PROVIDER_ERROR", "AI provider returned no choices")
+
+    first = choices[0] if isinstance(choices[0], dict) else None
+    if not isinstance(first, dict):
+        raise AIProviderError("AI_PROVIDER_ERROR", "Invalid choice object")
+
+    msg = first.get("message")
+    if not isinstance(msg, dict):
+        raise AIProviderError("AI_PROVIDER_ERROR", "Invalid message object")
+    return msg
+
+
 def fim_completion_stream(
     *,
     prefix: str,

@@ -31,24 +31,29 @@ export type ProjectStatus = (typeof PROJECT_STATUSES)[number]
 
 /** apartado dentro del documento. */
 export interface ProjectSection {
- id: string
- title: string
- body: string
+  id: string
+  title: string
+  body: string
+  /** JSON ProseMirror/SuperDoc por sección (opcional; el documento unificado suele ir en `editorDocumentPm`). */
+  bodyPm?: Record<string, unknown>
 }
 
 export interface Project {
- id: string
- name: string
- /** propietario del proyecto (correo normalizado en minúsculas). */
- ownerEmail?: string
+  id: string
+  name: string
+  /** propietario del proyecto (correo normalizado en minúsculas). */
+  ownerEmail?: string
   template: ProjectTemplateRef
- content: string
- createdAt: string
- updatedAt: string
- /** Opcional por compatibilidad con proyectos antiguos en localStorage. */
- status?: ProjectStatus
- /** apartados; si falta se deriva de `content`. */
- sections?: ProjectSection[]
+  content: string
+  createdAt: string
+  updatedAt: string
+  /** Documento SuperDoc (JSON) persistido a nivel proyecto. */
+  editorDocumentPm?: Record<string, unknown>
+  editorSchemaVersion?: number
+  /** Opcional por compatibilidad con proyectos antiguos en localStorage. */
+  status?: ProjectStatus
+  /** apartados; si falta se deriva de `content`. */
+  sections?: ProjectSection[]
 }
 
 export function isProjectTemplateId(v: string): v is ProjectTemplateId {
@@ -60,13 +65,18 @@ export function isProjectStatus(v: string): v is ProjectStatus {
 }
 
 function isValidSection(s: unknown): s is ProjectSection {
- if (!s || typeof s !== 'object') return false
- const o = s as Record<string, unknown>
- return (
-  typeof o.id === 'string' &&
-  typeof o.title === 'string' &&
-  typeof o.body === 'string'
- )
+  if (!s || typeof s !== 'object') return false
+  const o = s as Record<string, unknown>
+  const bodyPmOk =
+    o.bodyPm === undefined ||
+    o.bodyPm === null ||
+    (typeof o.bodyPm === 'object' && !Array.isArray(o.bodyPm))
+  return (
+    typeof o.id === 'string' &&
+    typeof o.title === 'string' &&
+    typeof o.body === 'string' &&
+    bodyPmOk
+  )
 }
 
 export function isValidSectionsList(v: unknown): v is ProjectSection[] {

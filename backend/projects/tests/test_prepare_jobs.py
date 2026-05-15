@@ -1,5 +1,6 @@
 """Coverage for projects.prepare_jobs."""
 
+import json
 import tempfile
 import uuid
 from datetime import timedelta
@@ -18,6 +19,7 @@ from projects.prepare_jobs import (
     _user_prompt_for_prepare,
     enqueue_prepare_job,
     run_prepare_job,
+    split_markdown_draft_into_section_bodies,
 )
 
 
@@ -141,6 +143,26 @@ class ApplyDraftTestCase(TestCase):
         self.assertEqual(self.project.status, Project.STATUS_READY)
         self.assertIn("full draft", self.project.content)
 
+    def test_apply_draft_splits_h2_across_sections(self):
+        ProjectSection.objects.create(project=self.project, title="Intro", body="", position=0)
+        ProjectSection.objects.create(project=self.project, title="Cuerpo", body="", position=1)
+        draft = "## Intro\n\nTexto intro.\n\n## Cuerpo\n\nTexto cuerpo."
+        _apply_draft_to_project(self.project, draft)
+        rows = list(ProjectSection.objects.filter(project=self.project).order_by("position", "id"))
+        self.assertIn("Texto intro", rows[0].body)
+        self.assertIn("Texto cuerpo", rows[1].body)
+        self.project.refresh_from_db()
+        self.assertIn("Texto intro", self.project.content)
+        self.assertIn("Texto cuerpo", self.project.content)
+
+    def test_split_markdown_aligns_h2_blocks_to_positions(self):
+        ProjectSection.objects.create(project=self.project, title="S1", body="", position=0)
+        ProjectSection.objects.create(project=self.project, title="S2", body="", position=1)
+        secs = list(ProjectSection.objects.filter(project=self.project).order_by("position", "id"))
+        bodies = split_markdown_draft_into_section_bodies("## S1\n\nx\n\n## S2\n\ny", secs)
+        self.assertEqual(bodies[0].strip(), "x")
+        self.assertEqual(bodies[1].strip(), "y")
+
 
 class RunPrepareJobTestCase(TestCase):
     def setUp(self):
@@ -159,8 +181,12 @@ class RunPrepareJobTestCase(TestCase):
         )
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch(
+        "projects.prepare_jobs.chat_completion_reasoning_with_tools",
+        side_effect=AIProviderError("AI_PROVIDER_ERROR", "tools unavailable in test"),
+    )
     @patch("projects.prepare_jobs.reasoning_completion_stream")
-    def test_run_prepare_job_success(self, mock_stream):
+    def test_run_prepare_job_success(self, mock_stream, _mock_tools):
         mock_stream.return_value = iter([
             AIProviderStreamChunk(delta="Borrador "),
             AIProviderStreamChunk(delta="IA"),
@@ -176,8 +202,9 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.project.content.strip(), "Borrador IA")
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch("projects.prepare_jobs.chat_completion_reasoning_with_tools", side_effect=AIProviderError("AI_DOWN", "down"))
     @patch("projects.prepare_jobs.reasoning_completion_stream")
-    def test_run_prepare_job_ai_provider_error(self, mock_stream):
+    def test_run_prepare_job_ai_provider_error(self, mock_stream, _mock_tools):
         def raise_error(**_kwargs):
             raise AIProviderError("AI_DOWN", "down")
             yield  # pragma: no cover - keeps function a generator
@@ -190,8 +217,12 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.job.error_code, "AI_DOWN")
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch(
+        "projects.prepare_jobs.chat_completion_reasoning_with_tools",
+        side_effect=AIProviderError("AI_PROVIDER_ERROR", "tools unavailable in test"),
+    )
     @patch("projects.prepare_jobs.reasoning_completion_stream")
-    def test_run_prepare_job_generic_exception(self, mock_stream):
+    def test_run_prepare_job_generic_exception(self, mock_stream, _mock_tools):
         def raise_runtime(**_kwargs):
             raise RuntimeError("boom")
             yield  # pragma: no cover - keeps function a generator
@@ -204,8 +235,12 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.job.error_code, "PROCESSING_FAILED")
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch(
+        "projects.prepare_jobs.chat_completion_reasoning_with_tools",
+        side_effect=AIProviderError("AI_PROVIDER_ERROR", "tools unavailable in test"),
+    )
     @patch("projects.prepare_jobs.reasoning_completion_stream")
-    def test_run_prepare_job_empty_stream_fails(self, mock_stream):
+    def test_run_prepare_job_empty_stream_fails(self, mock_stream, _mock_tools):
         mock_stream.return_value = iter([])
 
         run_prepare_job(self.job.id)
@@ -213,6 +248,48 @@ class RunPrepareJobTestCase(TestCase):
         self.job.refresh_from_db()
         self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
         self.assertEqual(self.job.error_code, "AI_PROVIDER_ERROR")
+
+    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
+    @patch("projects.prepare_jobs.reasoning_completion_stream")
+    @patch("projects.prepare_jobs.chat_completion_reasoning_with_tools")
+    def test_run_prepare_job_with_tool_calls(self, mock_tools, mock_stream):
+        ProjectSection.objects.create(project=self.project, title="S2", body="", position=1)
+        mock_tools.return_value = {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "set_document_sections",
+                        "arguments": json.dumps(
+                            {
+                                "sections": [
+                                    {
+                                        "section_index": 0,
+                                        "content_blocks": [{"type": "paragraph", "text": "Cuerpo uno"}],
+                                    },
+                                    {
+                                        "section_index": 1,
+                                        "content_blocks": [{"type": "paragraph", "text": "Cuerpo dos"}],
+                                    },
+                                ]
+                            }
+                        ),
+                    },
+                }
+            ],
+        }
+
+        run_prepare_job(self.job.id)
+
+        mock_stream.assert_not_called()
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, PrepareJob.STATUS_DONE)
+        rows = list(ProjectSection.objects.filter(project=self.project).order_by("position", "id"))
+        self.assertEqual(rows[0].body, "Cuerpo uno")
+        self.assertEqual(rows[1].body, "Cuerpo dos")
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
     def test_run_prepare_job_missing_job_returns_early(self):

@@ -45,6 +45,9 @@ class Project(models.Model):
     template = models.CharField(max_length=48)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
     content = models.TextField(blank=True)
+    # Documento SuperDoc (ProseMirror JSON) para el editor v2. Vacío = usar solo secciones markdown.
+    editor_document_pm = models.JSONField(default=dict, blank=True)
+    editor_schema_version = models.PositiveSmallIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -75,6 +78,8 @@ class ProjectSection(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="sections")
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True)
+    # JSON ProseMirror por sección (reservado / futuro). El editor v2 usa `Project.editor_document_pm` unificado.
+    body_pm = models.JSONField(default=dict, blank=True)
     # Posición 0-indexed dentro del proyecto. Sin este campo, las secciones quedaban
     # ordenadas por UUID (aleatorio), rompiendo el orden de la plantilla (p. ej.
     # PORTADA debe ir primero en tesis). Toda la API ordena por (position, id).
@@ -182,6 +187,37 @@ class ProjectAsset(models.Model):
             models.Index(fields=["project", "kind"]),
             models.Index(fields=["project", "created_at"]),
         ]
+        ordering = ["-created_at"]
+
+
+def _project_docx_export_upload_to(instance: "ProjectDocxExport", filename: str) -> str:
+    project_id = str(instance.project_id)
+    export_id = str(instance.id)
+    safe_name = PurePosixPath((filename or "export.docx").replace("\\", "/")).name or "export.docx"
+    if not safe_name.lower().endswith(".docx"):
+        safe_name = f"{safe_name}.docx"
+    return f"projects/{project_id}/exports/{export_id}/{safe_name}"
+
+
+class ProjectDocxExport(models.Model):
+    """Snapshot .docx generado en cliente y guardado en object storage."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="docx_exports")
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="docx_exports",
+    )
+    file = models.FileField(upload_to=_project_docx_export_upload_to, max_length=255)
+    original_filename = models.CharField(max_length=255)
+    mime_type = models.CharField(max_length=120)
+    size_bytes = models.BigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
         ordering = ["-created_at"]
 
 

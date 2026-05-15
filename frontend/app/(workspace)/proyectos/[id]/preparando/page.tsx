@@ -506,7 +506,7 @@ export default function PreparandoProyectoPage() {
     const stripModelMeta = (s: string) =>
       s
         .replace(/<think>[\s\S]*?<\/think>/gi, '')
-        .replace(/\[(?:[^\[\]]|\n){40,}\]/gs, '')
+        .replace(/\[(?:[^\[\]]|[\r\n]){40,}\]/g, '')
         .replace(/I'll respond with that\.?/gi, '')
         .replace(/\[the markdown text\]/gi, '')
         .trim()
@@ -515,7 +515,7 @@ export default function PreparandoProyectoPage() {
       const text = stripModelMeta(extractMarkdown(raw || ''))
       const titleMatch = text.match(/(?:^|\n)Titulo(?:\s+sugerido)?\s*:\s*(.+)/i)
       const contentMatch = text.match(/(?:^|\n)Contenido\s*:\s*([\s\S]*)$/i)
-      let nextTitle = (titleMatch?.[1] ?? fallbackTitle).trim().replace(/^#{1,6}\s*/, '') || fallbackTitle
+      const nextTitle = (titleMatch?.[1] ?? fallbackTitle).trim().replace(/^#{1,6}\s*/, '') || fallbackTitle
       const contentSource = (contentMatch?.[1] ?? text).trim()
       const cleaned = cleanSectionHeading(contentSource, nextTitle)
       return { title: nextTitle, body: cleaned || contentSource }

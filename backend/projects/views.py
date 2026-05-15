@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 
 from .api_utils import error_response
 from .models import Project, ProjectSection
+from .pm_plaintext import pm_json_to_plaintext
 from .serializers import (
     HealthResponseSerializer,
     OkResponseSerializer,
@@ -23,7 +24,13 @@ from .templates import TEMPLATES
 BUILTIN_TEMPLATE_IDS = frozenset(c[0] for c in Project.TEMPLATE_CHOICES)
 
 
-def rebuild_content_from_sections(sections: list[ProjectSection]):
+def rebuild_project_content(project: Project, sections: list[ProjectSection], *, use_pm: bool) -> str:
+    if use_pm:
+        data = project.editor_document_pm
+        if isinstance(data, dict) and data:
+            plain = pm_json_to_plaintext(data)
+            if plain:
+                return plain
     return "\n\n".join([s.body for s in sections if s.body])
 
 
@@ -96,7 +103,7 @@ class ProjectsListCreateView(APIView):
                         project=project, title=title, body="", position=idx
                     )
                 )
-            project.content = rebuild_content_from_sections(sections)
+            project.content = rebuild_project_content(project, sections, use_pm=False)
             project.save()
 
         project = Project.objects.prefetch_related("sections").get(id=project.id)
@@ -137,6 +144,8 @@ class ProjectDetailView(APIView):
         status_value = request.data.get("status", None)
         content = request.data.get("content", None)
         sections_payload = request.data.get("sections", None)
+        editor_document_pm = request.data.get("editorDocumentPm", None)
+        editor_schema_version = request.data.get("editorSchemaVersion", None)
 
         with transaction.atomic():
             if name is not None:
@@ -152,6 +161,32 @@ class ProjectDetailView(APIView):
             if content is not None:
                 project.content = content
 
+            if editor_document_pm is not None:
+                if not isinstance(editor_document_pm, dict):
+                    return error_response(
+                        "VALIDATION_ERROR",
+                        "editorDocumentPm must be an object",
+                        status.HTTP_400_BAD_REQUEST,
+                    )
+                project.editor_document_pm = editor_document_pm
+
+            if editor_schema_version is not None:
+                try:
+                    v = int(editor_schema_version)
+                except (TypeError, ValueError):
+                    return error_response(
+                        "VALIDATION_ERROR",
+                        "Invalid editorSchemaVersion",
+                        status.HTTP_400_BAD_REQUEST,
+                    )
+                if v < 1 or v > 32767:
+                    return error_response(
+                        "VALIDATION_ERROR",
+                        "editorSchemaVersion out of range",
+                        status.HTTP_400_BAD_REQUEST,
+                    )
+                project.editor_schema_version = v
+
             if sections_payload is not None:
                 if not isinstance(sections_payload, list):
                     return error_response("VALIDATION_ERROR", "Invalid sections", status.HTTP_400_BAD_REQUEST)
@@ -163,27 +198,48 @@ class ProjectDetailView(APIView):
                     sid = s.get("id", None)
                     title = s.get("title", "")
                     body = s.get("body", "")
+                    body_pm = s.get("bodyPm", s.get("body_pm", {}))
+                    if not isinstance(body_pm, dict):
+                        return error_response(
+                            "VALIDATION_ERROR",
+                            "bodyPm must be an object",
+                            status.HTTP_400_BAD_REQUEST,
+                        )
                     if sid:
                         incoming_ids.add(str(sid))
 
                     if sid:
                         updated = ProjectSection.objects.filter(project=project, id=sid).update(
-                            title=title, body=body, position=index
+                            title=title, body=body, body_pm=body_pm, position=index
                         )
                         if not updated:
                             ProjectSection.objects.create(
-                                project=project, id=sid, title=title, body=body, position=index
+                                project=project,
+                                id=sid,
+                                title=title,
+                                body=body,
+                                body_pm=body_pm,
+                                position=index,
                             )
                     else:
                         created = ProjectSection.objects.create(
-                            project=project, title=title, body=body, position=index
+                            project=project,
+                            title=title,
+                            body=body,
+                            body_pm=body_pm,
+                            position=index,
                         )
                         incoming_ids.add(str(created.id))
 
                 ProjectSection.objects.filter(project=project).exclude(id__in=incoming_ids).delete()
 
                 refreshed_sections = list(ProjectSection.objects.filter(project=project))
-                project.content = rebuild_content_from_sections(refreshed_sections)
+                use_pm = editor_document_pm is not None
+                project.content = rebuild_project_content(project, refreshed_sections, use_pm=use_pm)
+
+            elif editor_document_pm is not None:
+                refreshed_sections = list(ProjectSection.objects.filter(project=project))
+                project.content = rebuild_project_content(project, refreshed_sections, use_pm=True)
 
             project.save()
 
