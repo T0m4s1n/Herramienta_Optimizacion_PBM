@@ -39,13 +39,14 @@ export type PrepareJob = {
   id: string
   projectId: string
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-  phase: 'receive' | 'docs' | 'sections' | 'draft'
+  phase: 'receive' | 'docs' | 'sections' | 'thinking' | 'draft'
   progress: number
   message: string
   startedAt: string | null
   updatedAt: string
   finishedAt: string | null
   errorCode: string | null
+  reasoningText?: string
 }
 
 export type AiMessageResponse = {
@@ -767,6 +768,7 @@ type PrepareEventPayload = {
   progress?: number
   message?: string
   errorCode?: string
+  reasoningText?: string
 }
 
 type PrepareEventsHandlers = {

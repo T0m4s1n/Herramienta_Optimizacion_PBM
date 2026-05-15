@@ -22,6 +22,7 @@ class AIProviderError(RuntimeError):
 @dataclass(frozen=True)
 class AIProviderStreamChunk:
     delta: str
+    kind: str = "content"  # "content" | "thinking"
 
 
 def _endpoint_for_chat_completions(api_url: str) -> str:
@@ -176,19 +177,25 @@ def reasoning_completion(*, system: str, user: str, model: str, reasoning_effort
     return AIProviderResult(text=content.strip())
 
 
-def _extract_stream_delta(event: dict) -> str:
+def _extract_stream_delta(event: dict) -> tuple[str, str]:
+    """Returns (text, kind) where kind is 'content' or 'thinking'."""
     choices = event.get("choices")
     if not isinstance(choices, list) or not choices:
-        return ""
+        return "", "content"
     first = choices[0] if isinstance(choices[0], dict) else None
     if not isinstance(first, dict):
-        return ""
+        return "", "content"
     delta = first.get("delta")
     if not isinstance(delta, dict):
-        return ""
+        return "", "content"
+
+    reasoning = delta.get("reasoning_content")
+    if isinstance(reasoning, str) and reasoning:
+        return reasoning, "thinking"
+
     content = delta.get("content")
     if isinstance(content, str):
-        return content
+        return content, "content"
     if isinstance(content, list):
         parts: list[str] = []
         for item in content:
@@ -197,8 +204,8 @@ def _extract_stream_delta(event: dict) -> str:
             text = item.get("text")
             if isinstance(text, str):
                 parts.append(text)
-        return "".join(parts)
-    return ""
+        return "".join(parts), "content"
+    return "", "content"
 
 
 def _extract_fim_stream_delta(event: dict) -> str:
@@ -269,9 +276,9 @@ def _stream_chat_completion(
                     event = json.loads(data_part)
                 except json.JSONDecodeError:
                     continue
-                delta = _extract_stream_delta(event) if isinstance(event, dict) else ""
+                delta, kind = _extract_stream_delta(event) if isinstance(event, dict) else ("", "content")
                 if delta:
-                    yield AIProviderStreamChunk(delta=delta)
+                    yield AIProviderStreamChunk(delta=delta, kind=kind)
     except HTTPError as e:
         raise AIProviderError("AI_PROVIDER_ERROR", "AI provider error") from e
     except SystemExit as e:

@@ -91,7 +91,7 @@ def _requirements_status(req: ProjectRequirements | None) -> dict:
 
 
 def _serialize_job(job: PrepareJob) -> dict:
-    return {
+    data = {
         "id": str(job.id),
         "projectId": str(job.project_id),
         "status": job.status,
@@ -103,6 +103,9 @@ def _serialize_job(job: PrepareJob) -> dict:
         "finishedAt": _iso(job.finished_at),
         "errorCode": job.error_code,
     }
+    if job.reasoning_text:
+        data["reasoningText"] = job.reasoning_text
+    return data
 
 
 def _synthetic_cancelled_job(*, project_id, error_code: str, message: str) -> dict:
@@ -651,6 +654,8 @@ def _event_job_payload(job: PrepareJob) -> dict:
     }
     if job.error_code:
         payload["errorCode"] = job.error_code
+    if job.reasoning_text:
+        payload["reasoningText"] = job.reasoning_text
     return payload
 
 
@@ -747,6 +752,8 @@ class ProjectAIMessageListCreateView(APIView):
                         )
 
                     for chunk in chunks:
+                        if chunk.kind == "thinking":
+                            continue
                         full_response += chunk.delta
                         yield _sse(
                             "message_delta",

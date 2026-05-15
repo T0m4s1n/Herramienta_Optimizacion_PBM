@@ -195,6 +195,7 @@ class PrepareJob(models.Model):
     PHASE_RECEIVE = "receive"
     PHASE_DOCS = "docs"
     PHASE_SECTIONS = "sections"
+    PHASE_THINKING = "thinking"
     PHASE_DRAFT = "draft"
 
     STATUS_CHOICES = [
@@ -209,6 +210,7 @@ class PrepareJob(models.Model):
         (PHASE_RECEIVE, "receive"),
         (PHASE_DOCS, "docs"),
         (PHASE_SECTIONS, "sections"),
+        (PHASE_THINKING, "thinking"),
         (PHASE_DRAFT, "draft"),
     ]
 
@@ -223,6 +225,7 @@ class PrepareJob(models.Model):
     finished_at = models.DateTimeField(null=True, blank=True)
     error_code = models.CharField(max_length=80, null=True, blank=True)
     reasoning_effort = models.CharField(max_length=20, blank=True)
+    reasoning_text = models.TextField(blank=True, default="")
 
 
 class AIMessage(models.Model):

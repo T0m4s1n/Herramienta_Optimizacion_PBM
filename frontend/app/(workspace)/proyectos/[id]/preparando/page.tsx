@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Loader2, Sparkles, FileSearch, ListChecks, Wand2, ArrowRight, RotateCcw, OctagonX } from 'lucide-react'
+import { Loader2, Sparkles, FileSearch, ListChecks, Wand2, ArrowRight, RotateCcw, OctagonX, BrainCircuit } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
   cancelPrepareJob,
@@ -31,10 +31,17 @@ type Phase = {
   icon: React.ComponentType<{ className?: string }>
 }
 
+type SectionStatus = {
+  title: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+  words: number
+}
+
 const PROCESS_PHASES: Phase[] = [
   { id: 'receive', label: 'Recibiendo requisitos del proyecto', icon: Sparkles },
   { id: 'docs', label: 'Leyendo documentos y anexos', icon: FileSearch },
   { id: 'sections', label: 'Acomodando estructura y secciones', icon: ListChecks },
+  { id: 'thinking', label: 'IA razonando sobre el documento', icon: BrainCircuit },
   { id: 'draft', label: 'Preparando base para generar contenido', icon: Wand2 },
 ]
 
@@ -54,6 +61,147 @@ const INTRO_SLIDES = [
 ]
 
 const AUTO_RETRY_DELAYS_MS = [5000, 12000, 25000]
+
+const CHARS_PER_FRAME = 2
+const FRAME_INTERVAL_MS = 32
+
+function ReasoningPanel({ text }: { text: string }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const revealedRef = useRef(0)
+  const [displayedLen, setDisplayedLen] = useState(0)
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  useEffect(() => {
+    timerRef.current = setInterval(() => {
+      if (revealedRef.current < text.length) {
+        revealedRef.current = Math.min(revealedRef.current + CHARS_PER_FRAME, text.length)
+        setDisplayedLen(revealedRef.current)
+      }
+    }, FRAME_INTERVAL_MS)
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current)
+    }
+  }, [text])
+
+  useEffect(() => {
+    if (containerRef.current) {
+      containerRef.current.scrollTo({ top: containerRef.current.scrollHeight, behavior: 'smooth' })
+    }
+  }, [displayedLen])
+
+  const visible = text.slice(0, displayedLen)
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.4, ease: 'easeOut' }}
+      className="mt-1.5 overflow-hidden"
+    >
+      <div
+        ref={containerRef}
+        className="max-h-[3.75rem] overflow-y-auto scroll-smooth scrollbar-none"
+        style={{ scrollbarWidth: 'none' }}
+      >
+        <p className="text-xs leading-relaxed text-slate-400/80 italic">
+          {visible}
+          <span className="ml-0.5 inline-block h-3 w-[3px] animate-pulse rounded-sm bg-slate-300/60" />
+        </p>
+      </div>
+    </motion.div>
+  )
+}
+
+function SectionsPanel({
+  statuses,
+  completed,
+  total,
+}: {
+  statuses: SectionStatus[]
+  completed: number
+  total: number
+}) {
+  const visible = useMemo(() => {
+    const running = statuses.filter((s) => s.status === 'running')
+    const done = statuses.filter((s) => s.status === 'done')
+    const pending = statuses.filter((s) => s.status === 'pending')
+    const lastDone = done.slice(-1)
+    const nextPending = pending.slice(0, Math.max(0, 3 - running.length))
+    const items = [...lastDone, ...running, ...nextPending]
+    const seen = new Set<string>()
+    return items.filter((s) => {
+      if (seen.has(s.title)) return false
+      seen.add(s.title)
+      return true
+    })
+  }, [statuses])
+
+  const allDone = completed === total && total > 0
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.35, ease: 'easeOut' }}
+      className="mt-3 overflow-hidden rounded-lg border border-[#E1DFDD] bg-[#FAFAFA] p-3"
+    >
+      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        Secciones — {completed}/{total}{allDone ? ' ✓' : ''}
+      </p>
+      <ul className="space-y-0.5">
+        <AnimatePresence mode="popLayout">
+          {visible.map((sec) => (
+            <motion.li
+              key={sec.title}
+              layout
+              initial={{ opacity: 0, x: -8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 8 }}
+              transition={{ duration: 0.25, ease: 'easeOut' }}
+              className="flex items-center gap-2.5 py-1 text-sm"
+            >
+              <span
+                className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                  sec.status === 'done'
+                    ? 'bg-emerald-500'
+                    : sec.status === 'running'
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-slate-300'
+                }`}
+              />
+              <span
+                className={`flex-1 truncate ${
+                  sec.status === 'done'
+                    ? 'text-slate-500'
+                    : sec.status === 'running'
+                      ? 'text-slate-800 font-medium'
+                      : 'text-slate-400'
+                }`}
+              >
+                {sec.title.replace(/^#{1,6}\s*/, '')}
+              </span>
+              {sec.status === 'running' && sec.words === 0 && (
+                <span className="shrink-0 text-xs italic text-amber-500">pensando…</span>
+              )}
+              {sec.status === 'running' && sec.words > 0 && (
+                <span className="shrink-0 tabular-nums text-xs text-amber-600">
+                  {sec.words} palabras
+                </span>
+              )}
+              {sec.status === 'done' && (
+                <span className="shrink-0 tabular-nums text-xs text-emerald-600/70">
+                  {sec.words} palabras
+                </span>
+              )}
+            </motion.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+    </motion.div>
+  )
+}
 
 /** Encola trabajo con límite de concurrencia (evita disparar decenas de hilos IA a la vez). */
 async function runPool<T, R>(
@@ -87,17 +235,15 @@ export default function PreparandoProyectoPage() {
   const [progress, setProgress] = useState(0)
   const [statusMessage, setStatusMessage] = useState('Iniciando…')
   const [prepareFailed, setPrepareFailed] = useState<string | null>(null)
-  const [activeSectionLabel, setActiveSectionLabel] = useState('')
-  const [activeStageLabel, setActiveStageLabel] = useState('')
-  const [activeSectionWords, setActiveSectionWords] = useState(0)
+  const [sectionStatuses, setSectionStatuses] = useState<SectionStatus[]>([])
   const [completedSections, setCompletedSections] = useState(0)
   const [totalSections, setTotalSections] = useState(0)
-  const [plannedAiResponses, setPlannedAiResponses] = useState(0)
-  const [completedAiResponses, setCompletedAiResponses] = useState(0)
   const [runNonce, setRunNonce] = useState(0)
   const [retryCountdownSec, setRetryCountdownSec] = useState<number | null>(null)
   const [attemptNumber, setAttemptNumber] = useState(0)
   const [stoppingPrepare, setStoppingPrepare] = useState(false)
+  const [reasoningText, setReasoningText] = useState('')
+  const [currentPhase, setCurrentPhase] = useState<string>('receive')
   const composingRef = useRef(false)
   const cancelledByErrorRef = useRef(false)
   const userCancelledPrepareRef = useRef(false)
@@ -199,7 +345,6 @@ export default function PreparandoProyectoPage() {
       setPrepareFailed(message)
       setRetryCountdownSec(null)
       setStatusMessage('Proceso pausado por error.')
-      setActiveStageLabel('cancelado')
     },
     [haltTimersAndStream]
   )
@@ -329,15 +474,21 @@ export default function PreparandoProyectoPage() {
 
     setTotalSections(sectionsForGeneration.length)
     setCompletedSections(0)
+    setSectionStatuses(
+      sectionsForGeneration.map((s) => ({ title: s.title, status: 'pending' as const, words: 0 }))
+    )
     const outline = sectionsForGeneration.map((s, i) => `${i + 1}. ${s.title}`).join('\n')
 
     const generationPrefs = getGenerationPreferences(projectId)
     const extensiveMode = !!generationPrefs.extensiveMode
     const sectionReasoningEffort: ReasoningEffort = extensiveMode ? 'high' : 'medium'
     const sectionRequestTimeoutMs = extensiveMode ? 240000 : 120000
-    const totalPlannedResponses = sectionsForGeneration.length
-    setPlannedAiResponses(totalPlannedResponses)
-    setCompletedAiResponses(0)
+
+    const updateSection = (idx: number, patch: Partial<SectionStatus>) => {
+      setSectionStatuses((prev) =>
+        prev.map((s, j) => (j === idx ? { ...s, ...patch } : s))
+      )
+    }
 
     const countWords = (text: string) =>
       (text || '')
@@ -352,11 +503,19 @@ export default function PreparandoProyectoPage() {
       return normalized.replace(headingRegex, '').trim()
     }
 
+    const stripModelMeta = (s: string) =>
+      s
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/\[(?:[^\[\]]|\n){40,}\]/gs, '')
+        .replace(/I'll respond with that\.?/gi, '')
+        .replace(/\[the markdown text\]/gi, '')
+        .trim()
+
     const extractAiSectionPayload = (raw: string, fallbackTitle: string) => {
-      const text = extractMarkdown(raw || '')
+      const text = stripModelMeta(extractMarkdown(raw || ''))
       const titleMatch = text.match(/(?:^|\n)Titulo(?:\s+sugerido)?\s*:\s*(.+)/i)
       const contentMatch = text.match(/(?:^|\n)Contenido\s*:\s*([\s\S]*)$/i)
-      const nextTitle = (titleMatch?.[1] ?? fallbackTitle).trim() || fallbackTitle
+      let nextTitle = (titleMatch?.[1] ?? fallbackTitle).trim().replace(/^#{1,6}\s*/, '') || fallbackTitle
       const contentSource = (contentMatch?.[1] ?? text).trim()
       const cleaned = cleanSectionHeading(contentSource, nextTitle)
       return { title: nextTitle, body: cleaned || contentSource }
@@ -402,11 +561,9 @@ export default function PreparandoProyectoPage() {
       const section = sectionsForGeneration[i]
       const existing = section.body.trim()
 
-      const startMsg = `Generando en paralelo ${i + 1}/${sectionsForGeneration.length}: ${section.title}`
+      updateSection(i, { status: 'running', words: countWords(section.body) })
+      const startMsg = `Generando ${i + 1}/${sectionsForGeneration.length}: ${section.title}`
       setStatusMessage(startMsg)
-      setActiveSectionLabel(section.title)
-      setActiveSectionWords(countWords(section.body))
-      setActiveStageLabel('streaming IA')
       sectionsStartedCounter += 1
       applyUiProgress(computeComposeProgress(), { message: startMsg })
 
@@ -460,12 +617,8 @@ export default function PreparandoProyectoPage() {
               onEvent: (event, payload) => {
                 if (cancelledByErrorRef.current) return
                 if (event === 'message_delta' && typeof payload.response === 'string') {
-                  setActiveSectionLabel(section.title)
                   const w = countWords(payload.response)
-                  setActiveSectionWords(w)
-                  setStatusMessage(
-                    `Generando "${section.title}" — ${w} palabra${w === 1 ? '' : 's'} en stream…`
-                  )
+                  updateSection(i, { words: w })
                 }
               },
             }
@@ -479,12 +632,9 @@ export default function PreparandoProyectoPage() {
           if (generated.body) {
             section.title = generated.title
             section.body = generated.body
-            setActiveSectionLabel(section.title)
-            setActiveSectionWords(countWords(section.body))
-            setCompletedAiResponses((prev) => prev + 1)
             setCompletedSections((prev) => prev + 1)
           }
-          // Una vez completada esta sección, su contribución pasa de "iniciada" a "finalizada".
+          updateSection(i, { status: 'done', title: section.title, words: countWords(section.body) })
           sectionsStartedCounter = Math.max(0, sectionsStartedCounter - 1)
           sectionsCompletedCounter += 1
           applyUiProgress(computeComposeProgress(), {
@@ -513,16 +663,14 @@ export default function PreparandoProyectoPage() {
 
     const sectionAiConcurrency = extensiveMode ? 2 : 3
     setStatusMessage(
-      `Streaming ${sectionsForGeneration.length} secciones en paralelo (hasta ${sectionAiConcurrency})…`
+      `Generando ${sectionsForGeneration.length} secciones (${sectionAiConcurrency} en paralelo)…`
     )
-    setActiveStageLabel('streaming IA')
 
     await runPool(sectionsForGeneration, sectionAiConcurrency, (_, i) => runOneSection(i))
 
     if (cancelledByErrorRef.current) return false
 
     setCompletedSections(sectionsForGeneration.length)
-    setActiveStageLabel('guardando')
     applyUiProgress(99, { message: 'Guardando borrador en el servidor…' })
     await updateProject(projectId, {
       sections: sectionsForGeneration.map((s) => ({ id: s.id, title: s.title, body: s.body })),
@@ -541,8 +689,6 @@ export default function PreparandoProyectoPage() {
         cancelProcess('No se pudo generar el borrador por secciones.')
         return
       }
-      setActiveSectionLabel('Finalizado')
-      setActiveStageLabel('completo')
       applyUiProgress(100, { final: true })
       await updateProject(projectId, { status: 'draft' }).catch(() => null)
       clearProjectCreationState(projectId)
@@ -674,6 +820,9 @@ export default function PreparandoProyectoPage() {
     // y 70..99 para la composición de secciones (la parte larga). 100 se setea al
     // terminar todo. Así evitamos que la barra salte hacia atrás entre fases.
     resetProgressBaseline()
+    setSectionStatuses([])
+    setCompletedSections(0)
+    setTotalSections(0)
     const PREPARE_RANGE = 70
     const startPollingFallback = () => {
       pollingIntervalRef.current = window.setInterval(async () => {
@@ -684,7 +833,12 @@ export default function PreparandoProyectoPage() {
           const message = job.message || 'Procesando...'
           applyUiProgress(((job.progress || 0) * PREPARE_RANGE) / 100, { message })
           setStatusMessage(message)
+          if (job.phase) setCurrentPhase(job.phase)
+          if (job.reasoningText) {
+            setReasoningText(job.reasoningText)
+          }
           if (job.status === 'done') {
+            setReasoningText('')
             if (pollingIntervalRef.current) {
               window.clearInterval(pollingIntervalRef.current)
               pollingIntervalRef.current = undefined
@@ -753,11 +907,15 @@ export default function PreparandoProyectoPage() {
                 message: payload.message || null,
               })
             } else if (payload.message) {
-              // Solo mensaje, sin progreso; preservamos posición y refrescamos texto.
               applyUiProgress(progressRef.current, { message: payload.message })
+            }
+            if (payload.phase) setCurrentPhase(payload.phase)
+            if (payload.reasoningText) {
+              setReasoningText(payload.reasoningText)
             }
             if (payload.message) setStatusMessage(payload.message)
             if (event === 'completed') {
+              setReasoningText('')
               void finalizeDraftRef.current()
             }
             if (event === 'failed') {
@@ -818,22 +976,9 @@ export default function PreparandoProyectoPage() {
   ])
 
   const activePhaseIndex = useMemo(() => {
-    return Math.min(
-      PROCESS_PHASES.length - 1,
-      Math.floor((progress / 100) * PROCESS_PHASES.length)
-    )
-  }, [progress])
-
-  const loadingNarrative = useMemo(() => {
-    if (prepareFailed) return 'Se detuvo la creación del documento por un error.'
-    if (activeSectionLabel && activeStageLabel) {
-      return `Estamos trabajando "${activeSectionLabel}" en etapa de ${activeStageLabel}. La IA está conectando ideas, mejorando estructura y manteniendo coherencia del documento.`
-    }
-    if (activeSectionLabel) {
-      return `La IA está construyendo "${activeSectionLabel}" con el contexto completo para que no se vea como texto suelto.`
-    }
-    return 'Tu documento se está armando sección por sección: entendemos requisitos, organizamos capítulos y redactamos contenido académico consistente.'
-  }, [activeSectionLabel, activeStageLabel, prepareFailed])
+    const idx = PROCESS_PHASES.findIndex((p) => p.id === currentPhase)
+    return idx >= 0 ? idx : 0
+  }, [currentPhase])
 
   const handleManualRetry = useCallback(() => {
     if (retryTimeoutRef.current) {
@@ -846,6 +991,9 @@ export default function PreparandoProyectoPage() {
     }
     setPrepareFailed(null)
     setRetryCountdownSec(null)
+    setReasoningText('')
+    setCurrentPhase('receive')
+    setSectionStatuses([])
     resetProgressBaseline()
     setAttemptNumber((prev) => prev + 1)
     setRunNonce((prev) => prev + 1)
@@ -1017,7 +1165,9 @@ export default function PreparandoProyectoPage() {
                       Generando documento... {progress}%
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Respuestas IA completadas: {completedAiResponses}/{plannedAiResponses || '...'}
+                      {sectionStatuses.length > 0
+                        ? `Secciones: ${completedSections}/${totalSections} completadas`
+                        : 'Preparando estructura…'}
                     </p>
                     <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-200/80">
                       <motion.div
@@ -1063,41 +1213,13 @@ export default function PreparandoProyectoPage() {
               {!prepareFailed && (
                 <p className="mt-2 text-sm text-slate-600">{statusMessage}</p>
               )}
-              {!prepareFailed && (
-                <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
-                  {loadingNarrative}
-                </p>
-              )}
-              {!prepareFailed && (
-                <div className="mt-3 grid gap-2 rounded-md border border-[#E1DFDD] bg-[#FAFAFA] p-3 text-xs text-[#323130] sm:grid-cols-2">
-                  <p>
-                    <span className="font-semibold">Sección actual:</span>{' '}
-                    {activeSectionLabel || 'Iniciando'}
-                  </p>
-                  <p>
-                    <span className="font-semibold">Etapa:</span>{' '}
-                    {activeStageLabel || 'arranque'}
-                  </p>
-                  <p>
-                    <span className="font-semibold">Palabras sección:</span>{' '}
-                    {activeSectionWords}
-                  </p>
-                  <p>
-                    <span className="font-semibold">Avance secciones:</span>{' '}
-                    {completedSections}/{totalSections || '...'}
-                  </p>
-                  <p>
-                    <span className="font-semibold">Progreso real IA:</span> {progress}%
-                  </p>
-                </div>
-              )}
-              {!prepareFailed && (
-                <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 [animation-delay:140ms]" />
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500 [animation-delay:280ms]" />
-                  Redactando y consolidando contenido en tiempo real
-                </div>
+              <AnimatePresence>
+                {!prepareFailed && reasoningText && (
+                  <ReasoningPanel key="reasoning" text={reasoningText} />
+                )}
+              </AnimatePresence>
+              {!prepareFailed && sectionStatuses.length > 0 && (
+                <SectionsPanel statuses={sectionStatuses} completed={completedSections} total={totalSections} />
               )}
 
               <ul className="mt-5 space-y-2 rounded-xl border border-[#E8E8E8] bg-[#FCFCFC] p-3">

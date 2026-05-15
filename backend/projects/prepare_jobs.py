@@ -1,3 +1,4 @@
+import re
 import threading
 import time
 
@@ -18,6 +19,7 @@ def _set_job_state(
     progress: int | None = None,
     message: str | None = None,
     error_code: str | None = None,
+    reasoning_text: str | None = None,
     started_at=None,
     finished_at=None,
 ):
@@ -32,6 +34,8 @@ def _set_job_state(
         updates["message"] = message
     if error_code is not None:
         updates["error_code"] = error_code
+    if reasoning_text is not None:
+        updates["reasoning_text"] = reasoning_text
     if started_at is not None:
         updates["started_at"] = started_at
     if finished_at is not None:
@@ -83,6 +87,32 @@ def _user_prompt_for_prepare(project: Project) -> str:
     return "\n".join(parts).strip()
 
 
+_THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+_BRACKET_BLOCK_RE = re.compile(
+    r"\[(?:[^\[\]]|\n){40,}\]",
+    re.DOTALL,
+)
+
+
+def _clean_draft(raw: str) -> str:
+    """Remove embedded thinking/planning text from the model's response."""
+    cleaned = _THINK_TAG_RE.sub("", raw)
+    cleaned = _BRACKET_BLOCK_RE.sub("", cleaned)
+
+    heading = re.search(r"^#{1,6}\s", cleaned, re.MULTILINE)
+    if heading and heading.start() > 0:
+        preamble = cleaned[: heading.start()]
+        if not re.search(r"[A-ZÁÉÍÓÚa-záéíóú]{10,}", preamble.replace("\n", " ")):
+            cleaned = cleaned[heading.start() :]
+        else:
+            non_bracket = _BRACKET_BLOCK_RE.sub("", preamble).strip()
+            if not non_bracket:
+                cleaned = cleaned[heading.start() :]
+
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
 def _apply_draft_to_project(project: Project, draft: str):
     sections = list(
         ProjectSection.objects.filter(project=project).order_by("position", "id")
@@ -127,34 +157,83 @@ def run_prepare_job(job_id):
         if j is None or j.status == PrepareJob.STATUS_CANCELLED:
             return
 
-        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DRAFT, progress=80, message="Generando borrador")
         cfg = get_ai_config()
 
-        # Streaming evita que CloudFront/proxies maten la conexión idle mientras el modelo razona:
-        # los chunks SSE mantienen bytes fluyendo. Sin streaming, una llamada con razonamiento alto
-        # se queda colgada >120s sin emitir nada y el CDN corta la conexión.
-        chunks: list[str] = []
+        content_chunks: list[str] = []
+        thinking_chunks: list[str] = []
         last_progress_bump = time.monotonic()
         last_cancel_check = time.monotonic()
         cancelled = False
+        in_thinking = True
+        inline_bracket_buf = ""
+        inside_bracket = False
+
+        _set_job_state(
+            job_id=job_id,
+            phase=PrepareJob.PHASE_THINKING,
+            progress=65,
+            message="El modelo está razonando...",
+        )
+
         for chunk in reasoning_completion_stream(
             system=_system_prompt_for_prepare(job.project),
             user=_user_prompt_for_prepare(job.project),
             model=cfg.prepare_model_name,
             reasoning_effort=(job.reasoning_effort or cfg.prepare_reasoning_effort),
         ):
-            if chunk.delta:
-                chunks.append(chunk.delta)
-            now = time.monotonic()
-            if now - last_cancel_check >= 2.0:
-                last_cancel_check = now
+            if chunk.kind == "thinking" and chunk.delta:
+                thinking_chunks.append(chunk.delta)
+            elif chunk.kind == "content" and chunk.delta:
+                if in_thinking:
+                    in_thinking = False
+                    _set_job_state(
+                        job_id=job_id,
+                        phase=PrepareJob.PHASE_DRAFT,
+                        progress=80,
+                        message="Generando borrador",
+                        reasoning_text="".join(thinking_chunks),
+                    )
+                content_chunks.append(chunk.delta)
+
+                for ch in chunk.delta:
+                    if ch == "[":
+                        inside_bracket = True
+                        inline_bracket_buf = ""
+                    elif ch == "]" and inside_bracket:
+                        inside_bracket = False
+                        if len(inline_bracket_buf) >= 40:
+                            thinking_chunks.append(inline_bracket_buf)
+                        inline_bracket_buf = ""
+                    elif inside_bracket:
+                        inline_bracket_buf += ch
+
+            now_mono = time.monotonic()
+            if now_mono - last_cancel_check >= 2.0:
+                last_cancel_check = now_mono
                 if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
                     cancelled = True
                     break
-            if now - last_progress_bump >= 1.5:
-                last_progress_bump = now
-                progress = min(95, 80 + len("".join(chunks)) // 400)
-                _set_job_state(job_id=job_id, progress=progress, message="Generando borrador (streaming)")
+
+            if now_mono - last_progress_bump >= 1.0:
+                last_progress_bump = now_mono
+                if in_thinking:
+                    full_thinking = "".join(thinking_chunks)
+                    progress = min(79, 65 + len(full_thinking) // 500)
+                    _set_job_state(
+                        job_id=job_id,
+                        progress=progress,
+                        message="Razonando...",
+                        reasoning_text=full_thinking,
+                    )
+                else:
+                    full_thinking = "".join(thinking_chunks)
+                    progress = min(95, 80 + len("".join(content_chunks)) // 400)
+                    _set_job_state(
+                        job_id=job_id,
+                        progress=progress,
+                        message="Generando borrador (streaming)",
+                        reasoning_text=full_thinking if full_thinking else None,
+                    )
 
         if cancelled:
             return
@@ -163,7 +242,13 @@ def run_prepare_job(job_id):
         if j is None or j.status == PrepareJob.STATUS_CANCELLED:
             return
 
-        draft_text = "".join(chunks).strip()
+        if thinking_chunks:
+            _set_job_state(
+                job_id=job_id,
+                reasoning_text="".join(thinking_chunks),
+            )
+
+        draft_text = _clean_draft("".join(content_chunks))
         if not draft_text:
             raise AIProviderError("AI_PROVIDER_ERROR", "AI provider returned empty stream")
 

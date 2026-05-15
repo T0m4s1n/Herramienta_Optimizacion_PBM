@@ -231,34 +231,42 @@ class ReasoningCompletionTestCase(TestCase):
 
 class ExtractStreamDeltaTestCase(TestCase):
     def test_no_choices(self):
-        self.assertEqual(_extract_stream_delta({}), "")
+        self.assertEqual(_extract_stream_delta({}), ("", "content"))
 
     def test_choices_not_list(self):
-        self.assertEqual(_extract_stream_delta({"choices": "x"}), "")
+        self.assertEqual(_extract_stream_delta({"choices": "x"}), ("", "content"))
 
     def test_empty_choices(self):
-        self.assertEqual(_extract_stream_delta({"choices": []}), "")
+        self.assertEqual(_extract_stream_delta({"choices": []}), ("", "content"))
 
     def test_first_choice_not_dict(self):
-        self.assertEqual(_extract_stream_delta({"choices": [None]}), "")
+        self.assertEqual(_extract_stream_delta({"choices": [None]}), ("", "content"))
 
     def test_delta_not_dict(self):
-        self.assertEqual(_extract_stream_delta({"choices": [{"delta": "bad"}]}), "")
+        self.assertEqual(_extract_stream_delta({"choices": [{"delta": "bad"}]}), ("", "content"))
 
     def test_content_string(self):
-        self.assertEqual(_extract_stream_delta({"choices": [{"delta": {"content": "a"}}]}), "a")
+        self.assertEqual(_extract_stream_delta({"choices": [{"delta": {"content": "a"}}]}), ("a", "content"))
 
     def test_content_list_with_text(self):
         event = {"choices": [{"delta": {"content": [{"text": "p1"}, {"text": "p2"}]}}]}
-        self.assertEqual(_extract_stream_delta(event), "p1p2")
+        self.assertEqual(_extract_stream_delta(event), ("p1p2", "content"))
 
     def test_content_list_skips_non_dict(self):
         event = {"choices": [{"delta": {"content": [None, {"text": "x"}]}}]}
-        self.assertEqual(_extract_stream_delta(event), "x")
+        self.assertEqual(_extract_stream_delta(event), ("x", "content"))
 
     def test_content_list_missing_text(self):
         event = {"choices": [{"delta": {"content": [{"x": 1}]}}]}
-        self.assertEqual(_extract_stream_delta(event), "")
+        self.assertEqual(_extract_stream_delta(event), ("", "content"))
+
+    def test_reasoning_content(self):
+        event = {"choices": [{"delta": {"reasoning_content": "thinking about it"}}]}
+        self.assertEqual(_extract_stream_delta(event), ("thinking about it", "thinking"))
+
+    def test_reasoning_content_priority_over_empty_content(self):
+        event = {"choices": [{"delta": {"reasoning_content": "hmm", "content": ""}}]}
+        self.assertEqual(_extract_stream_delta(event), ("hmm", "thinking"))
 
 
 class StreamCompletionTestCase(TestCase):
