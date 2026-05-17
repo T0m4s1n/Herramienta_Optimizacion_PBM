@@ -46,6 +46,10 @@ BACKEND_API_POINTS*.txt
 BACKEND_API_SSE_ROUTES_ONLY*.txt
 BACKEND_API_FRONT_SYNC*.txt
 
+# Pruebas ISO 29119 — solo local; resultados publicados en GitHub Wiki (no en este repo)
+docs/pruebas/
+.wiki-worktree/
+
 # vercel
 .vercel
 
