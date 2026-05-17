@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import Link from 'next/link'
 import GranularBackground from '@/components/GranularBackground'
 import { loginWithPassword } from '@/lib/authAccounts'
+import { storePending2FA } from '@/lib/twoFactor'
 import {
   clearLinkPasswordOAuthContext,
   startGithubOAuth,
@@ -96,6 +97,18 @@ export default function LoginPage() {
       setError('root', { message: msg })
       return
     }
+
+    if (result.kind === 'requires_2fa') {
+      storePending2FA({ pendingToken: result.pendingToken, expiresAt: result.expiresAt })
+      setIsLoading(false)
+      const nextAfterLogin =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('next') || '/proyectos/nuevo'
+          : '/proyectos/nuevo'
+      router.push(`/login/verify?next=${encodeURIComponent(nextAfterLogin)}`)
+      return
+    }
+
     login(result.user, result.token)
 
     setIsLoading(false)

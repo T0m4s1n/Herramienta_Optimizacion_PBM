@@ -16,6 +16,11 @@ from .views import (
     ResetRequestView,
     ResetValidateView,
     SocialLoginView,
+    TwoFactorConfirmView,
+    TwoFactorDisableView,
+    TwoFactorEnrollView,
+    TwoFactorRecoverView,
+    TwoFactorVerifyView,
 )
 
 urlpatterns = [
@@ -34,5 +39,10 @@ urlpatterns = [
     path("account/password/change", ChangePasswordView.as_view()),
     path("account/preferences", PreferencesView.as_view()),
     path("account", DeleteAccountView.as_view()),
+    path("auth/2fa/verify", TwoFactorVerifyView.as_view()),
+    path("auth/2fa/enroll", TwoFactorEnrollView.as_view()),
+    path("auth/2fa/confirm", TwoFactorConfirmView.as_view()),
+    path("auth/2fa/recover", TwoFactorRecoverView.as_view()),
+    path("auth/2fa/disable", TwoFactorDisableView.as_view()),
 ]
 

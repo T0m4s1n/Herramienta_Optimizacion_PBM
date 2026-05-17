@@ -1,6 +1,7 @@
 from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from accounts.permissions import Session2FAVerified
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -61,7 +62,7 @@ class TemplatesView(APIView):
 
 
 class ProjectsListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(
         operation_id="projects_list",
@@ -112,7 +113,7 @@ class ProjectsListCreateView(APIView):
 
 
 class ProjectDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     def get_object(self, request, id):
         try:

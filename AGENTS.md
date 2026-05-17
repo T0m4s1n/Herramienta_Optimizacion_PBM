@@ -1,9 +1,11 @@
 # AGENTS.md — Herramienta de Optimización PBM
 
+Guía para agentes de código (Cursor, Claude Code, etc.). `CLAUDE.md` en la raíz duplica esta información con matices para Claude Code.
+
 ## Monorepo layout
 
-- `frontend/` — Next.js 16.2.4 (App Router), Tailwind v4, `@/*` alias → `frontend/*`
-- `backend/` — Django 5.1 + DRF 3.15, two Django apps: `accounts` (auth) and `projects` (core business + AI)
+- `frontend/` — Next.js 16.2.4 (App Router), React 19, Tailwind v4, TypeScript. Alias `@/*` → `frontend/*`.
+- `backend/` — Django 5.1 + DRF 3.15. Dos apps: `accounts` (auth) y `projects` (core business + AI).
 
 ## Agent skills para desarrollo
 
@@ -17,34 +19,59 @@
 
 ## Dev commands
 
+### Frontend (http://localhost:3000)
+
 ```bash
-# Frontend (http://localhost:3000)
 cd frontend
 npm install
-npm run dev
-npm run lint                     # ESLint only; no typecheck or test scripts exist
-npm run build                    # Production build
-npm run start                   # Production server
+npm run dev        # dev server
+npm run lint       # ESLint — only QA script available; no typecheck, no test framework
+npm run build      # production build
+npm run start      # production server
+```
 
-# Backend (http://localhost:8000) — must be in backend/ for manage.py to work
+### Backend (http://localhost:8000) — `manage.py` must run from `backend/`
+
+```bash
 cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1     # PowerShell; or `source .venv/bin/activate`
+pip install -r requirements.txt
 python manage.py migrate
 python manage.py runserver
 ```
 
+### Tests (backend) — auto-switch to SQLite, no Postgres needed
+
+```bash
+cd backend
+python manage.py test                                       # all tests
+python manage.py test projects.tests.test_ai_provider       # one module
+python manage.py test projects.tests.test_ai_provider.ClassName.test_method   # one test
+```
+
+Coverage report (from repo root, venv active):
+
+```bash
+python -m coverage run --rcfile=coverage/backend/.coveragerc --data-file=coverage/backend/.coverage backend/manage.py test
+python -m coverage report --rcfile=coverage/backend/.coveragerc --data-file=coverage/backend/.coverage
+python -m coverage html --rcfile=coverage/backend/.coveragerc --data-file=coverage/backend/.coverage -d coverage/backend/html
+```
+
 ## Backend env / config
 
-- `.env.local` > `.env` > hardcoded defaults. Both are merged, never override system env vars.
-- PostgreSQL is required for dev server (configure via `DATABASE_URL` or `DB_NAME`/`DB_USER`/…). Set `USE_SQLITE_FOR_TESTS=1` in `.env` for tests.
-- **Tests auto-switch to SQLite** — no PostgreSQL needed for `python manage.py test`.
-- AI config (`AI_API_KEY`, `AI_API_URL`, `AI_MODEL_NAME`, etc.) is **validated strictly at startup** via `backend/ai_config.py`. Test mode auto-injects dummy values; a missing `.env` in dev will crash the server.
-- `backend/ai_config.py` auto-reloads `.env` changes on each request (non-production only); if tests fail unexpectedly check that your `.env` AI variables aren't interfering.
+- Env precedence: `.env.local` > `.env` > hardcoded defaults. Both files are merged; neither overrides real system env vars.
+- PostgreSQL required for the dev server (`DATABASE_URL` or `DB_NAME`/`DB_USER`/`DB_PASSWORD`/`DB_HOST`/`DB_PORT`). Optional: `USE_SQLITE_FOR_TESTS=1` in `.env` for tests.
+- **Tests auto-switch to SQLite** — no PostgreSQL needed for `python manage.py test` (forced via `"test" in sys.argv` in `settings.py`).
+- AI config (`AI_API_KEY`, `AI_API_URL`, `AI_MODEL_NAME`, etc.) is **validated strictly at startup** via `backend/ai_config.py`. A missing `.env` crashes the dev server. Tests auto-inject dummies.
+- In non-production, `.env` is re-read per request; test failures with weird AI errors usually mean a stale or conflicting `.env`.
 
 ### Media storage (uploads de usuarios)
 
 - Por defecto los archivos van a `backend/media/` (filesystem local).
-- **En Railway el filesystem es efímero** — cada redeploy borra los uploads. Para producción usamos S3-compatible storage (Cloudflare R2 recomendado, también funciona AWS S3, Backblaze B2, MinIO).
+- **En Railway el filesystem es efímero** — cada redeploy borra los uploads. Para producción usamos S3-compatible storage (Cloudflare R2 recomendado; también AWS S3, Backblaze B2, MinIO).
 - Para activar object storage en Railway, agregar estas env vars al servicio backend:
+
   ```
   AWS_STORAGE_BUCKET_NAME   # o R2_BUCKET, ej: wordy-prod-assets
   AWS_S3_ACCESS_KEY_ID      # o R2_ACCESS_KEY_ID
@@ -54,43 +81,45 @@ python manage.py runserver
   AWS_S3_REGION_NAME        # default "auto" para R2; AWS pide "us-east-1" etc.
   AWS_QUERYSTRING_AUTH      # default "1": URLs firmadas con expiración para attachments privados
   ```
+
 - El switch es automático: si `AWS_STORAGE_BUCKET_NAME` (o `R2_BUCKET`) está vacío, cae a filesystem.
-- Tests siempre usan filesystem (forzado vía `"test" in sys.argv` en `settings.py`) → no necesitan credenciales de R2 aunque estén configuradas en el entorno.
+- Tests siempre usan filesystem → no necesitan credenciales de R2 aunque estén configuradas en el entorno.
 
-## Running tests
+## Architecture — things that take multiple files to see
 
-```bash
-cd backend
-python manage.py test                 # all tests (SQLite)
+### Auth
 
-# Coverage (from repo root, venv active):
-python -m coverage run --rcfile=coverage/backend/.coveragerc --data-file=coverage/backend/.coverage backend/manage.py test
-python -m coverage report --rcfile=coverage/backend/.coveragerc --data-file=coverage/backend/.coverage
-python -m coverage html --rcfile=coverage/backend/.coveragerc --data-file=coverage/backend/.coverage -d coverage/backend/html
-```
+- Custom user model `accounts.User` (UUID pk, email as username).
+- Sessions are **opaque bearer tokens** stored in `accounts.Session` — not JWT. DRF authentication class is `BearerSessionAuthentication`.
+- Frontend stores the token in `localStorage` under `wordy_api_token_v1` and sends it as `Authorization: Bearer <token>`.
 
-## Auth
+### API surface
 
-- Custom Django user model: `accounts.User` (UUID pk, email as username).
-- Sessions are opaque bearer tokens stored in `accounts.Session` (NOT JWT). Frontend stores token in `localStorage` key `wordy_api_token_v1`.
-- API calls include `Authorization: Bearer <token>`; the DRF auth class is `BearerSessionAuthentication`.
+- All endpoints live under `/api/` (see `backend/backend/urls.py` and `backend/projects/urls.py`).
+- OpenAPI: `/api/schema/`, Swagger UI at `/api/docs/`, ReDoc at `/api/redoc/`.
+- Health check: `GET /api/health`.
+- Two SSE streaming endpoints power the AI features:
+  - `/api/projects/<uuid>/ai/messages?stream=1` — AI chat stream.
+  - `/api/projects/<uuid>/prepare/events` — prepare-job progress stream.
+- Backend base URL defaults to a hosted Railway deployment unless `NEXT_PUBLIC_PBM_API_BASE` is set.
 
-## API
+### Projects app shape
 
-- All endpoints under `/api/` (see `backend/urls.py`).
-- OpenAPI docs: `/api/docs/` (Swagger), `/api/redoc/`, `/api/schema/`.
-- SSE streaming endpoints exist for AI chat (`/api/projects/<uuid>/ai/messages?stream=1`) and prepare jobs (`/api/projects/<uuid>/prepare/events`).
-- The frontend defaults to a hosted Railway backend unless `NEXT_PUBLIC_PBM_API_BASE` is set.
+- `projects/views.py` — CRUD on projects/templates.
+- `projects/ai_views.py`, `ai_provider.py`, `ai_messages.py` — AI chat, inline edit, document-selection, autofill, prepare jobs (long-running async tasks with cancel/status/events).
+- `projects/asset_views.py` — per-project uploaded assets (storage backend depends on env, see above).
+- `projects/user_template_views.py` — user-owned templates separate from built-in templates.
+- Project model uses UUID pks and template/status enums declared on the class (`TEMPLATE_*`, `STATUS_*`).
 
-## Frontend conventions
+### Frontend conventions
 
-- Stateful client code must use `'use client'` directive.
-- Auth flows must respect `sessionReady` from `AuthContext` — it's `false` until `localStorage` is read on the client; redirecting before it's `true` causes hydration mismatches.
-- Components live in `frontend/components/`, API/state logic in `frontend/lib/`.
+- Stateful/client-only code requires `'use client'`.
+- Auth-aware flows must wait for `sessionReady` from `AuthContext` (in `frontend/lib/AuthContext.tsx`). It's `false` until `localStorage` is read on the client; redirecting before it flips causes hydration mismatches.
+- `frontend/lib/` holds API clients and shared state; `frontend/components/` holds shared UI; `frontend/editor/` holds the editor workspace.
 - No test framework is configured for the frontend.
 
 ## Deployment (Railway)
 
-- `backend/railway.json` defines the prod start command: `migrate --noinput && collectstatic --noinput && gunicorn` with gthread workers.
-- Health check: `GET /api/health`.
-- Static files are served via Whitenoise with `CompressedManifestStaticFilesStorage`.
+- `backend/railway.json` defines prod start: `migrate --noinput && collectstatic --noinput && gunicorn` with gthread workers.
+- Static files: Whitenoise + `CompressedManifestStaticFilesStorage`.
+- For prod media on Railway, set `AWS_STORAGE_BUCKET_NAME` (or `R2_BUCKET`) plus the matching `AWS_S3_*` / `R2_*` credentials; otherwise uploads land on the ephemeral container filesystem and disappear on redeploy.

@@ -11,11 +11,12 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import AccountLinkToken, PasswordResetToken, Preferences, Session, User
+from .models import AccountLinkToken, PasswordResetToken, Preferences, Session, TwoFactorPendingChallenge, User
 from .serializers import (
     ChangePasswordSerializer,
     DeleteAccountRequestSerializer,
     DeleteAccountResponseSerializer,
+    LoginRequires2FASerializer,
     LoginResponseSerializer,
     LoginSerializer,
     MeResponseSerializer,
@@ -32,7 +33,24 @@ from .serializers import (
     ResetRequestSerializer,
     ResetValidateResponseSerializer,
     SocialLoginSerializer,
+    TwoFactorConfirmResponseSerializer,
+    TwoFactorConfirmSerializer,
+    TwoFactorDisableSerializer,
+    TwoFactorEnrollResponseSerializer,
+    TwoFactorRecoverResponseSerializer,
+    TwoFactorRecoverSerializer,
+    TwoFactorVerifySerializer,
     UserPublicSerializer,
+)
+from .totp import (
+    build_provisioning_uri,
+    build_qr_data_url,
+    consume_backup_code,
+    count_remaining_backup_codes,
+    generate_backup_codes,
+    generate_totp_secret,
+    sha256_hex,
+    verify_totp,
 )
 from .social_auth import (
     SocialIdentity,
@@ -70,11 +88,35 @@ def _oauth_identity_from_authorization_code(*, provider: str, code: str, redirec
     return fetch_github_identity(access_token)
 
 
-def new_session(user: User):
+def new_session(user: User, two_factor_verified: bool = False) -> str:
     token = secrets.token_urlsafe(32)
     expires_at = timezone.now() + timedelta(days=7)
-    Session.objects.create(token=token, user=user, expires_at=expires_at)
+    Session.objects.create(token=token, user=user, expires_at=expires_at, two_factor_verified=two_factor_verified)
     return token
+
+
+def _create_pending_2fa(user: User) -> dict:
+    pending_plain = secrets.token_urlsafe(32)
+    expires_at = timezone.now() + timedelta(minutes=5)
+    TwoFactorPendingChallenge.cleanup_expired(user)
+    TwoFactorPendingChallenge.objects.create(
+        user=user,
+        token_hash=sha256_hex(pending_plain),
+        expires_at=expires_at,
+    )
+    return {
+        "requires_2fa": True,
+        "pendingToken": pending_plain,
+        "expiresAt": int(expires_at.timestamp() * 1000),
+    }
+
+
+def _finalize_login(user: User) -> Response:
+    """Shared login finalizer used by password login, OAuth, and account-link flows."""
+    if user.totp_enabled:
+        return Response(_create_pending_2fa(user), status=status.HTTP_200_OK)
+    token = new_session(user, two_factor_verified=True)
+    return Response({"user": UserPublicSerializer(user).data, "token": token}, status=status.HTTP_200_OK)
 
 
 def _social_login_from_identity(identity: SocialIdentity, provider: str):
@@ -118,9 +160,7 @@ def _social_login_from_identity(identity: SocialIdentity, provider: str):
             if updated:
                 user.save()
 
-        token = new_session(user=user)
-
-    return Response({"user": UserPublicSerializer(user).data, "token": token}, status=status.HTTP_200_OK)
+    return _finalize_login(user)
 
 
 class RegisterView(APIView):
@@ -146,13 +186,14 @@ class RegisterView(APIView):
         with transaction.atomic():
             user = User.objects.create_user(email=email, password=password, name=name)
             Preferences.objects.get_or_create(user=user)
-            token = new_session(user=user)
+            token = new_session(user=user, two_factor_verified=True)
 
         return Response({"user": UserPublicSerializer(user).data, "token": token}, status=status.HTTP_201_CREATED)
 
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    throttle_scope = "auth_login"
 
     @extend_schema(
         operation_id="auth_login",
@@ -189,8 +230,7 @@ class LoginView(APIView):
         if not user.check_password(password):
             return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
 
-        token = new_session(user=user)
-        return Response({"user": UserPublicSerializer(user).data, "token": token}, status=status.HTTP_200_OK)
+        return _finalize_login(user)
 
 
 class SocialLoginView(APIView):
@@ -461,8 +501,7 @@ class AccountLinkCompleteView(APIView):
             locked_link.save(update_fields=["used_at"])
 
         locked_user.refresh_from_db()
-        token = new_session(user=locked_user)
-        return Response({"user": UserPublicSerializer(locked_user).data, "token": token}, status=status.HTTP_200_OK)
+        return _finalize_login(locked_user)
 
 
 class MeView(APIView):
@@ -699,4 +738,175 @@ class DeleteAccountView(APIView):
         deleted_projects = Project.objects.filter(owner=user).count()
         user.delete()
         return Response({"ok": True, "deletedProjects": deleted_projects}, status=status.HTTP_200_OK)
+
+
+# ── 2FA views ─────────────────────────────────────────────────────────────────
+
+
+class TwoFactorVerifyView(APIView):
+    permission_classes = [AllowAny]
+    throttle_scope = "auth_2fa_verify"
+
+    @extend_schema(
+        operation_id="auth_2fa_verify",
+        request=TwoFactorVerifySerializer,
+        responses={200: LoginResponseSerializer},
+    )
+    def post(self, request):
+        serializer = TwoFactorVerifySerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        pending_token = serializer.validated_data["pendingToken"]
+        code = serializer.validated_data["code"]
+
+        challenge = (
+            TwoFactorPendingChallenge.objects.select_related("user")
+            .filter(token_hash=sha256_hex(pending_token), expires_at__gt=timezone.now())
+            .first()
+        )
+        if challenge is None:
+            return error_response("PENDING_2FA_EXPIRED", "Pending challenge not found or expired", status.HTTP_410_GONE)
+
+        user = challenge.user
+        if not verify_totp(secret=user.totp_secret, code=code):
+            return error_response("INVALID_2FA_CODE", "Invalid TOTP code", status.HTTP_401_UNAUTHORIZED)
+
+        challenge.delete()
+        token = new_session(user, two_factor_verified=True)
+        return Response({"user": UserPublicSerializer(user).data, "token": token}, status=status.HTTP_200_OK)
+
+
+class TwoFactorEnrollView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="auth_2fa_enroll",
+        responses={200: TwoFactorEnrollResponseSerializer},
+    )
+    def post(self, request):
+        user: User = request.user
+        if user.totp_enabled:
+            return error_response("2FA_ALREADY_ENABLED", "2FA is already enabled", status.HTTP_409_CONFLICT)
+
+        secret = generate_totp_secret()
+        uri = build_provisioning_uri(secret=secret, email=user.email)
+        qr_data_url = build_qr_data_url(uri)
+
+        user.totp_secret = secret
+        user.save(update_fields=["totp_secret"])
+
+        return Response({"secret": secret, "qrDataUrl": qr_data_url, "otpauthUri": uri}, status=status.HTTP_200_OK)
+
+
+class TwoFactorConfirmView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="auth_2fa_confirm",
+        request=TwoFactorConfirmSerializer,
+        responses={200: TwoFactorConfirmResponseSerializer},
+    )
+    def post(self, request):
+        user: User = request.user
+        serializer = TwoFactorConfirmSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        if not user.totp_secret:
+            return error_response("2FA_NOT_ENROLLED", "Start enrollment first", status.HTTP_400_BAD_REQUEST)
+
+        code = serializer.validated_data["code"]
+        if not verify_totp(secret=user.totp_secret, code=code):
+            return error_response("INVALID_2FA_CODE", "Invalid TOTP code", status.HTTP_401_UNAUTHORIZED)
+
+        backup_codes = generate_backup_codes(user)
+        user.totp_enabled = True
+        user.save(update_fields=["totp_enabled"])
+
+        # Mark current session as verified
+        session = request.auth
+        if session is not None:
+            session.two_factor_verified = True
+            session.save(update_fields=["two_factor_verified"])
+
+        return Response({"ok": True, "backupCodes": backup_codes}, status=status.HTTP_200_OK)
+
+
+class TwoFactorRecoverView(APIView):
+    permission_classes = [AllowAny]
+    throttle_scope = "auth_2fa_recover"
+
+    @extend_schema(
+        operation_id="auth_2fa_recover",
+        request=TwoFactorRecoverSerializer,
+        responses={200: TwoFactorRecoverResponseSerializer},
+    )
+    def post(self, request):
+        serializer = TwoFactorRecoverSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        email = serializer.validated_data["email"].lower()
+        password = serializer.validated_data["password"]
+        backup_code = serializer.validated_data["backupCode"]
+
+        try:
+            user = User.objects.get(email=email)
+        except User.DoesNotExist:
+            return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
+
+        if not user.has_usable_password() or not user.check_password(password):
+            return error_response("INVALID_CREDENTIALS", "Invalid credentials", status.HTTP_401_UNAUTHORIZED)
+
+        if not user.totp_enabled:
+            return error_response("2FA_NOT_ENABLED", "2FA is not enabled for this account", status.HTTP_400_BAD_REQUEST)
+
+        if not consume_backup_code(user, backup_code):
+            return error_response("INVALID_BACKUP_CODE", "Invalid or already used backup code", status.HTTP_401_UNAUTHORIZED)
+
+        token = new_session(user, two_factor_verified=True)
+        remaining = count_remaining_backup_codes(user)
+        return Response(
+            {"user": UserPublicSerializer(user).data, "token": token, "remainingBackupCodes": remaining},
+            status=status.HTTP_200_OK,
+        )
+
+
+class TwoFactorDisableView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="auth_2fa_disable",
+        request=TwoFactorDisableSerializer,
+        responses={200: OkResponseSerializer},
+    )
+    def post(self, request):
+        user: User = request.user
+        serializer = TwoFactorDisableSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        if not user.totp_enabled:
+            return error_response("2FA_NOT_ENABLED", "2FA is not enabled", status.HTTP_400_BAD_REQUEST)
+
+        password = serializer.validated_data["password"]
+        code = serializer.validated_data["code"]
+
+        if not user.has_usable_password() or not user.check_password(password):
+            return error_response("INVALID_CREDENTIALS", "Invalid password", status.HTTP_401_UNAUTHORIZED)
+
+        if not verify_totp(secret=user.totp_secret, code=code):
+            return error_response("INVALID_2FA_CODE", "Invalid TOTP code", status.HTTP_401_UNAUTHORIZED)
+
+        user.backup_codes.all().delete()
+        user.totp_secret = None
+        user.totp_enabled = False
+        user.save(update_fields=["totp_secret", "totp_enabled"])
+
+        # Revoke all other sessions; keep current one alive and mark verified
+        current_session = request.auth
+        user.sessions.exclude(pk=current_session.pk).delete()
+
+        return Response({"ok": True}, status=status.HTTP_200_OK)
 

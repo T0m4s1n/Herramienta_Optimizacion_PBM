@@ -10,6 +10,8 @@ class UserPublicSerializer(serializers.ModelSerializer):
 
     githubLogin = serializers.CharField(source="github_login", allow_null=True, required=False)
 
+    totpEnabled = serializers.BooleanField(source="totp_enabled", read_only=True)
+
     class Meta:
         model = User
         fields = (
@@ -21,6 +23,7 @@ class UserPublicSerializer(serializers.ModelSerializer):
             "socialProviders",
             "emailEditable",
             "githubLogin",
+            "totpEnabled",
         )
 
     def get_socialProviders(self, obj: User):
@@ -151,4 +154,49 @@ class DeleteAccountRequestSerializer(serializers.Serializer):
 class DeleteAccountResponseSerializer(serializers.Serializer):
     ok = serializers.BooleanField()
     deletedProjects = serializers.IntegerField()
+
+
+# ── 2FA serializers ──────────────────────────────────────────────────────────
+
+class LoginRequires2FASerializer(serializers.Serializer):
+    requires_2fa = serializers.BooleanField()
+    pendingToken = serializers.CharField()
+    expiresAt = serializers.IntegerField()
+
+
+class TwoFactorVerifySerializer(serializers.Serializer):
+    pendingToken = serializers.CharField()
+    code = serializers.CharField(max_length=6, min_length=6)
+
+
+class TwoFactorEnrollResponseSerializer(serializers.Serializer):
+    secret = serializers.CharField()
+    qrDataUrl = serializers.CharField()
+    otpauthUri = serializers.CharField()
+
+
+class TwoFactorConfirmSerializer(serializers.Serializer):
+    code = serializers.CharField(max_length=6, min_length=6)
+
+
+class TwoFactorConfirmResponseSerializer(serializers.Serializer):
+    ok = serializers.BooleanField()
+    backupCodes = serializers.ListField(child=serializers.CharField())
+
+
+class TwoFactorRecoverSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField()
+    backupCode = serializers.CharField()
+
+
+class TwoFactorRecoverResponseSerializer(serializers.Serializer):
+    user = UserPublicSerializer()
+    token = serializers.CharField()
+    remainingBackupCodes = serializers.IntegerField()
+
+
+class TwoFactorDisableSerializer(serializers.Serializer):
+    password = serializers.CharField()
+    code = serializers.CharField(max_length=6, min_length=6)
 

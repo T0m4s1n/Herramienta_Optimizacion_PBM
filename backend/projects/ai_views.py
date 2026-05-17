@@ -8,6 +8,7 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
+from accounts.permissions import Session2FAVerified
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -231,7 +232,7 @@ def _build_autofill_payload(base_text: str) -> dict:
 
 
 class ProjectRequirementsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_get")
     def get(self, request, id):
@@ -266,7 +267,7 @@ class ProjectRequirementsView(APIView):
 
 
 class ProjectRequirementsStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_status_get")
     def get(self, request, id):
@@ -279,7 +280,7 @@ class ProjectRequirementsStatusView(APIView):
 
 
 class ProjectRequirementsAttachmentsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
     parser_classes = [MultiPartParser, FormParser]
 
     @extend_schema(operation_id="projects_requirements_attachments_post")
@@ -320,7 +321,7 @@ class ProjectRequirementsAttachmentsView(APIView):
 
 
 class ProjectRequirementsAttachmentDeleteView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_attachments_delete")
     def delete(self, request, id, attachmentId):
@@ -342,7 +343,7 @@ class ProjectRequirementsAttachmentDeleteView(APIView):
 
 
 class ProjectRequirementsAttachmentContentView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_attachment_content_get")
     def get(self, request, id, attachmentId):
@@ -387,7 +388,7 @@ class ProjectRequirementsAttachmentContentView(APIView):
 
 
 class ProjectRequirementsAutofillView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_autofill_post")
     def post(self, request, id):
@@ -437,7 +438,7 @@ class ProjectRequirementsAutofillView(APIView):
 
 
 class ProjectPrepareView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_prepare_post")
     def post(self, request, id):
@@ -487,7 +488,7 @@ class ProjectPrepareView(APIView):
 
 
 class ProjectPrepareStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_prepare_status_get")
     def get(self, request, id):
@@ -529,7 +530,7 @@ class ProjectPrepareStatusView(APIView):
 
 
 class ProjectPrepareCancelView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_prepare_cancel_post")
     def post(self, request, id):
@@ -560,7 +561,7 @@ class ProjectPrepareCancelView(APIView):
 
 
 class ProjectPrepareEventsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
     renderer_classes = [EventStreamRenderer]
 
     @extend_schema(operation_id="projects_prepare_events_sse_get")
@@ -670,7 +671,7 @@ def _snapshot_event(job: PrepareJob) -> str:
 
 
 class ProjectAIMessageListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_ai_messages_list")
     def get(self, request, id):
@@ -805,7 +806,7 @@ class ProjectAIMessageListCreateView(APIView):
 
 
 class ProjectAIMessageEventsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
     renderer_classes = [EventStreamRenderer]
 
     @extend_schema(operation_id="projects_ai_messages_events_sse_get")
@@ -921,7 +922,7 @@ class ProjectAIInlineEditView(APIView):
     - Recorta `context.before`/`after` a 240 caracteres para no perder tiempo en tokens irrelevantes.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_ai_inline_edit_sse_post")
     def post(self, request, id):
@@ -1066,7 +1067,7 @@ class ProjectAIInlineEditView(APIView):
 
 
 class ProjectAIDocumentSelectionView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_ai_document_selection_post")
     def post(self, request, id):

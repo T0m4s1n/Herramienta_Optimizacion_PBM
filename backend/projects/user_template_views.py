@@ -1,6 +1,7 @@
 from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from accounts.permissions import Session2FAVerified
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -29,7 +30,7 @@ def _serialize_user_template(t: UserDocumentTemplate) -> dict:
 
 
 class UserTemplatesListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(
         operation_id="user_templates_list",
@@ -61,7 +62,7 @@ class UserTemplatesListCreateView(APIView):
 
 
 class UserTemplateDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     def get_object(self, request, id):
         try:

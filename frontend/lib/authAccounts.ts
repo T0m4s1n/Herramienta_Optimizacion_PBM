@@ -59,24 +59,28 @@ export async function exchangeOAuthCode(input: {
   }
 }
 
+export type LoginResult =
+  | { ok: true; kind: 'session'; user: PublicUser; token: string }
+  | { ok: true; kind: 'requires_2fa'; pendingToken: string; expiresAt: number }
+  | { ok: false; reason: 'INVALID_CREDENTIALS' | 'ACCOUNT_EXISTS_WITH_OAUTH' | 'UNKNOWN'; providers?: Array<'google' | 'github'> }
+
 export async function loginWithPassword(input: {
   email: string
   password: string
-}): Promise<
-  | { ok: true; user: PublicUser; token: string }
-  | {
-      ok: false
-      reason: 'INVALID_CREDENTIALS' | 'ACCOUNT_EXISTS_WITH_OAUTH' | 'UNKNOWN'
-      providers?: Array<'google' | 'github'>
-    }
-> {
+}): Promise<LoginResult> {
   try {
-    const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/login', {
+    const data = await pbmFetch<
+      { user: PublicUser; token: string } | { requires_2fa: true; pendingToken: string; expiresAt: number }
+    >('/api/auth/login', {
       method: 'POST',
       auth: false,
       body: JSON.stringify(input),
     })
-    return { ok: true, user: data.user, token: data.token }
+    if ('requires_2fa' in data && data.requires_2fa) {
+      return { ok: true, kind: 'requires_2fa', pendingToken: data.pendingToken, expiresAt: data.expiresAt }
+    }
+    const d = data as { user: PublicUser; token: string }
+    return { ok: true, kind: 'session', user: d.user, token: d.token }
   } catch (err) {
     if (err instanceof ApiError && err.code === 'INVALID_CREDENTIALS') {
       return { ok: false, reason: 'INVALID_CREDENTIALS' }

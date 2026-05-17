@@ -26,6 +26,7 @@ from django.http import HttpResponseRedirect
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
+from accounts.permissions import Session2FAVerified
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -92,7 +93,7 @@ class ProjectAssetsListCreateView(APIView):
            `width`, `height`, `alt` (texto alternativo).
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
     parser_classes = [MultiPartParser, FormParser]
 
     @extend_schema(operation_id="projects_assets_list")
@@ -158,7 +159,7 @@ class ProjectAssetsListCreateView(APIView):
 
 
 class ProjectAssetDeleteView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_assets_delete")
     def delete(self, request, id, assetId):
