@@ -40,6 +40,7 @@ export type AIContextPayload = {
     totalWords: number
   }
   conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }>
+  savedCitations: Array<{ id: string; apa: string }>
 }
 
 export type SerializedEditorAIChatStore = {

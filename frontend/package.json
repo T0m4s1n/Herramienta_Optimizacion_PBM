@@ -12,6 +12,7 @@
     "@hookform/resolvers": "^5.2.2",
     "@superdoc-dev/react": "^1.3.0",
     "clsx": "^2.1.1",
+    "docx": "^9.5.1",
     "framer-motion": "^12.38.0",
     "lottie-react": "^2.4.1",
     "lucide-react": "^1.8.0",

@@ -180,6 +180,44 @@ class ProjectsApiTestCase(TestCase):
         self.assertEqual(len(sections), 1)
         self.assertEqual(sections[0]["title"], "Contenido principal")
 
+    def test_patch_saved_citations(self):
+        """Biblioteca APA serializada en PATCH/GET."""
+        created = self.auth.post("/api/projects", {"name": "Citas", "template": "blank"}, format="json").json()[
+            "project"
+        ]
+        pid = created["id"]
+        self.assertEqual(created.get("savedCitations", []), [])
+
+        cite_id = str(uuid.uuid4())
+        body = [
+            {
+                "id": cite_id,
+                "apa": "Doe, J. (2024). Título de prueba Journal, 12(3), 1–12.",
+                "authors": "Doe",
+                "title": "Título",
+                "year": "2024",
+                "source": "user",
+                "savedAt": "2026-05-01T00:00:00Z",
+            }
+        ]
+        patched = self.auth.patch(f"/api/projects/{pid}", {"savedCitations": body}, format="json")
+        self.assertEqual(patched.status_code, status.HTTP_200_OK)
+        sc = patched.json()["project"]["savedCitations"]
+        self.assertEqual(len(sc), 1)
+        self.assertEqual(sc[0]["apa"], body[0]["apa"])
+        self.assertEqual(sc[0]["source"], "user")
+
+        fetched = self.auth.get(f"/api/projects/{pid}").json()["project"]
+        self.assertEqual(len(fetched["savedCitations"]), 1)
+
+    def test_patch_saved_citations_invalid(self):
+        created = self.auth.post("/api/projects", {"name": "BadCite", "template": "blank"}, format="json").json()[
+            "project"
+        ]
+        pid = created["id"]
+        bad = self.auth.patch(f"/api/projects/{pid}", {"savedCitations": [{}]}, format="json")
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_user_templates_crud_and_project_with_ref(self):
         create_tpl = self.auth.post(
             "/api/user-templates",

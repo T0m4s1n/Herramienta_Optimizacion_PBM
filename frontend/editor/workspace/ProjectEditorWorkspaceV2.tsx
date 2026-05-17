@@ -1,15 +1,34 @@
 'use client'
 
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { motion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 
+import { DocumentAnalysisPanel } from '@/components/ai/DocumentAnalysisPanel'
 import { EditorAIChatPanel } from '@/components/ai/EditorAIChatPanel'
+import { EditorDocumentCanvas } from '@/components/editor/EditorDocumentCanvas'
+import { EditorReferencesPanel, normalizeCitationsLoaded } from '@/components/editor/EditorReferencesPanel'
+import { EditorSectionsPanel } from '@/components/editor/EditorSectionsPanel'
+import { EditorSuperDocKeyboardShortcuts } from '@/components/editor/EditorSuperDocKeyboardShortcuts'
+import { EditorSuperDocRibbon } from '@/components/editor/EditorSuperDocRibbon'
+import { SuperDocUIRegisterBridge } from '@/components/editor/SuperDocUIRegisterBridge'
+import { EditorWorkspaceHeader } from '@/components/editor/EditorWorkspaceHeader'
+import { EditorWorkspaceNavRail } from '@/components/editor/EditorWorkspaceNavRail'
+import { EditorChatPanelResizeHandle } from '@/components/editor/EditorChatPanelResizeHandle'
 import { SuperDocWorkspaceEditor, type SuperDocWorkspaceHandle } from '@/components/SuperDocWorkspaceEditor'
 import { useEditorAIChat } from '@/hooks/ai/useEditorAIChat'
+import { useProjectDocumentAnalysis } from '@/hooks/ai/useProjectDocumentAnalysis'
+import { CHAT_PANEL_ANIMATION_MS, useChatPanelAnimation } from '@/hooks/useChatPanelAnimation'
+import { useEditorViewportWide } from '@/hooks/useEditorViewportWide'
 import { AUTO_SAVE_DEBOUNCE_MS } from '@/lib/editor/constants'
+import type { SidebarTab } from '@/lib/editor/editorTypes'
 import { splitSectionMarkdownIntoBlocks } from '@/lib/editor/blockSplitter'
+import { buildDocumentSliceForAnalysis } from '@/lib/editor/buildDocumentAnalysisPayload'
+import {
+  computeSectionContentStats,
+  estimateDocumentReadinessFromStats,
+} from '@/lib/editor/documentSectionReadiness'
 import {
   isStaleEmptyEditorPm,
   isSubstantivePmJson,
@@ -21,16 +40,44 @@ import { editorDebugLog } from '@/lib/editor-v2/editorDebug'
 import { splitCombinedMarkdownToSectionBodies } from '@/lib/editor-v2/sectionMarkdown'
 import type { InlineDiff } from '@/lib/editor/editorTypes'
 import type { PaperSizeId } from '@/lib/editor/paperSizes'
-import type { ProjectSection } from '@/lib/projectTypes'
+import type { ProjectSection, ProjectSavedCitation, ProjectStatus } from '@/lib/projectTypes'
+import { isProjectStatus } from '@/lib/projectTypes'
 import { getProject, updateProject, uploadProjectDocxExport } from '@/lib/projectsStorage'
+import { cn } from '@/lib/utils'
+import type { SuperDoc } from 'superdoc'
+import { SuperDocUIProvider } from 'superdoc/ui/react'
 
 const paperSize: PaperSizeId = 'carta'
+const SIDE_PANEL_WIDTH_PX = 340
+const CHAT_PANEL_WIDTH_PX_DEFAULT = 460
 
 export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
-  const router = useRouter()
   const [project, setProject] = useState<'loading' | 'missing' | 'ready'>('loading')
   const [name, setName] = useState('')
+  const [template, setTemplate] = useState('thesis')
+  const [status, setStatus] = useState<ProjectStatus>('draft')
   const [sections, setSections] = useState<ProjectSection[]>([])
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('home')
+  const [mobileSidebar, setMobileSidebar] = useState(false)
+  const [chatPanelWidthPx, setChatPanelWidthPx] = useState(CHAT_PANEL_WIDTH_PX_DEFAULT)
+  const editorViewportWide = useEditorViewportWide()
+  const chatDockAnimation = useChatPanelAnimation(editorViewportWide, sidebarTab === 'ai')
+  /** Dock ancho sigue montado durante la animación de cierre (`mounted`). */
+  const wideAiDockInLayout = editorViewportWide && chatDockAnimation.mounted
+  const sidePanelOpen =
+    editorViewportWide &&
+    (sidebarTab === 'sections' || sidebarTab === 'analysis' || sidebarTab === 'references')
+  /** Evita timeouts solapados al navegar rápido en mobile. */
+  const mobileDrawerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearMobileDrawerTimer = useCallback(() => {
+    if (mobileDrawerTimerRef.current !== null) {
+      clearTimeout(mobileDrawerTimerRef.current)
+      mobileDrawerTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => () => clearMobileDrawerTimer(), [clearMobileDrawerTimer])
   const [editorDocumentPm, setEditorDocumentPm] = useState<Record<string, unknown>>({})
   const [editorSessionKey, setEditorSessionKey] = useState(0)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -38,8 +85,10 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const [inlineDiffs, setInlineDiffs] = useState<InlineDiff[]>([])
   const [chatDraft, setChatDraft] = useState('')
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null)
+  const [savedCitations, setSavedCitations] = useState<ProjectSavedCitation[]>([])
 
   const superRef = useRef<SuperDocWorkspaceHandle | null>(null)
+  const superDocUiBridgeRef = useRef<((instance: InstanceType<typeof SuperDoc>) => void) | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectedIdRef = useRef<string | null>(null)
   const activeSectionIdRef = useRef<string | null>(null)
@@ -134,6 +183,31 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     setInlineDiffs((prev) => prev.filter((item) => item.id !== diffId))
   }, [])
 
+  const persistSavedCitations = useCallback(
+    async (next: ProjectSavedCitation[]) => {
+      setSavedCitations(next)
+      const updated = await updateProject(projectId, { savedCitations: next })
+      if (updated?.savedCitations) setSavedCitations(normalizeCitationsLoaded(updated.savedCitations))
+    },
+    [projectId]
+  )
+
+  const appendCitationMarkdownToSection = useCallback(
+    async (sectionId: string, md: string) => {
+      const snippet = `\n\n${md.trim()}\n\n`
+      const nextSections = sections.map((s) =>
+        s.id === sectionId ? { ...s, body: `${s.body ?? ''}${snippet}` } : s
+      )
+      setSections(nextSections)
+      const patchBodies = nextSections.map((s) => ({ id: s.id, title: s.title, body: s.body }))
+      const updated = await updateProject(projectId, { sections: patchBodies })
+      if (updated?.sections?.length) setSections(updated.sections)
+      setEditorDocumentPm({})
+      setEditorSessionKey((k) => k + 1)
+    },
+    [projectId, sections]
+  )
+
   useEffect(() => {
     let cancelled = false
     ;(async () => {
@@ -144,7 +218,10 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         return
       }
       setName(p.name)
+      setTemplate(typeof p.template === 'string' ? p.template : 'thesis')
+      setStatus(p.status && isProjectStatus(p.status) ? p.status : 'draft')
       setSections(p.sections)
+      setSavedCitations(normalizeCitationsLoaded(p.savedCitations))
       const pmFromApi = (p.editorDocumentPm as Record<string, unknown>) ?? {}
       const stalePm = isStaleEmptyEditorPm(pmFromApi, p.sections)
       const effectivePm = stalePm ? {} : pmFromApi
@@ -255,6 +332,19 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     }, AUTO_SAVE_DEBOUNCE_MS)
   }, [projectId, name, sections])
 
+  const docAnalysis = useProjectDocumentAnalysis({ projectId, sections, activeSectionId })
+
+  const analysisSectionStats = useMemo(() => {
+    const slice = buildDocumentSliceForAnalysis(sections, docAnalysis.analysisScope, activeSectionId)
+    const ids = new Set(slice.sections.map((s) => s.sectionId))
+    return computeSectionContentStats(sections.filter((s) => ids.has(s.id)))
+  }, [sections, docAnalysis.analysisScope, activeSectionId])
+
+  const analysisLocalReadiness = useMemo(
+    () => estimateDocumentReadinessFromStats(analysisSectionStats),
+    [analysisSectionStats]
+  )
+
   const aiEditorChat = useEditorAIChat({
     projectId,
     sections,
@@ -265,12 +355,16 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     selectedRangeSectionIdRef,
     selectedRangeBlockIndexRef,
     activeSectionIdRef,
+    savedCitations,
     inlineDiffs,
     applyInlineDiffPreview,
     acceptInlineDiff,
     rejectInlineDiff,
     pushHistory,
-    onOpenChatTab: () => {},
+    onOpenChatTab: () => {
+      setSidebarTab('ai')
+      setMobileSidebar(true)
+    },
   })
 
   const handleExportWord = useCallback(async () => {
@@ -315,90 +409,370 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     editorBootstrap.markdown.trim().length > 0 ||
     !sectionsHaveSubstantiveBody(sections)
 
+  const handleNavTab = useCallback(
+    (tab: SidebarTab) => {
+      clearMobileDrawerTimer()
+
+      if (tab === 'ai' && sidebarTab === 'ai') {
+        if (editorViewportWide) {
+          setSidebarTab('home')
+        } else {
+          setMobileSidebar(false)
+          mobileDrawerTimerRef.current = setTimeout(() => {
+            mobileDrawerTimerRef.current = null
+            setSidebarTab('home')
+          }, CHAT_PANEL_ANIMATION_MS)
+        }
+        if (editorViewportWide) setMobileSidebar(false)
+        return
+      }
+
+      if (tab === 'analysis' && sidebarTab === 'analysis') {
+        if (editorViewportWide) {
+          setSidebarTab('home')
+        } else {
+          setMobileSidebar(false)
+          mobileDrawerTimerRef.current = setTimeout(() => {
+            mobileDrawerTimerRef.current = null
+            setSidebarTab('home')
+          }, CHAT_PANEL_ANIMATION_MS)
+        }
+        if (editorViewportWide) setMobileSidebar(false)
+        return
+      }
+
+      if (tab === 'references' && sidebarTab === 'references') {
+        if (editorViewportWide) {
+          setSidebarTab('home')
+        } else {
+          setMobileSidebar(false)
+          mobileDrawerTimerRef.current = setTimeout(() => {
+            mobileDrawerTimerRef.current = null
+            setSidebarTab('home')
+          }, CHAT_PANEL_ANIMATION_MS)
+        }
+        if (editorViewportWide) setMobileSidebar(false)
+        return
+      }
+
+      if (!editorViewportWide && tab === 'home' && mobileSidebar && sidebarTab !== 'home') {
+        setMobileSidebar(false)
+        mobileDrawerTimerRef.current = setTimeout(() => {
+          mobileDrawerTimerRef.current = null
+          setSidebarTab('home')
+        }, CHAT_PANEL_ANIMATION_MS)
+        return
+      }
+
+      if (!editorViewportWide && sidebarTab === 'ai' && tab !== 'ai' && tab !== 'home') {
+        setMobileSidebar(false)
+        mobileDrawerTimerRef.current = setTimeout(() => {
+          mobileDrawerTimerRef.current = null
+          setSidebarTab(tab)
+          setMobileSidebar(true)
+        }, CHAT_PANEL_ANIMATION_MS)
+        return
+      }
+
+      if (!editorViewportWide && sidebarTab === 'analysis' && tab !== 'analysis' && tab !== 'home') {
+        setMobileSidebar(false)
+        mobileDrawerTimerRef.current = setTimeout(() => {
+          mobileDrawerTimerRef.current = null
+          setSidebarTab(tab)
+          setMobileSidebar(true)
+        }, CHAT_PANEL_ANIMATION_MS)
+        return
+      }
+
+      if (!editorViewportWide && sidebarTab === 'references' && tab !== 'references' && tab !== 'home') {
+        setMobileSidebar(false)
+        mobileDrawerTimerRef.current = setTimeout(() => {
+          mobileDrawerTimerRef.current = null
+          setSidebarTab(tab)
+          setMobileSidebar(true)
+        }, CHAT_PANEL_ANIMATION_MS)
+        return
+      }
+
+      setSidebarTab(tab)
+      setMobileSidebar(tab !== 'home')
+    },
+    [
+      sidebarTab,
+      editorViewportWide,
+      mobileSidebar,
+      clearMobileDrawerTimer,
+    ]
+  )
+
+  const selectSection = useCallback((id: string) => {
+    selectedIdRef.current = id
+    activeSectionIdRef.current = id
+    setActiveSectionId(id)
+  }, [])
+
+  const viewAnalysisTargetInWorkspace = useCallback((sectionId: string) => {
+    selectSection(sectionId)
+  }, [selectSection])
+
   if (project === 'loading') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F3F3F3]">
+      <motion.div className="grid-paper-bg flex min-h-screen items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-[#185ABD]" />
-      </div>
+      </motion.div>
     )
   }
 
   if (project === 'missing') {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F3F3F3] px-6">
+      <motion.div className="grid-paper-bg flex min-h-screen flex-col items-center justify-center px-6">
         <p className="text-lg font-semibold text-[#323130]">No encontramos este proyecto</p>
         <Link href="/proyectos" className="mt-6 rounded-md bg-[#185ABD] px-6 py-3 text-sm font-semibold text-white">
           Volver
         </Link>
-      </div>
+      </motion.div>
     )
   }
 
   return (
-    <div className="flex h-[100dvh] min-h-0 flex-col bg-[#F3F3F3]">
-      <header className="flex shrink-0 items-center gap-3 border-b border-[#E1DFDD] bg-white px-4 py-2">
-        <button type="button" onClick={() => router.push('/proyectos')} className="text-sm text-[#185ABD] underline">
-          Proyectos
-        </button>
-        <input
-          className="min-w-0 flex-1 rounded border border-[#E1DFDD] px-2 py-1 text-sm font-semibold"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => void updateProject(projectId, { name })}
-        />
-        <span className="text-xs text-slate-500">
-          {saveState === 'saving'
-            ? 'Guardando…'
-            : saveState === 'saved'
-              ? 'Guardado'
-              : saveState === 'error'
-                ? 'Error al guardar'
-                : ''}
-        </span>
+    <SuperDocUIProvider key={editorSessionKey}>
+      <EditorSuperDocKeyboardShortcuts />
+      <SuperDocUIRegisterBridge bridgeRef={superDocUiBridgeRef} />
+      <motion.div className="grid-paper-bg flex h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none font-poppins text-[#323130]">
+      <EditorWorkspaceHeader
+        name={name}
+        onNameChange={setName}
+        onNameBlur={() => void updateProject(projectId, { name })}
+        templateId={template}
+        status={status}
+        onStatusChange={(next) => {
+          setStatus(next)
+          void updateProject(projectId, { status: next })
+        }}
+        paperSize={paperSize}
+        saveState={saveState}
+        exportState={exportState}
+        onExportWord={() => void handleExportWord()}
+      />
+
+      <div className="relative z-[100] shrink-0 overflow-visible border-b border-[#E5E7EB] bg-[#F8FAFC] shadow-[0_2px_6px_-4px_rgba(15,23,42,0.12)]">
+        <EditorSuperDocRibbon />
+      </div>
+
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <button
           type="button"
-          disabled={exportState === 'working'}
-          onClick={() => void handleExportWord()}
-          className="rounded bg-[#185ABD] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+          className={cn(
+            'fixed inset-0 z-30 bg-black/40 md:hidden',
+            mobileSidebar && sidebarTab !== 'home' ? 'opacity-100' : 'pointer-events-none opacity-0'
+          )}
+          style={{
+            transition: `opacity ${CHAT_PANEL_ANIMATION_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+          }}
+          aria-hidden={!mobileSidebar || sidebarTab === 'home'}
+          onClick={() => handleNavTab('home')}
+        />
+
+        <EditorWorkspaceNavRail sidebarTab={sidebarTab} onTabChange={handleNavTab} compact={editorViewportWide} />
+
+        {wideAiDockInLayout && (
+          <aside
+            aria-hidden={!chatDockAnimation.isAnimatingIn}
+            className="editor-chat-dock relative z-40 flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-[#D1D1D1] bg-[#F9FAFB]"
+            style={{
+              width: chatDockAnimation.isAnimatingIn ? chatPanelWidthPx : 0,
+              transitionDuration: `${CHAT_PANEL_ANIMATION_MS}ms`,
+              transitionProperty: 'width',
+              transitionTimingFunction: 'cubic-bezier(0.4, 0, 0.2, 1)',
+            }}
+          >
+            <div
+              className={cn(
+                'flex h-full min-h-0 min-w-0 flex-1 flex-col border-r border-[#E8EDEF] bg-[#F9FAFB]',
+                chatDockAnimation.isAnimatingIn
+                  ? 'translate-x-0 opacity-100'
+                  : 'pointer-events-none -translate-x-full opacity-0'
+              )}
+              style={{
+                width: chatPanelWidthPx,
+                transitionDuration: `${CHAT_PANEL_ANIMATION_MS}ms`,
+                transitionProperty: 'transform, opacity',
+                transitionTimingFunction: 'cubic-bezier(0.4, 0, 0.2, 1)',
+              }}
+            >
+              <EditorAIChatPanel
+                docked
+                sections={sections}
+                messages={aiEditorChat.messages}
+                isHydrated={aiEditorChat.isHydrated}
+                contextSummary={aiEditorChat.contextSummary}
+                isStreaming={aiEditorChat.isStreaming}
+                includedSectionIds={aiEditorChat.includedSectionIds}
+                toggleSectionContext={aiEditorChat.toggleSectionContext}
+                draft={chatDraft}
+                setDraft={setChatDraft}
+                onSendMessage={(text) => void aiEditorChat.sendMessage(text)}
+                onAbortStream={aiEditorChat.abortStream}
+                onClearHistory={aiEditorChat.clearHistory}
+                onClosePanel={() => {
+                  setSidebarTab('home')
+                  setMobileSidebar(false)
+                }}
+                chatActions={{
+                  acceptProposal: aiEditorChat.chatActions.acceptProposal,
+                  rejectProposal: aiEditorChat.chatActions.rejectProposal,
+                  viewDiff: aiEditorChat.chatActions.viewDiff,
+                }}
+                sentInputHistory={aiEditorChat.sentInputHistory}
+                pendingDiffSectionIds={new Set(inlineDiffs.map((d) => d.sectionId))}
+              />
+            </div>
+          </aside>
+        )}
+
+        {wideAiDockInLayout && (
+          <EditorChatPanelResizeHandle currentWidth={chatPanelWidthPx} onWidthChange={setChatPanelWidthPx} />
+        )}
+
+        <aside
+          className={cn(
+            'z-40 flex shrink-0 flex-col bg-white',
+            editorViewportWide && sidePanelOpen && 'md:border-r md:border-[#D1D1D1]',
+            !editorViewportWide && 'border-r border-[#D1D1D1]',
+            'max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:w-[min(100%,360px)] max-md:shadow-xl max-md:transition-[transform]',
+            editorViewportWide ? 'max-md:left-[52px]' : 'max-md:left-[92px]',
+            mobileSidebar ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
+            'md:relative md:translate-x-0 md:overflow-hidden'
+          )}
+          style={
+            editorViewportWide
+              ? {
+                  width: sidePanelOpen ? SIDE_PANEL_WIDTH_PX : 0,
+                  transition: `width ${CHAT_PANEL_ANIMATION_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+                }
+              : {
+                  transitionProperty: 'transform',
+                  transitionDuration: `${CHAT_PANEL_ANIMATION_MS}ms`,
+                  transitionTimingFunction: 'cubic-bezier(0.4, 0, 0.2, 1)',
+                }
+          }
         >
-          {exportState === 'working' ? 'Exportando…' : exportState === 'error' ? 'Reintentar Word' : 'Exportar Word'}
-        </button>
-      </header>
-      <div className="flex min-h-0 flex-1">
-        <aside className="w-52 shrink-0 overflow-y-auto border-r border-[#E1DFDD] bg-white p-2">
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">Secciones</p>
-          <ul className="space-y-1">
-            {sections.map((s) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  className={`w-full rounded px-2 py-1 text-left text-xs hover:bg-slate-50 ${
-                    activeSectionId === s.id ? 'bg-[#E8F1FF] font-semibold' : ''
-                  }`}
-                  onClick={() => {
-                    selectedIdRef.current = s.id
-                    activeSectionIdRef.current = s.id
-                    setActiveSectionId(s.id)
-                  }}
-                >
-                  {s.title}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div
+            className={cn(
+              'flex h-full min-h-0 flex-1 flex-col overflow-hidden',
+              editorViewportWide && 'md:w-[340px] md:shrink-0'
+            )}
+          >
+            {sidebarTab === 'sections' && (
+              <EditorSectionsPanel
+                sections={sections}
+                activeSectionId={activeSectionId}
+                onSelectSection={selectSection}
+              />
+            )}
+            {sidebarTab === 'ai' && !editorViewportWide && (
+              <EditorAIChatPanel
+                sections={sections}
+                messages={aiEditorChat.messages}
+                isHydrated={aiEditorChat.isHydrated}
+                contextSummary={aiEditorChat.contextSummary}
+                isStreaming={aiEditorChat.isStreaming}
+                includedSectionIds={aiEditorChat.includedSectionIds}
+                toggleSectionContext={aiEditorChat.toggleSectionContext}
+                draft={chatDraft}
+                setDraft={setChatDraft}
+                onSendMessage={(text) => void aiEditorChat.sendMessage(text)}
+                onAbortStream={aiEditorChat.abortStream}
+                onClearHistory={aiEditorChat.clearHistory}
+                chatActions={{
+                  acceptProposal: aiEditorChat.chatActions.acceptProposal,
+                  rejectProposal: aiEditorChat.chatActions.rejectProposal,
+                  viewDiff: aiEditorChat.chatActions.viewDiff,
+                }}
+                sentInputHistory={aiEditorChat.sentInputHistory}
+                pendingDiffSectionIds={new Set(inlineDiffs.map((d) => d.sectionId))}
+              />
+            )}
+            {sidebarTab === 'analysis' && (
+              <DocumentAnalysisPanel
+                layout="sidebar"
+                open
+                mode={docAnalysis.mode}
+                silentSaveAck
+                showAutosaveBadge={false}
+                canRunAnalysis={saveState !== 'saving' && saveState !== 'error'}
+                selectedAnalysisType={docAnalysis.selectedAnalysisType}
+                onAnalysisTypeChange={docAnalysis.setSelectedAnalysisType}
+                analysisScope={docAnalysis.analysisScope}
+                onAnalysisScopeChange={docAnalysis.setAnalysisScope}
+                sectionLabels={sections.map((s) => ({ id: s.id, title: s.title ?? '' }))}
+                selectedSectionId={activeSectionId}
+                processingMessage={docAnalysis.processingMessage}
+                analysisProgress={docAnalysis.analysisProgress}
+                analysisError={docAnalysis.analysisError}
+                result={docAnalysis.result}
+                resultTab={docAnalysis.resultTab}
+                onResultTabChange={docAnalysis.setResultTab}
+                sectionContentStats={analysisSectionStats}
+                localReadiness={{
+                  level: analysisLocalReadiness.level,
+                  summary: analysisLocalReadiness.summary,
+                }}
+                onClose={() => {
+                  docAnalysis.resetAwaitingClearAll()
+                  handleNavTab('home')
+                }}
+                onCancel={() => docAnalysis.resetAwaitingClearAll()}
+                onRun={() => void docAnalysis.runAnalysis()}
+                onViewInDocument={(id) => viewAnalysisTargetInWorkspace(id)}
+                onNavigateSections={() => handleNavTab('sections')}
+              />
+            )}
+            {sidebarTab === 'references' && (
+              <EditorReferencesPanel
+                projectId={projectId}
+                citations={savedCitations}
+                onPersistCitations={persistSavedCitations}
+                sections={sections}
+                activeSectionId={activeSectionId}
+                onAppendCitationMarkdown={(sid, md) => void appendCitationMarkdownToSection(sid, md)}
+                onOpenAiTab={() => handleNavTab('ai')}
+              />
+            )}
+            {sidebarTab !== 'sections' &&
+              sidebarTab !== 'ai' &&
+              sidebarTab !== 'analysis' &&
+              sidebarTab !== 'references' &&
+              sidebarTab !== 'home' && (
+              <div className="p-4 text-sm text-[#64748B]">
+                <p className="font-semibold text-[#323130]">Próximamente</p>
+                <p className="mt-1 text-xs">Este panel se integrará en una siguiente iteración.</p>
+              </div>
+            )}
+          </div>
         </aside>
-        <main className="min-h-0 min-w-0 flex-1 p-2">
-          <div className="h-full min-h-[60vh] overflow-hidden rounded-lg border border-[#E1DFDD] bg-white shadow-sm">
+
+        <motion.div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {saveState === 'error' && (
+            <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">No se pudo guardar.</p>
+          )}
+          <EditorDocumentCanvas
+            templateId={template}
+            wideViewport={editorViewportWide}
+            paperSize={paperSize}
+          >
             {canMountEditor ? (
               <SuperDocWorkspaceEditor
                 ref={superRef}
                 editorKey={editorSessionKey}
+                className="editor-superdoc-shell min-h-0 w-full"
                 {...(editorBootstrap.kind === 'json'
                   ? { jsonOverride: editorBootstrap.json }
                   : { markdown: editorBootstrap.markdown })}
-                contained
-                hideToolbar={false}
-                onReady={() => {
+                contained={false}
+                hideToolbar
+                onReady={(inst) => {
+                  superDocUiBridgeRef.current?.(inst)
                   window.setTimeout(() => {
                     allowAutosaveRef.current = true
                   }, 1500)
@@ -408,37 +782,15 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 }}
               />
             ) : (
-              <div className="flex h-full min-h-[40vh] items-center justify-center p-6 text-sm text-slate-500">
+              <div className="flex min-h-[min(60vh,720px)] flex-1 items-center justify-center p-6 text-sm text-slate-500">
                 <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#185ABD]" aria-hidden />
                 Cargando contenido del documento…
               </div>
             )}
-          </div>
-        </main>
-        <aside className="flex w-[min(420px,40vw)] shrink-0 flex-col border-l border-[#E1DFDD] bg-[#F9FAFB]">
-          <EditorAIChatPanel
-            sections={sections}
-            messages={aiEditorChat.messages}
-            isHydrated={aiEditorChat.isHydrated}
-            contextSummary={aiEditorChat.contextSummary}
-            isStreaming={aiEditorChat.isStreaming}
-            includedSectionIds={aiEditorChat.includedSectionIds}
-            toggleSectionContext={aiEditorChat.toggleSectionContext}
-            draft={chatDraft}
-            setDraft={setChatDraft}
-            onSendMessage={(text) => void aiEditorChat.sendMessage(text)}
-            onAbortStream={aiEditorChat.abortStream}
-            onClearHistory={aiEditorChat.clearHistory}
-            chatActions={{
-              acceptProposal: aiEditorChat.chatActions.acceptProposal,
-              rejectProposal: aiEditorChat.chatActions.rejectProposal,
-              viewDiff: aiEditorChat.chatActions.viewDiff,
-            }}
-            sentInputHistory={aiEditorChat.sentInputHistory}
-            pendingDiffSectionIds={new Set(inlineDiffs.map((d) => d.sectionId))}
-          />
-        </aside>
+          </EditorDocumentCanvas>
+        </motion.div>
       </div>
-    </div>
+    </motion.div>
+    </SuperDocUIProvider>
   )
 }

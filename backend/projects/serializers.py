@@ -17,6 +17,7 @@ class ProjectSerializer(serializers.ModelSerializer):
     updatedAt = serializers.DateTimeField(source="updated_at")
     editorDocumentPm = serializers.JSONField(source="editor_document_pm", read_only=True)
     editorSchemaVersion = serializers.IntegerField(source="editor_schema_version", read_only=True)
+    savedCitations = serializers.JSONField(source="saved_citations", read_only=True)
     sections = ProjectSectionSerializer(many=True)
 
     class Meta:
@@ -30,6 +31,7 @@ class ProjectSerializer(serializers.ModelSerializer):
             "content",
             "editorDocumentPm",
             "editorSchemaVersion",
+            "savedCitations",
             "sections",
             "createdAt",
             "updatedAt",
@@ -78,6 +80,7 @@ class ProjectPatchSerializer(serializers.Serializer):
     editorDocumentPm = serializers.JSONField(required=False, allow_null=True)
     editorSchemaVersion = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=32767)
     sections = ProjectSectionUpsertSerializer(many=True, required=False)
+    savedCitations = serializers.JSONField(required=False, allow_null=True)
 
 
 class OkResponseSerializer(serializers.Serializer):

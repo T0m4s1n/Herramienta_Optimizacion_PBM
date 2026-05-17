@@ -9,7 +9,7 @@ import {
   inferAiApplyMode,
   type AiSelectionAction,
 } from '@/lib/editor/aiTextHelpers'
-import type { ProjectSection } from '@/lib/projectTypes'
+import type { ProjectSavedCitation, ProjectSection } from '@/lib/projectTypes'
 import { wc } from '@/lib/ai/editorChatTypes'
 import { appendWordyFormatHint, countLines, splitWordyAssistantResponse } from '@/lib/ai/wordyResponseFormat'
 
@@ -41,6 +41,8 @@ type Options = {
  onOpenChatTab: () => void
  /** Scroll contextual al apartado donde está un diff */
  onRevealSection?: (sectionId: string) => void
+ /** Biblioteca de citas / APA visible para contextualizar prompts. */
+ savedCitations?: ProjectSavedCitation[]
 }
 
 export function useEditorAIChat(opts: Options) {
@@ -66,6 +68,7 @@ export function useEditorAIChat(opts: Options) {
   selectedTextOverride: null,
   sectionBlockDrafts: opts.sectionBlockDrafts,
   conversationMessages: conversationSlices,
+  savedCitations: opts.savedCitations ?? [],
  })
 
  const chatActions = useAIChatActions({
@@ -103,7 +106,14 @@ export function useEditorAIChat(opts: Options) {
    const minLines =
     'Requisito global: la parte principal útil debe tener como mínimo 8 líneas sustantivas salvo petición explícita de brevedad.'
 
-   const finalPrompt = appendWordyFormatHint(`${augmented}\n\n--- Directrices ---\n${behaviorInstruction}\n${minLines}`)
+   const citationLibraryHint =
+    contextPayload.savedCitations.length > 0
+     ? `\nPreferí integrar de forma verbatim el texto APA de la biblioteca local cuando hagas soporte bibliográfico, en lugar de inventar nuevas fuentes falsas fuera del contexto habitual. Si no necesitás soporte APA no cites de más.`
+     : ''
+
+   const finalPrompt = appendWordyFormatHint(
+    `${augmented}\n\n--- Directrices ---\n${behaviorInstruction}\n${minLines}${citationLibraryHint}`
+   )
 
    msgs.addUserMessage(value, scopeLabel)
    const assistantId = msgs.addAssistantPending()

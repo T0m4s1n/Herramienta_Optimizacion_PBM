@@ -14,6 +14,7 @@ export type SuperDocWorkspaceEditorProps = {
   jsonOverride?: Record<string, unknown> | null
   contained?: boolean
   hideToolbar?: boolean
+  className?: string
   onReady?: (sd: InstanceType<typeof SuperDoc>) => void
   onEditorUpdate?: () => void
 }
@@ -34,6 +35,7 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
       jsonOverride,
       contained = true,
       hideToolbar = false,
+      className,
       onReady,
       onEditorUpdate,
     },
@@ -91,6 +93,7 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
       <SuperDocEditor
         key={editorKey}
         ref={innerRef}
+        className={className}
         {...(needsBlankFile && blankFile ? { document: blankFile } : {})}
         contained={contained}
         hideToolbar={hideToolbar}

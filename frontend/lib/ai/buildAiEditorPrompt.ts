@@ -30,6 +30,20 @@ export function serializeContextForPrompt(ctx: AIContextPayload): string {
   lines.push('')
  }
 
+ if (ctx.savedCitations?.length) {
+  lines.push('[BIBLIOTECA_LOCAL_CITAS]')
+  lines.push(
+   'Las siguientes entradas pertenecen a la biblioteca guardada por el usuario para este proyecto. Cuando desarrolles contenido académico donde encaje fuente real, puedes citar verbatim el texto APA de una entrada usando su cite_id.',
+  )
+  for (const c of ctx.savedCitations) {
+   lines.push(`cite_id=${c.id}`)
+   lines.push(`APA::: ${c.apa.slice(0, 3800)}`)
+   lines.push('')
+  }
+  lines.push('[/BIBLIOTECA_LOCAL_CITAS]')
+  lines.push('')
+ }
+
  if (ctx.conversationHistory.length) {
   lines.push('[HISTORIAL_RECIENTE]')
   for (const h of ctx.conversationHistory) {

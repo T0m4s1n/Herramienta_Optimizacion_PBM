@@ -30,6 +30,23 @@ export const PROJECT_STATUSES = ['draft', 'review', 'ready'] as const
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number]
 
 /** apartado dentro del documento. */
+export type ProjectCitationSource = 'user' | 'ai'
+
+/** Entrada APA (u otro formato) guardada manualmente o sugerida por IA. */
+export interface ProjectSavedCitation {
+  id: string
+  /** Texto de referencia listo para pegar (p. ej. APA 7ª). */
+  apa: string
+  authors?: string
+  title?: string
+  year?: string
+  url?: string
+  doi?: string
+  notes?: string
+  source: ProjectCitationSource
+  savedAt: string
+}
+
 export interface ProjectSection {
   id: string
   title: string
@@ -54,6 +71,8 @@ export interface Project {
   status?: ProjectStatus
   /** apartados; si falta se deriva de `content`. */
   sections?: ProjectSection[]
+  /** Biblioteca APA / referencias persistente. */
+  savedCitations?: ProjectSavedCitation[]
 }
 
 export function isProjectTemplateId(v: string): v is ProjectTemplateId {
@@ -81,6 +100,19 @@ function isValidSection(s: unknown): s is ProjectSection {
 
 export function isValidSectionsList(v: unknown): v is ProjectSection[] {
  return Array.isArray(v) && v.every(isValidSection)
+}
+
+export function isValidSavedCitationsList(v: unknown): v is ProjectSavedCitation[] {
+ if (!Array.isArray(v)) return false
+ return v.every((c) => {
+  if (!c || typeof c !== 'object') return false
+  const o = c as Record<string, unknown>
+  const apaOk = typeof o.apa === 'string' && o.apa.trim().length >= 3
+  const idOk = typeof o.id === 'string' && o.id.length > 0
+  const sOk =
+   o.source === undefined || (typeof o.source === 'string' && (o.source === 'user' || o.source === 'ai'))
+  return apaOk && idOk && sOk
+ })
 }
 
 export function isProjectSection(s: unknown): s is ProjectSection {

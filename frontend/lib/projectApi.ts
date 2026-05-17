@@ -794,7 +794,35 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
       signal: controller.signal,
     }
   )
-  if (!res.ok || !res.body) {
+  if (!res.ok) {
+    const text = await res.text()
+    let data: unknown = null
+    if (text) {
+      try {
+        data = JSON.parse(text) as unknown
+      } catch {
+        data = null
+      }
+    }
+    const errorObj =
+      data && typeof data === 'object' && 'error' in data
+        ? (data as { error?: Record<string, unknown> & { code?: string; message?: string } }).error
+        : undefined
+    const code = (errorObj?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
+    const message =
+      (typeof errorObj?.message === 'string' ? errorObj.message : null) ??
+      `No se pudo abrir el stream (${res.status})`
+    const details: Record<string, unknown> = {}
+    if (errorObj) {
+      for (const [key, val] of Object.entries(errorObj)) {
+        if (key !== 'code' && key !== 'message') {
+          details[key] = val
+        }
+      }
+    }
+    throw new ApiError(message, code, res.status, Object.keys(details).length ? details : undefined)
+  }
+  if (!res.body) {
     throw new ApiError(`No se pudo abrir el stream (${res.status})`, 'UNKNOWN', res.status)
   }
 
