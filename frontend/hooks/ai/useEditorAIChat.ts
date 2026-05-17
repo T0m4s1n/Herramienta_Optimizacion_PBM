@@ -147,7 +147,8 @@ export function useEditorAIChat(opts: Options) {
      opts.sections[0]?.id
     const targetBlock = opts.selectedRangeBlockIndexRef.current ?? 0
 
-    if (proposal?.trim() && targetSid && (mode === 'rewrite' || mode === 'add')) {
+    /** Cualquier modo: si el modelo devolvió [PROPUESTA], ofrecemos diff (antes solo rewrite/add y /genera caía en suggest). */
+    if (proposal?.trim() && targetSid) {
      const diffId = opts.applyInlineDiffPreview({
       sectionId: targetSid,
       blockIndex: Math.max(0, targetBlock),
@@ -169,8 +170,8 @@ export function useEditorAIChat(opts: Options) {
 
     msgs.resolveAssistantMessage(assistantId, display, {
      proposal: proposalRecord,
-     /** Botón legacy solo si hay texto aplicable pero no se generó diff automático */
-     canApply: !!(proposal?.trim()) && !proposalRecord && (mode === 'rewrite' || mode === 'add'),
+     /** Reservado por si en el futuro el panel usa canApply sin tarjeta de proposal */
+     canApply: !!(proposal?.trim()) && !proposalRecord,
     })
    } catch (e) {
     const message = e instanceof Error ? e.message : 'Error al completar la solicitud.'

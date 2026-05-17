@@ -13,9 +13,12 @@ type ProjectSectionPatch = {
   id?: string
   title: string
   body: string
+  bodyPm?: Record<string, unknown>
 }
 
-type UpdateProjectPatch = Partial<Pick<Project, 'name' | 'template' | 'content' | 'status'>> & {
+type UpdateProjectPatch = Partial<
+  Pick<Project, 'name' | 'template' | 'content' | 'status' | 'editorDocumentPm' | 'editorSchemaVersion'>
+> & {
   sections?: ProjectSectionPatch[]
 }
 
@@ -37,6 +40,14 @@ function isValidProject(p: unknown): p is Project {
     return false
   }
   if (o.status !== undefined && (typeof o.status !== 'string' || !isProjectStatus(o.status))) {
+    return false
+  }
+  if (o.editorDocumentPm !== undefined && o.editorDocumentPm !== null) {
+    if (typeof o.editorDocumentPm !== 'object' || Array.isArray(o.editorDocumentPm)) {
+      return false
+    }
+  }
+  if (o.editorSchemaVersion !== undefined && typeof o.editorSchemaVersion !== 'number') {
     return false
   }
   if (o.sections !== undefined && !isValidSectionsList(o.sections)) {
@@ -74,7 +85,11 @@ function isValidSectionsPatchList(v: unknown): v is ProjectSectionPatch[] {
     if (!s || typeof s !== 'object') return false
     const o = s as Record<string, unknown>
     const validId = o.id === undefined || typeof o.id === 'string'
-    return validId && typeof o.title === 'string' && typeof o.body === 'string'
+    const bodyPmOk =
+      o.bodyPm === undefined ||
+      o.bodyPm === null ||
+      (typeof o.bodyPm === 'object' && !Array.isArray(o.bodyPm))
+    return validId && typeof o.title === 'string' && typeof o.body === 'string' && bodyPmOk
   })
 }
 
@@ -170,6 +185,8 @@ export async function updateProject(
     if (!isProjectStatus(patch.status)) return null
     payload.status = patch.status
   }
+  if (patch.editorDocumentPm !== undefined) payload.editorDocumentPm = patch.editorDocumentPm
+  if (patch.editorSchemaVersion !== undefined) payload.editorSchemaVersion = patch.editorSchemaVersion
   if (patch.sections !== undefined) {
     if (!isValidSectionsPatchList(patch.sections)) return null
     payload.sections = patch.sections
@@ -185,6 +202,8 @@ export async function updateProject(
       ...(patch.template !== undefined ? { template: patch.template } : {}),
       ...(patch.content !== undefined ? { content: patch.content } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.editorDocumentPm !== undefined ? { editorDocumentPm: patch.editorDocumentPm } : {}),
+      ...(patch.editorSchemaVersion !== undefined ? { editorSchemaVersion: patch.editorSchemaVersion } : {}),
       ...(patch.sections !== undefined && isValidSectionsList(patch.sections)
         ? { sections: patch.sections }
         : {}),
@@ -232,4 +251,18 @@ export async function deleteProject(id: string): Promise<boolean> {
 export async function clearAllProjects() {
   const projects = await listProjects()
   await Promise.all(projects.map((p) => deleteProject(p.id)))
+}
+
+export async function uploadProjectDocxExport(
+  projectId: string,
+  blob: Blob,
+  filename: string
+): Promise<{ url: string; exportId: string; filename: string }> {
+  const fd = new FormData()
+  fd.append('file', blob, filename)
+  return pbmFetch(`/api/projects/${encodeURIComponent(projectId)}/exports/docx`, {
+    method: 'POST',
+    body: fd,
+    timeoutMs: 120_000,
+  })
 }

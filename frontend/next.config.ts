@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  transpilePackages: ['superdoc', '@superdoc-dev/react'],
   /**
    * Redirects de rutas legales antiguas hacia el documento unificado /legal.
    * Mantienen los anchors estables para que cualquier link externo siga
