@@ -48,6 +48,8 @@ class Project(models.Model):
     # Documento SuperDoc (ProseMirror JSON) para el editor v2. Vacío = usar solo secciones markdown.
     editor_document_pm = models.JSONField(default=dict, blank=True)
     editor_schema_version = models.PositiveSmallIntegerField(default=1)
+    # Biblioteca citasAPA u otros guardadas por usuario o IA (lista de dicts serializados en JSON).
+    saved_citations = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

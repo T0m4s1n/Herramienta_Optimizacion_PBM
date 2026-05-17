@@ -3,7 +3,12 @@
 import { Loader2, Sparkles, X } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
-import type { DocumentAnalysisOptionId, DocumentAnalysisResult } from '@/lib/editor/documentAnalysisTypes'
+import type {
+  DocumentAnalysisOptionId,
+  DocumentAnalysisResult,
+  DocumentReadinessLevel,
+} from '@/lib/editor/documentAnalysisTypes'
+import type { SectionContentStat } from '@/lib/editor/documentSectionReadiness'
 
 export type {
   DocumentAnalysisIssue,
@@ -45,6 +50,10 @@ type Props = {
   sectionLabels: Array<{ id: string; title: string }>
   selectedSectionId: string | null
   silentSaveAck: boolean
+  /** Si viene definido, deshabilita “Ejecutar” cuando es false (p. ej. guardando en segundo plano). */
+  canRunAnalysis?: boolean
+  /** En sidebar suele omitirse el aviso modal de autosave ficticio */
+  showAutosaveBadge?: boolean
   processingMessage: string
   analysisProgress: number
   analysisError: string | null
@@ -55,7 +64,11 @@ type Props = {
   onCancel: () => void
   onRun: () => void
   onViewInDocument: (sectionId: string) => void
-  onApplySuggestions: () => void
+  /** Navegar al índice / secciones para aplicar a mano (las sugerencias no se insertan automáticamente). */
+  onNavigateSections?: () => void
+  /** Heurísticas locales según texto guardado por sección (instantáneas). */
+  sectionContentStats?: SectionContentStat[]
+  localReadiness?: { level: DocumentReadinessLevel; summary: string } | null
 }
 
 export function DocumentAnalysisPanel(props: Props) {
@@ -70,6 +83,8 @@ export function DocumentAnalysisPanel(props: Props) {
     sectionLabels,
     selectedSectionId,
     silentSaveAck,
+    canRunAnalysis,
+    showAutosaveBadge = true,
     processingMessage,
     analysisProgress,
     analysisError,
@@ -80,8 +95,14 @@ export function DocumentAnalysisPanel(props: Props) {
     onCancel,
     onRun,
     onViewInDocument,
-    onApplySuggestions,
+    onNavigateSections,
+    sectionContentStats = [],
+    localReadiness = null,
   } = props
+
+  const runBlocked =
+    !!analysisError || (typeof canRunAnalysis === 'boolean' ? !canRunAnalysis : !silentSaveAck)
+
 
   if (!open) return null
 
@@ -94,12 +115,31 @@ export function DocumentAnalysisPanel(props: Props) {
     { id: 'structure' as const, label: 'Estructura' },
   ]
 
+  const readinessChipClass = (level: DocumentReadinessLevel) =>
+    ({
+      draft: 'border-amber-200 bg-amber-50 text-amber-950',
+      incomplete: 'border-sky-200 bg-sky-50 text-sky-950',
+      complete: 'border-emerald-200 bg-emerald-50 text-emerald-950',
+    })[level]
+
+  const readinessLabel = (level: DocumentReadinessLevel) =>
+    ({
+      draft: 'Borrador',
+      incomplete: 'Incompleto',
+      complete: 'Completo para revisión',
+    })[level]
+
   const filteredIssues = (sid: string) => {
     if (!result) return []
     const sec = result.sections.find((s) => s.sectionId === sid)
     if (!sec) return []
     return sec.issues.filter((i) => i.type === resultTab)
   }
+
+  const hasAnyIssueTab = !!result?.sections.some((s) => s.issues.some((i) => i.type === resultTab))
+
+  const stateWord = (s: SectionContentStat['state']) =>
+    ({ empty: 'vacía', stub: 'muy corta', ok: '~ok' })[s]
 
   return (
     <div
@@ -137,7 +177,7 @@ export function DocumentAnalysisPanel(props: Props) {
                     ? 'Resultados del análisis'
                     : 'Análisis de documento'}
               </p>
-              {mode !== 'processing' && mode !== 'results' && (
+              {mode !== 'processing' && mode !== 'results' && !isSidebar && (
                 <p className="text-[11px] text-[#64748B]">Atajo ⌘⇧A / Ctrl+Shift+A · sin ejecutar hasta confirmar.</p>
               )}
             </div>
@@ -176,22 +216,62 @@ export function DocumentAnalysisPanel(props: Props) {
 
           {mode === 'awaiting-confirmation' && (
             <div className="space-y-4">
-              <p
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold',
-                  silentSaveAck
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    : 'border-amber-200 bg-amber-50 text-amber-900'
-                )}
-              >
-                {silentSaveAck ? (
-                  <>
-                    <span aria-hidden>✓</span> Documento guardado
-                  </>
-                ) : (
-                  <>Pendiente de guardado silencioso…</>
-                )}
-              </p>
+              {localReadiness && (
+                <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                      Estado (contenido local)
+                    </p>
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-0.5 text-[11px] font-bold',
+                        readinessChipClass(localReadiness.level)
+                      )}
+                    >
+                      {readinessLabel(localReadiness.level)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-snug text-[#475569]">{localReadiness.summary}</p>
+                </div>
+              )}
+
+              {sectionContentStats.length > 0 && (
+                <details className="rounded-xl border border-[#EEF2F7] bg-white px-3 py-2">
+                  <summary className="cursor-pointer text-xs font-semibold text-[#0F172A]">
+                    Alcance seleccionado: {sectionContentStats.length} apartado(s) ·{' '}
+                    {sectionContentStats.reduce((n, x) => n + x.wordCount, 0)} palabras aprox.
+                  </summary>
+                  <ul className="mt-2 max-h-[min(240px,40vh)] space-y-1 overflow-y-auto text-[11px] text-[#475569]">
+                    {sectionContentStats.map((s) => (
+                      <li key={s.sectionId} className="flex justify-between gap-2 border-b border-[#F1F5F9] pb-1 last:border-0">
+                        <span className="min-w-0 truncate font-medium text-[#0F172A]">{s.title}</span>
+                        <span className="shrink-0 text-[#64748B]">
+                          {s.wordCount} pal. · {stateWord(s.state)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+
+              {showAutosaveBadge && (
+                <p
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold',
+                    silentSaveAck
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  )}
+                >
+                  {silentSaveAck ? (
+                    <>
+                      <span aria-hidden>✓</span> Documento guardado
+                    </>
+                  ) : (
+                    <>Pendiente de guardado silencioso…</>
+                  )}
+                </p>
+              )}
 
               <div>
                 <p className="mb-2 text-xs font-semibold text-[#0F172A]">¿Qué tipo de análisis ejecutar?</p>
@@ -244,11 +324,32 @@ export function DocumentAnalysisPanel(props: Props) {
                   {analysisError}
                 </p>
               )}
-              <p className="text-[11px] text-[#64748B]">
-                Puntuación global:{' '}
-                <strong className="text-[#0F172A]">{result.overallScore.toFixed(0)}</strong> ·{' '}
-                <span>{result.globalSummary}</span>
-              </p>
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#FAFBFF] px-3 py-2">
+                <p className="text-[11px] leading-relaxed text-[#475569]">
+                  <strong className="text-[#0F172A]">Puntuación global:</strong> {result.overallScore.toFixed(0)}{' '}
+                  ·{' '}
+                  <span>{result.globalSummary}</span>
+                </p>
+                {(result.documentReadiness || result.documentReadinessSummary) && (
+                  <div className="mt-2 flex flex-wrap items-start gap-2">
+                    {result.documentReadiness && (
+                      <span
+                        className={cn(
+                          'shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold',
+                          readinessChipClass(result.documentReadiness)
+                        )}
+                      >
+                        IA · {readinessLabel(result.documentReadiness)}
+                      </span>
+                    )}
+                    {result.documentReadinessSummary && (
+                      <p className="min-w-0 flex-1 text-[11px] leading-snug text-[#475569]">
+                        {result.documentReadinessSummary}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <div className="flex flex-wrap gap-1.5 border-b border-[#EEF2F7] pb-2">
                 {resultTabs.map((t) => (
@@ -268,39 +369,69 @@ export function DocumentAnalysisPanel(props: Props) {
                 ))}
               </div>
 
-              <ul className="space-y-3">
-                {result.sections.map((sec) =>
-                  filteredIssues(sec.sectionId).length === 0 ? null : (
-                    <li key={sec.sectionId} className="rounded-xl border border-[#EEF2F7] bg-[#FAFBFF] px-3 py-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#94A3B8]">
-                        {sec.sectionTitle}
-                      </p>
-                      <ul className="mt-2 space-y-2">
-                        {filteredIssues(sec.sectionId).map((issue, idx) => (
-                          <li key={`${issue.description}-${idx}`} className="text-xs leading-relaxed">
-                            <p className="font-semibold text-[#0F172A]">{issue.description}</p>
-                            <button
-                              type="button"
-                              className="mt-1 text-[11px] font-semibold text-primary underline"
-                              onClick={() => onViewInDocument(sec.sectionId)}
-                            >
-                              Ver en documento →
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                  )
-                )}
-              </ul>
+              {!hasAnyIssueTab ? (
+                <p className="rounded-xl border border-[#EEF2F7] bg-[#F8FAFC] px-3 py-4 text-[11px] leading-relaxed text-[#64748B]">
+                  En esta vista no hay hallazgos con la categoría <strong>{resultTabs.find((t) => t.id === resultTab)?.label ?? resultTab}</strong>.
+                  Probá otra pestaña o un tipo de revisión diferente antes de ejecutar de nuevo.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {result.sections.map((sec) =>
+                    filteredIssues(sec.sectionId).length === 0 ? null : (
+                      <li key={sec.sectionId} className="rounded-xl border border-[#EEF2F7] bg-[#FAFBFF] px-3 py-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-[#94A3B8]">
+                          {sec.sectionTitle}
+                          <span className="ml-2 font-normal normal-case tracking-normal text-[#94A3B8]">
+                            · nota apartado {Math.round(sec.score)}
+                          </span>
+                        </p>
+                        <ul className="mt-2 space-y-2">
+                          {filteredIssues(sec.sectionId).map((issue, idx) => (
+                            <li key={`${issue.description}-${idx}`} className="text-xs leading-relaxed">
+                              <p className="font-semibold text-[#0F172A]">
+                                <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+                                  {issue.severity}
+                                </span>
+                                {issue.description}
+                              </p>
+                              {(issue.originalText || issue.suggestedText) && (
+                                <p className="mt-1 text-[11px] text-[#475569]">
+                                  {issue.originalText && (
+                                    <span className="block">
+                                      <span className="font-semibold">Original:</span> {issue.originalText}
+                                    </span>
+                                  )}
+                                  {issue.suggestedText && (
+                                    <span className="block">
+                                      <span className="font-semibold">Sugerido:</span> {issue.suggestedText}
+                                    </span>
+                                  )}
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                className="mt-1 text-[11px] font-semibold text-primary underline"
+                                onClick={() => onViewInDocument(sec.sectionId)}
+                              >
+                                Ver en documento →
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    )
+                  )}
+                </ul>
+              )}
 
               <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={onApplySuggestions}
-                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-950 hover:bg-emerald-100"
+                  onClick={onNavigateSections}
+                  disabled={!onNavigateSections}
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-[11px] font-bold text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-35"
                 >
-                  Aplicar sugerencias seleccionadas →
+                  Abrir índice de secciones
                 </button>
               </div>
             </div>
@@ -318,7 +449,7 @@ export function DocumentAnalysisPanel(props: Props) {
             </button>
             <button
               type="button"
-              disabled={!!analysisError || !silentSaveAck}
+              disabled={runBlocked}
               onClick={onRun}
               className="inline-flex items-center gap-2 rounded-xl bg-[#185ABD] px-4 py-2 text-xs font-bold text-white hover:brightness-105 disabled:opacity-45"
             >

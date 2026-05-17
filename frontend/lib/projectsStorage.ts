@@ -1,5 +1,11 @@
 import type { Project, ProjectTemplateRef } from '@/lib/projectTypes'
-import { isProjectStatus, isProjectTemplateId, isProjectTemplateRef, isValidSectionsList } from '@/lib/projectTypes'
+import {
+ isProjectStatus,
+ isProjectTemplateId,
+ isProjectTemplateRef,
+ isValidSavedCitationsList,
+ isValidSectionsList,
+} from '@/lib/projectTypes'
 import { pbmFetch } from '@/lib/pbmApi'
 import {
  buildSectionsFromTemplate,
@@ -17,7 +23,16 @@ type ProjectSectionPatch = {
 }
 
 type UpdateProjectPatch = Partial<
-  Pick<Project, 'name' | 'template' | 'content' | 'status' | 'editorDocumentPm' | 'editorSchemaVersion'>
+ Pick<
+ Project,
+ | 'name'
+ | 'template'
+ | 'content'
+ | 'status'
+ | 'editorDocumentPm'
+ | 'editorSchemaVersion'
+ | 'savedCitations'
+ >
 > & {
   sections?: ProjectSectionPatch[]
 }
@@ -51,6 +66,9 @@ function isValidProject(p: unknown): p is Project {
     return false
   }
   if (o.sections !== undefined && !isValidSectionsList(o.sections)) {
+    return false
+  }
+  if (o.savedCitations !== undefined && !isValidSavedCitationsList(o.savedCitations)) {
     return false
   }
   return true
@@ -107,7 +125,9 @@ export async function listProjects(): Promise<Project[]> {
 export async function getProject(id: string): Promise<Project | null> {
   try {
     const data = await pbmFetch<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`)
-    if (!isValidProject(data.project)) return null
+    if (!isValidProject(data.project)) {
+      return readLocalProjects().find((p) => p.id === id) ?? null
+    }
     const local = readLocalProjects()
     const next = [data.project, ...local.filter((p) => p.id !== data.project.id)]
     writeLocalProjects(next)
@@ -144,6 +164,7 @@ export async function createProject(input: {
       status: 'draft',
       sections,
       content: sectionsToMarkdown(sections, input.name),
+      savedCitations: [],
       createdAt: now,
       updatedAt: now,
     }
@@ -191,6 +212,10 @@ export async function updateProject(
     if (!isValidSectionsPatchList(patch.sections)) return null
     payload.sections = patch.sections
   }
+  if (patch.savedCitations !== undefined) {
+    if (!isValidSavedCitationsList(patch.savedCitations)) return null
+    payload.savedCitations = patch.savedCitations
+  }
 
   const localUpdate = () => {
     const local = readLocalProjects()
@@ -206,6 +231,9 @@ export async function updateProject(
       ...(patch.editorSchemaVersion !== undefined ? { editorSchemaVersion: patch.editorSchemaVersion } : {}),
       ...(patch.sections !== undefined && isValidSectionsList(patch.sections)
         ? { sections: patch.sections }
+        : {}),
+      ...(patch.savedCitations !== undefined && isValidSavedCitationsList(patch.savedCitations)
+        ? { savedCitations: patch.savedCitations }
         : {}),
       name: patch.name !== undefined ? patch.name.trim() : prev.name,
       updatedAt: new Date().toISOString(),

@@ -9,6 +9,9 @@ export type DocumentAnalysisIssueType = 'coherence' | 'grammar' | 'style' | 'str
 
 export type DocumentAnalysisSeverity = 'error' | 'warning' | 'suggestion'
 
+/** Estado entregable del documento según el modelo + heurísticas coherentes en el prompt. */
+export type DocumentReadinessLevel = 'draft' | 'incomplete' | 'complete'
+
 export type DocumentAnalysisIssue = {
   type: DocumentAnalysisIssueType
   severity: DocumentAnalysisSeverity
@@ -28,4 +31,7 @@ export type DocumentAnalysisResult = {
   sections: DocumentAnalysisSectionResult[]
   globalSummary: string
   overallScore: number
+  /** Requerido si el modelo lo omite para tipos compatibles previos — undefined si no llegó */
+  documentReadiness?: DocumentReadinessLevel
+  documentReadinessSummary?: string
 }

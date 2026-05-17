@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .api_utils import error_response
+from .citations_normalize import normalize_saved_citations_from_request
 from .models import Project, ProjectSection
 from .pm_plaintext import pm_json_to_plaintext
 from .serializers import (
@@ -146,6 +147,8 @@ class ProjectDetailView(APIView):
         sections_payload = request.data.get("sections", None)
         editor_document_pm = request.data.get("editorDocumentPm", None)
         editor_schema_version = request.data.get("editorSchemaVersion", None)
+        citations_payload_provided = "savedCitations" in request.data
+        citations_payload = request.data.get("savedCitations", None)
 
         with transaction.atomic():
             if name is not None:
@@ -240,6 +243,12 @@ class ProjectDetailView(APIView):
             elif editor_document_pm is not None:
                 refreshed_sections = list(ProjectSection.objects.filter(project=project))
                 project.content = rebuild_project_content(project, refreshed_sections, use_pm=True)
+
+            if citations_payload_provided:
+                normed, cerr = normalize_saved_citations_from_request(citations_payload)
+                if cerr:
+                    return error_response("VALIDATION_ERROR", cerr, status.HTTP_400_BAD_REQUEST)
+                project.saved_citations = normed if normed is not None else []
 
             project.save()
 

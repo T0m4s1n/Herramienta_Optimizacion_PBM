@@ -39,7 +39,10 @@
   --color-border: var(--border);
   --color-vue-green: var(--vue-green);
   --color-vue-dark: var(--vue-dark);
+  /* next/font/google inyecta --font-* en <html>; aquí exponemos utilidades Tailwind */
   --font-poppins: var(--font-poppins);
+  --font-serif: var(--font-source-serif), ui-serif, Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
 }
 
 body {
@@ -359,6 +362,82 @@ mark.wordy-find-hit {
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
+}
+
+/* SuperDoc en editor v2 (ProjectEditorWorkspaceV2): un solo scroll en el lienzo.
+   SuperDoc monta sin `contained` para que el documento crezca en alto; el viewport hace overflow aquí,
+   sin segundo scroll dentro del lienzo ni encadenamiento extraño rumbo al documento. */
+.editor-superdoc-page {
+  overflow: visible;
+}
+
+.editor-superdoc-editor-host {
+  display: block;
+  width: 100%;
+  min-height: 0;
+}
+
+.editor-superdoc-editor-host .superdoc-wrapper {
+  flex: none !important;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  height: auto;
+}
+
+.editor-superdoc-editor-host .superdoc-editor-container {
+  flex: none !important;
+  min-height: 0 !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+.editor-document-canvas-scroll {
+  overscroll-behavior-y: contain;
+}
+
+/* Solo el contenedor de toolbar nativo de SuperDoc (si se mostrara). */
+.editor-superdoc-page .superdoc-toolbar-container {
+  border-bottom: 1px solid #e1dfdd;
+  background: #fafafa;
+}
+
+.editor-superdoc-shell.superdoc-wrapper {
+  min-height: 0;
+}
+
+.editor-superdoc-shell {
+  display: flex;
+  flex-direction: column;
+  flex: none !important;
+  min-height: 0;
+}
+
+/*
+ * SuperDoc pinta selección sintética en .presentation-editor__selection-rect / __cell-selection-rect.
+ * A veces ProseMirror-hideselection oscurece ::selection nativo — mantenemos overrides ligeros de ::selection por si hace falta.
+ */
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror-hideselection ::selection,
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror.ProseMirror-hideselection ::selection {
+  background-color: rgb(181 213 255 / 55%) !important;
+  color: inherit !important;
+}
+
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror ::selection {
+  background-color: rgb(181 213 255 / 55%) !important;
+  color: inherit !important;
+}
+
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror-hideselection ::-moz-selection,
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror.ProseMirror-hideselection ::-moz-selection {
+  background-color: rgb(181 213 255 / 55%) !important;
+  color: inherit !important;
+}
+
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror ::-moz-selection {
+  background-color: rgb(181 213 255 / 55%) !important;
+  color: inherit !important;
 }
 
 html {

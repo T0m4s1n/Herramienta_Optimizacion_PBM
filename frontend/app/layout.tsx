@@ -1,39 +1,46 @@
-import type { Metadata } from "next";
-import { Poppins } from "next/font/google";
-import "./globals.css";
-import { ClientLayout } from "@/components/ClientLayout";
-import { AuthProvider } from "@/lib/AuthContext";
+import type { Metadata } from "next"
+import { Poppins, Source_Serif_4 } from "next/font/google"
 
+import "./globals.css"
+import { ClientLayout } from "@/components/ClientLayout"
+import { AuthProvider } from "@/lib/AuthContext"
+
+/** Origen: Google Fonts, importación optimizada vía next/font (self-host en build). */
 const poppins = Poppins({
   variable: "--font-poppins",
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-});
+  subsets: ["latin", "latin-ext"],
+  weight: ["300", "400", "500", "600", "700", "800", "900"],
+  display: "swap",
+})
+
+/** Serif para acentos, hero y zonas que usan font-serif — Source Serif 4 (GF). */
+const sourceSerif4 = Source_Serif_4({
+  variable: "--font-source-serif",
+  subsets: ["latin", "latin-ext"],
+  weight: ["400", "600", "700"],
+  style: ["normal", "italic"],
+  display: "swap",
+})
+
+const fontVars = `${poppins.variable} ${sourceSerif4.variable}`
 
 export const metadata: Metadata = {
   title: "Wordy",
   description: "Una plataforma inteligente para gestionar tus proyectos",
-};
+}
 
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode;
+  children: React.ReactNode
 }>) {
   return (
-    <html
-      lang="es"
-      className={`${poppins.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col font-poppins">
+    <html lang="es" className={`${fontVars} h-full antialiased`}>
+      <body className="flex min-h-full flex-col font-poppins">
         <AuthProvider>
-          <ClientLayout>
-            {children}
-          </ClientLayout>
+          <ClientLayout>{children}</ClientLayout>
         </AuthProvider>
       </body>
     </html>
-  );
+  )
 }
-
-

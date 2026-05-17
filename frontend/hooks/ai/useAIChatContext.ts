@@ -6,7 +6,7 @@ import type { MutableRefObject } from 'react'
 import type { AIContextPayload } from '@/lib/ai/editorChatTypes'
 import { buildSectionContextEntry, wc } from '@/lib/ai/editorChatTypes'
 import type { PaperSizeId } from '@/lib/editor/paperSizes'
-import type { ProjectSection } from '@/lib/projectTypes'
+import type { ProjectSavedCitation, ProjectSection } from '@/lib/projectTypes'
 
 type Options = {
   sections: ProjectSection[]
@@ -20,6 +20,7 @@ type Options = {
   sectionBlockDrafts: Record<string, string[]>
   conversationMessages: Array<{ role: 'user' | 'assistant'; content: string }>
   historyLimit?: number
+  savedCitations: ProjectSavedCitation[]
 }
 
 export function useAIChatContext(opts: Options) {
@@ -100,6 +101,7 @@ export function useAIChatContext(opts: Options) {
      totalWords,
     },
     conversationHistory,
+    savedCitations: (opts.savedCitations ?? []).map((c) => ({ id: c.id, apa: c.apa })),
    }
   }, [
    opts.sections,
@@ -113,6 +115,7 @@ export function useAIChatContext(opts: Options) {
    opts.sectionBlockDrafts,
    opts.conversationMessages,
    opts.historyLimit,
+   opts.savedCitations,
    includedSectionIds,
   ])
 

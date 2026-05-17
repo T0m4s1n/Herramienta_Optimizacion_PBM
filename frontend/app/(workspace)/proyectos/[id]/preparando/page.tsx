@@ -323,8 +323,9 @@ export default function PreparandoProyectoPage() {
    * Detiene polling/SSE, limpia estado local y devuelve al usuario al listado de proyectos. */
   const isMissingResourceError = useCallback((error: unknown): boolean => {
     if (!(error instanceof ApiError)) return false
-    if (error.status === 404) return true
-    return error.code === 'NOT_FOUND' || error.code === 'PROCESSING_NOT_FOUND'
+    // Solo NOT_FOUND ⇒ proyecto ajeno/eliminado. Un 404 de /prepare/events con
+    // PROCESSING_NOT_FOUND (“aún no hay job”) debe ir a polling/reintento, no al dashboard.
+    return error.code === 'NOT_FOUND'
   }, [])
 
   const abandonProcess = useCallback(
@@ -924,7 +925,7 @@ export default function PreparandoProyectoPage() {
                 cancelProcessRef.current(payload.message || 'La preparación se canceló.')
                 return
               }
-              if (payload.errorCode === 'NOT_FOUND' || payload.errorCode === 'PROCESSING_NOT_FOUND') {
+              if (payload.errorCode === 'NOT_FOUND') {
                 abandonProcessRef.current(
                   'El proyecto ya no existe en el servidor. Volviendo al listado.'
                 )
