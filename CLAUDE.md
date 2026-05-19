@@ -91,18 +91,37 @@ python -m coverage html --rcfile=coverage/backend/.coveragerc --data-file=covera
 
 ### Auth
 
-- Custom user model `accounts.User` (UUID pk, email as username).
-- Sessions are **opaque bearer tokens** stored in `accounts.Session` — not JWT. DRF authentication class is `BearerSessionAuthentication`.
+- Custom user model `accounts.User` (UUID pk, email as username). Fields: `totp_secret`, `totp_enabled`.
+- Sessions are **opaque bearer tokens** stored in `accounts.Session` — not JWT. DRF authentication class is `BearerSessionAuthentication`. Session field: `two_factor_verified`.
 - Frontend stores the token in `localStorage` under `wordy_api_token_v1` and sends it as `Authorization: Bearer <token>`.
+
+### 2FA (TOTP)
+
+The 2FA flow spans several files and must be understood as a whole:
+
+**Backend:**
+- `accounts/totp.py` — pure TOTP helpers (`generate_totp_secret`, `verify_totp`, `build_qr_data_url`, `generate_backup_codes`, `consume_backup_code`, `sha256_hex`).
+- `accounts/models.py` — two new models: `UserBackupCode` (bcrypt-hashed one-time codes) and `TwoFactorPendingChallenge` (SHA-256 hashed token, 5-min TTL).
+- `accounts/permissions.py` — `Session2FAVerified` DRF permission. Returns 403 `2FA_VERIFICATION_REQUIRED` if `user.totp_enabled` and `session.two_factor_verified=False`. Applied to all `projects/*` views (`[IsAuthenticated, Session2FAVerified]`).
+- `accounts/views.py` — `LoginView` bifurcates: if `user.totp_enabled`, creates a `TwoFactorPendingChallenge` and returns `{requires_2fa, pendingToken}` instead of a session. Same logic in `_finalize_login()` reused by OAuth views.
+- New endpoints (no trailing slash): `POST /api/auth/2fa/verify`, `/enroll`, `/confirm`, `/recover`, `/disable`.
+
+**Frontend:**
+- `frontend/lib/twoFactor.ts` — API client for all 5 endpoints. Pending state stored in `sessionStorage` key `wordy_pending_2fa_v1`.
+- `frontend/lib/authAccounts.ts` — `loginWithPassword` returns a discriminated union: `{ ok:true, kind:'session', user, token }` | `{ ok:true, kind:'requires_2fa', pendingToken, expiresAt }` | `{ ok:false }`.
+- Login page redirects to `/login/verify` on `requires_2fa`; recover flow is at `/login/recover`.
+- `/cuenta/seguridad` — enroll/disable wizard using `TwoFactorEnrollWizard`, `OtpInput`, `BackupCodesPanel` components.
 
 ### API surface
 
 - All endpoints live under `/api/` (see `backend/backend/urls.py` and `backend/projects/urls.py`).
+- **No trailing slashes** on any endpoint — Django's `APPEND_SLASH=False` is the convention used throughout.
 - OpenAPI: `/api/schema/`, Swagger UI at `/api/docs/`, ReDoc at `/api/redoc/`.
 - Health check: `GET /api/health`.
 - Two SSE streaming endpoints power the AI features:
   - `/api/projects/<uuid>/ai/messages?stream=1` — AI chat stream.
   - `/api/projects/<uuid>/prepare/events` — prepare-job progress stream.
+- 2FA endpoints: `POST /api/auth/2fa/{verify,enroll,confirm,recover,disable}`.
 - Backend base URL defaults to a hosted Railway deployment unless `NEXT_PUBLIC_PBM_API_BASE` is set.
 
 ### Projects app shape
@@ -118,7 +137,14 @@ python -m coverage html --rcfile=coverage/backend/.coveragerc --data-file=covera
 - Stateful/client-only code requires `'use client'`.
 - Auth-aware flows must wait for `sessionReady` from `AuthContext` (in `frontend/lib/AuthContext.tsx`). It's `false` until `localStorage` is read on the client; redirecting before it flips causes hydration mismatches.
 - `frontend/lib/` holds API clients and shared state; `frontend/components/` holds shared UI; `frontend/editor/` holds the editor workspace.
+- `FloatingWorkspacePageHeading` requires `backHref: string` (required, not optional) — omitting it causes a React `href=undefined` error.
 - No test framework is configured for the frontend.
+
+### SuperDoc (frontend DOCX editor)
+
+- Project documents are edited with **SuperDoc** (`superdoc`, `@superdoc-dev/react`). To understand export, images, `handleImageUpload`, `jsonOverride`, collaboration, etc., **prioritize the official docs**: [https://docs.superdoc.dev/](https://docs.superdoc.dev/) (agent/LLM index: [https://docs.superdoc.dev/llms.txt](https://docs.superdoc.dev/llms.txt)).
+- Do not rely only on `node_modules/superdoc` for API or product behavior; the official docs are usually more up to date than the minified bundle.
+- Integration in this repo: `frontend/components/SuperDocWorkspaceEditor.tsx`, `frontend/editor/workspace/ProjectEditorWorkspaceV2.tsx`, helpers in `frontend/lib/editor/superdoc*.ts` (media persisted in `_wordyMedia`, assets via `POST /api/projects/<id>/assets`).
 
 ## Deployment (Railway)
 

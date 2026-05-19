@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Copy, Download, Check } from 'lucide-react'
+import { Copy, Download, Check, CheckCircle2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface BackupCodesPanelProps {
@@ -11,7 +11,6 @@ interface BackupCodesPanelProps {
 
 export default function BackupCodesPanel({ codes, onConfirmed }: BackupCodesPanelProps) {
   const [copied, setCopied] = useState(false)
-  const [saved, setSaved] = useState(false)
 
   const codesText = codes.join('\n')
 
@@ -32,60 +31,63 @@ export default function BackupCodesPanel({ codes, onConfirmed }: BackupCodesPane
   }
 
   return (
-    <div className="space-y-4">
-      <p className="text-center text-sm text-[#605E5C]">
-        Guarda estos códigos en un lugar seguro. Cada uno funciona una sola vez.
-      </p>
+    <div className="space-y-5">
+      <div className="flex flex-col items-center gap-3 text-center sm:items-start sm:text-left">
+        <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+          <CheckCircle2 className="h-6 w-6" strokeWidth={2} />
+        </span>
+        <div className="space-y-2">
+          <h3 className="text-lg font-semibold leading-snug text-[#323130]">
+            Autenticación de dos pasos activada.
+          </h3>
+          <p className="text-sm leading-relaxed text-[#605E5C]">
+            Guarda estos códigos de respaldo en un lugar seguro. Cada uno se puede usar{' '}
+            <span className="font-semibold text-[#323130]">una sola vez</span> si pierdes el acceso a tu
+            app.
+          </p>
+        </div>
+      </div>
 
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#D1D1D1] bg-[#F8FAFF] p-4 font-mono text-sm">
+      <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
         {codes.map((code) => (
-          <span key={code} className="text-center tracking-widest text-[#323130]">
+          <code
+            key={code}
+            className="flex items-center justify-center rounded-lg border border-[#E8E8E8] bg-[#F8FAFF] px-2 py-2.5 font-mono text-[13px] font-medium tracking-[0.12em] text-[#323130] sm:text-sm"
+          >
             {code}
-          </span>
+          </code>
         ))}
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
         <button
           type="button"
           onClick={handleCopy}
-          className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-[#D1D1D1] bg-white py-2 text-sm text-[#323130] transition hover:border-primary/35 hover:bg-[#FAFAFA]"
+          className={cn(
+            'inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#D1D1D1] bg-white px-4 py-2.5 text-sm font-semibold text-[#323130] shadow-sm transition',
+            'hover:border-primary/35 hover:bg-[#FAFAFA]',
+            copied && 'border-emerald-200 bg-emerald-50 text-emerald-800',
+          )}
         >
-          {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-          {copied ? 'Copiado' : 'Copiar'}
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {copied ? 'Copiados' : 'Copiar todos'}
         </button>
         <button
           type="button"
           onClick={handleDownload}
-          className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-[#D1D1D1] bg-white py-2 text-sm text-[#323130] transition hover:border-primary/35 hover:bg-[#FAFAFA]"
+          className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#D1D1D1] bg-white px-4 py-2.5 text-sm font-semibold text-[#323130] shadow-sm transition hover:border-primary/35 hover:bg-[#FAFAFA]"
         >
           <Download className="h-4 w-4" />
-          Descargar
+          Descargar .txt
         </button>
       </div>
-
-      <label className="flex cursor-pointer items-center gap-3">
-        <input
-          type="checkbox"
-          checked={saved}
-          onChange={(e) => setSaved(e.target.checked)}
-          className="h-4 w-4 accent-[#185ABD]"
-        />
-        <span className="text-sm text-[#605E5C]">Los guardé en un lugar seguro</span>
-      </label>
 
       <button
         type="button"
         onClick={onConfirmed}
-        disabled={!saved}
-        className={cn(
-          'w-full rounded-xl py-2.5 text-sm font-semibold transition',
-          saved
-            ? 'bg-[#185ABD] text-white shadow-sm hover:bg-[#124a9c]'
-            : 'cursor-not-allowed bg-slate-200 text-slate-400',
-        )}
+        className="w-full rounded-xl bg-[#185ABD] py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#124a9c]"
       >
-        Listo, activar autenticación de dos pasos
+        Terminar
       </button>
     </div>
   )

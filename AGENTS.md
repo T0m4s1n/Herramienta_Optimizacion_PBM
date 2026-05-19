@@ -118,6 +118,12 @@ python -m coverage html --rcfile=coverage/backend/.coveragerc --data-file=covera
 - `frontend/lib/` holds API clients and shared state; `frontend/components/` holds shared UI; `frontend/editor/` holds the editor workspace.
 - No test framework is configured for the frontend.
 
+### SuperDoc (frontend DOCX editor)
+
+- Project documents are edited with **SuperDoc** (`superdoc`, `@superdoc-dev/react`). To understand export, images, `handleImageUpload`, `jsonOverride`, collaboration, etc., **prioritize the official docs**: [https://docs.superdoc.dev/](https://docs.superdoc.dev/) (agent/LLM index: [https://docs.superdoc.dev/llms.txt](https://docs.superdoc.dev/llms.txt)).
+- Do not rely only on `node_modules/superdoc` for API or product behavior; the official docs are usually more up to date than the minified bundle.
+- Integration in this repo: `frontend/components/SuperDocWorkspaceEditor.tsx`, `frontend/editor/workspace/ProjectEditorWorkspaceV2.tsx`, helpers in `frontend/lib/editor/superdoc*.ts` (media persisted in `_wordyMedia`, assets via `POST /api/projects/<id>/assets`).
+
 ## Deployment (Railway)
 
 - `backend/railway.json` defines prod start: `migrate --noinput && collectstatic --noinput && gunicorn` with gthread workers.

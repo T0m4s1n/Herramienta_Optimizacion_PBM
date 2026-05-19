@@ -1,0 +1,330 @@
+/**
+ * Persistencia y rehidratación del mapa `editor.storage.image.media` de SuperDoc.
+ *
+ * SuperDoc guarda `src="word/media/<archivo>"` en el nodo y la URL real en
+ * `storage.image.media`. Si el layout engine pinta antes de hidratar el store,
+ * el navegador pide `/proyectos/<id>/word/media/...` a Next → 404.
+ *
+ * Estrategia:
+ * 1. Al cargar, reescribir nodos `image` del PM con la URL HTTP del proxy.
+ * 2. Sembrar `storage.image.media` en `onEditorCreate` (antes que `onReady`).
+ * 3. Observer + parche DOM como red de seguridad.
+ */
+
+import type { Editor, SuperDoc } from 'superdoc'
+
+/** Clave reservada dentro de `editorDocumentPm` que guarda el media store. */
+export const WORDY_MEDIA_KEY = '_wordyMedia'
+
+export type SuperdocMediaMap = Record<string, string>
+
+type EditorWithImageStorage = {
+  storage?: { image?: { media?: SuperdocMediaMap } }
+  view?: {
+    state: { tr: unknown; doc: { descendants: (cb: (node: unknown, pos: number) => boolean | void) => void } }
+    dispatch: (tr: unknown) => void
+  }
+  state?: {
+    tr: {
+      setNodeMarkup: (pos: number, type: unknown, attrs: Record<string, unknown>) => unknown
+    }
+    doc: {
+      descendants: (
+        cb: (node: { type: { name: string }; attrs: Record<string, unknown> }, pos: number) => boolean | void
+      ) => void
+    }
+  }
+}
+
+type SuperDocLike = {
+  activeEditor?: EditorWithImageStorage | null
+  element?: HTMLElement | null
+  documents?: Array<{ getEditor?: () => EditorWithImageStorage | null | undefined }>
+}
+
+/** Normaliza la clave `word/media/...` usada en nodos y en `_wordyMedia`. */
+export function mediaKeyFromSrc(src: string): string {
+  if (!src) return src
+  const match = src.match(/word\/media\/[^?#]+/)
+  return match?.[0] ?? src
+}
+
+/**
+ * Solo persistimos URLs HTTP(S) del proxy. Corrige valores corruptos del estilo
+ * `data:image/jpeg;base64,http://127.0.0.1:8000/...` que SuperDoc a veces genera.
+ */
+export function sanitizePersistedMediaUrl(value: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+
+  const corrupt = /^data:image\/[^;]+;base64,(https?:\/\/.+)$/i.exec(trimmed)
+  if (corrupt) return corrupt[1]
+
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed
+
+  return null
+}
+
+export function sanitizeMediaMap(media: SuperdocMediaMap): SuperdocMediaMap {
+  const out: SuperdocMediaMap = {}
+  for (const [key, raw] of Object.entries(media)) {
+    const url = sanitizePersistedMediaUrl(raw)
+    if (url) out[key] = url
+  }
+  return out
+}
+
+export function resolveMediaUrl(src: string, media: SuperdocMediaMap): string | null {
+  if (!src) return null
+  const key = mediaKeyFromSrc(src)
+  const fromMap = media[key] ?? media[src]
+  if (fromMap) {
+    const clean = sanitizePersistedMediaUrl(fromMap)
+    if (clean) return clean
+  }
+  return sanitizePersistedMediaUrl(src)
+}
+
+/** Extrae y sanitiza el mapa persistido del JSON del proyecto. */
+export function extractWordyMedia(pm: Record<string, unknown> | null | undefined): SuperdocMediaMap {
+  if (!pm || typeof pm !== 'object') return {}
+  const raw = pm[WORDY_MEDIA_KEY]
+  if (!raw || typeof raw !== 'object') return {}
+  const out: SuperdocMediaMap = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof k === 'string' && typeof v === 'string') {
+      const url = sanitizePersistedMediaUrl(v)
+      if (url) out[k] = url
+    }
+  }
+  return out
+}
+
+/** Quita metadatos Wordy antes de pasar el PM a SuperDoc (`jsonOverride`). */
+export function stripWordyMediaFromPm(pm: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.prototype.hasOwnProperty.call(pm, WORDY_MEDIA_KEY)) return pm
+  const { [WORDY_MEDIA_KEY]: _removed, ...rest } = pm
+  return rest
+}
+
+/** Compara URLs del proxy ignorando query (`?inline=1`, etc.). */
+function urlsMatchForMedia(a: string, b: string): boolean {
+  if (a === b) return true
+  try {
+    const ua = new URL(a)
+    const ub = new URL(b)
+    return ua.origin === ub.origin && ua.pathname === ub.pathname
+  } catch {
+    return false
+  }
+}
+
+/** Devuelve la clave `word/media/...` si `src` es una URL HTTP guardada en el mapa. */
+export function findMediaKeyForImageSrc(src: string, media: SuperdocMediaMap): string | null {
+  const trimmed = src.trim()
+  if (!trimmed) return null
+
+  if (trimmed.startsWith('word/media/') && media[trimmed]) return trimmed
+
+  const keyFromPath = mediaKeyFromSrc(trimmed)
+  if (media[keyFromPath]) return keyFromPath
+
+  const cleanSrc = sanitizePersistedMediaUrl(trimmed)
+  if (!cleanSrc) return null
+
+  for (const [key, raw] of Object.entries(media)) {
+    const cleanUrl = sanitizePersistedMediaUrl(raw)
+    if (!cleanUrl) continue
+    if (cleanUrl === cleanSrc || urlsMatchForMedia(cleanSrc, cleanUrl)) return key
+  }
+  return null
+}
+
+/**
+ * SuperDoc hace `fetch(HEAD)` con CORS si `attrs.src` es `http(s)://` al registrar
+ * imágenes (`needsImageRegistration` ignora `word/media/...`). Mantenemos el
+ * formato nativo en nodos y resolvemos la URL real vía `storage.image.media`.
+ */
+function normalizeImageNodesInPm(node: unknown, media: SuperdocMediaMap): unknown {
+  if (node == null || typeof node !== 'object') return node
+  if (Array.isArray(node)) {
+    return node.map((child) => normalizeImageNodesInPm(child, media))
+  }
+  const n = node as Record<string, unknown>
+  if (n.type === 'image' && n.attrs && typeof n.attrs === 'object') {
+    const attrs = n.attrs as Record<string, unknown>
+    const src = attrs.src
+    if (typeof src === 'string') {
+      const mediaKey = findMediaKeyForImageSrc(src, media)
+      if (mediaKey && mediaKey !== src) {
+        return { ...n, attrs: { ...attrs, src: mediaKey } }
+      }
+    }
+  }
+  if (Array.isArray(n.content)) {
+    return { ...n, content: n.content.map((child) => normalizeImageNodesInPm(child, media)) }
+  }
+  return n
+}
+
+/**
+ * PM listo para `jsonOverride`: sin `_wordyMedia` y nodos imagen en
+ * `word/media/...` (no URLs HTTP en `src`, que disparan CORS en SuperDoc).
+ */
+export function preparePmJsonForSuperDoc(
+  pm: Record<string, unknown>,
+  media: SuperdocMediaMap
+): Record<string, unknown> {
+  const stripped = stripWordyMediaFromPm(pm)
+  if (Object.keys(media).length === 0) return stripped
+  return normalizeImageNodesInPm(stripped, media) as Record<string, unknown>
+}
+
+function collectEditors(instance: InstanceType<typeof SuperDoc> | null | undefined): EditorWithImageStorage[] {
+  const inst = instance as SuperDocLike | null | undefined
+  if (!inst) return []
+  const seen = new Set<EditorWithImageStorage>()
+  const editors: EditorWithImageStorage[] = []
+  const add = (ed: EditorWithImageStorage | null | undefined) => {
+    if (!ed || seen.has(ed)) return
+    seen.add(ed)
+    editors.push(ed)
+  }
+  add(inst.activeEditor ?? null)
+  if (Array.isArray(inst.documents)) {
+    for (const doc of inst.documents) {
+      add(doc.getEditor?.() ?? null)
+    }
+  }
+  return editors
+}
+
+/** Semilla el media store en un editor recién creado (antes del primer paint). */
+export function seedMediaOnEditor(editor: Editor | null | undefined, media: SuperdocMediaMap): void {
+  const clean = sanitizeMediaMap(media)
+  if (!editor || Object.keys(clean).length === 0) return
+  const ed = editor as EditorWithImageStorage
+  if (!ed.storage) {
+    ;(ed as { storage: { image: { media: SuperdocMediaMap } } }).storage = {
+      image: { media: { ...clean } },
+    }
+    return
+  }
+  if (!ed.storage.image) {
+    ed.storage.image = { media: { ...clean } }
+    return
+  }
+  ed.storage.image.media = { ...(ed.storage.image.media ?? {}), ...clean }
+}
+
+export function readSuperdocMedia(
+  instance: InstanceType<typeof SuperDoc> | null | undefined
+): SuperdocMediaMap {
+  const merged: SuperdocMediaMap = {}
+  for (const ed of collectEditors(instance)) {
+    const media = ed.storage?.image?.media
+    if (media && typeof media === 'object') {
+      Object.assign(merged, media)
+    }
+  }
+  return sanitizeMediaMap(merged)
+}
+
+function forceImageNodeRerender(ed: EditorWithImageStorage): void {
+  const view = ed.view
+  const state = ed.state
+  if (!view || !state) return
+  try {
+    const tr = state.tr
+    state.doc.descendants((node, pos) => {
+      if (node.type.name === 'image') {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs })
+      }
+    })
+    view.dispatch(tr)
+  } catch {
+    // view desmontado
+  }
+}
+
+export function patchDomImageSources(root: HTMLElement | null | undefined, media: SuperdocMediaMap): number {
+  if (!root) return 0
+  const clean = sanitizeMediaMap(media)
+  if (Object.keys(clean).length === 0) return 0
+  let fixed = 0
+  root.querySelectorAll('img[src]').forEach((img) => {
+    const el = img as HTMLImageElement
+    const raw = el.getAttribute('src') ?? ''
+    if (!raw) return
+
+    const corruptHttp = sanitizePersistedMediaUrl(raw)
+    if (raw.startsWith('data:') && corruptHttp) {
+      el.setAttribute('src', corruptHttp)
+      fixed += 1
+      return
+    }
+
+    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('blob:')) return
+
+    const key = mediaKeyFromSrc(raw)
+    const resolved = clean[key] ?? clean[raw]
+    if (!resolved || resolved === raw) return
+    el.setAttribute('src', resolved)
+    fixed += 1
+  })
+  return fixed
+}
+
+export function hydrateSuperdocMedia(
+  instance: InstanceType<typeof SuperDoc> | null | undefined,
+  media: SuperdocMediaMap | undefined | null
+): void {
+  const clean = sanitizeMediaMap(media ?? {})
+  if (Object.keys(clean).length === 0) return
+
+  for (const ed of collectEditors(instance)) {
+    if (!ed.storage?.image) continue
+    ed.storage.image.media = { ...(ed.storage.image.media ?? {}), ...clean }
+    forceImageNodeRerender(ed)
+  }
+
+  const inst = instance as SuperDocLike | null | undefined
+  patchDomImageSources(inst?.element ?? null, clean)
+  const shell = document.querySelector('.editor-superdoc-shell')
+  if (shell instanceof HTMLElement) {
+    patchDomImageSources(shell, clean)
+  }
+}
+
+export function scheduleMediaHydration(
+  instance: InstanceType<typeof SuperDoc> | null | undefined,
+  media: SuperdocMediaMap | undefined | null,
+  delaysMs: number[] = [0, 100, 400, 1200]
+): void {
+  const clean = sanitizeMediaMap(media ?? {})
+  if (Object.keys(clean).length === 0) return
+  for (const delay of delaysMs) {
+    window.setTimeout(() => {
+      hydrateSuperdocMedia(instance, clean)
+    }, delay)
+  }
+}
+
+/** Observa el DOM del editor y corrige `src` en cuanto aparecen nodos imagen. */
+export function startImageSrcObserver(
+  root: HTMLElement,
+  getMedia: () => SuperdocMediaMap
+): () => void {
+  const run = () => patchDomImageSources(root, getMedia())
+  run()
+  const observer = new MutationObserver(() => {
+    run()
+  })
+  observer.observe(root, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['src'],
+  })
+  return () => observer.disconnect()
+}

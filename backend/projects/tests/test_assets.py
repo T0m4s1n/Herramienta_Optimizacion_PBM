@@ -170,6 +170,23 @@ class ProjectAssetEndpointsTestCase(TestCase):
         # Y headers anti-cache para que browsers no cacheen la 302.
         self.assertIn("no-store", res.get("Cache-Control", ""))
 
+    def test_raw_endpoint_inline_returns_bytes_without_auth(self):
+        """`?inline=1` devuelve el cuerpo del archivo (sin redirect) para fetch CORS-safe."""
+        project = self._create_project()
+        pid = project["id"]
+
+        payload = SimpleUploadedFile("foo.png", _PNG_BYTES, content_type="image/png")
+        up = self.auth_a.post(
+            f"/api/projects/{pid}/assets", {"file": payload}, format="multipart"
+        )
+        aid = up.json()["asset"]["id"]
+
+        res = self.client.get(f"/api/projects/{pid}/assets/{aid}/raw?inline=1")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res["Content-Type"].split(";")[0], "image/png")
+        body = b"".join(res.streaming_content)
+        self.assertEqual(body, _PNG_BYTES)
+
     def test_raw_endpoint_returns_404_for_missing_asset(self):
         project = self._create_project()
         pid = project["id"]
