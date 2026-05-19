@@ -84,9 +84,11 @@ Pueden atacarse en paralelo o en cualquier orden. No desbloquean ni bloquean a l
 
 ---
 
-### Imágenes pegadas en el editor → R2 persistente
+### Imágenes pegadas en el editor → R2 persistente ✅ **(hecha)**
 
-**Problema:** SuperDoc permite pegar imágenes en el editor; la imagen aparece, se puede mover, redimensionar y ajustar dentro del documento gracias al propio editor. **Pero al recargar la página, el placeholder de la imagen sigue ahí (el nodo en el doc), mientras que el binario en sí se pierde** — la imagen aparece rota porque el `src` apunta a un blob URL local o a un base64 inline que no persistió.
+**Estado:** Implementado. Paste/upload vía `handleImageUpload` → `POST /api/projects/<id>/assets`; mapa `_wordyMedia` en `editorDocumentPm`; rehidratación en `frontend/lib/editor/superdocImageMedia.ts`; export DOCX con `/raw?inline=1` + `superdocExportMedia.ts`. Pendiente opcional del plan original: migración legacy `data:image/...` y dedup SHA-256.
+
+**Problema (resuelto):** SuperDoc permite pegar imágenes en el editor; la imagen aparece, se puede mover, redimensionar y ajustar dentro del documento gracias al propio editor. **Pero al recargar la página, el placeholder de la imagen sigue ahí (el nodo en el doc), mientras que el binario en sí se pierde** — la imagen aparece rota porque el `src` apunta a un blob URL local o a un base64 inline que no persistió.
 
 **Archivos:**
 - `frontend/editor/workspace/ProjectEditorWorkspaceV2.tsx` (handler de paste/drop + interceptor de inserción de imagen del propio SuperDoc)
@@ -415,7 +417,8 @@ Sección "ANEXOS" en el export DOCX: se renderiza listando los anexos (no incrus
 
 | Categoría | Tareas | Esfuerzo |
 |---|---|---|
-| Independientes | Estilos 2FA, Header z-index, Imágenes R2 | ~0.5 día cada una |
+| Independientes | Estilos 2FA, Header z-index | ~0.5 día cada una |
+| Independientes (hechas) | Imágenes R2 | — |
 | Independientes | IA sin thinking | ~1 día |
 | Dependientes | Tarea 1 (plantilla), Tarea 2 (referencias) | ~1 día cada una |
 | Dependientes | Tarea 3 (APA + tools), Tarea 4 (generación tesis) | ~2-3 días cada una |

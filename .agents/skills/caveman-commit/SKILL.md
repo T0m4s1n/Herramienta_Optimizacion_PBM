@@ -7,7 +7,7 @@ description: >
   "/commit", or invokes /caveman-commit. Auto-triggers when staging changes.
 ---
 
-Write commit messages terse and exact. Conventional Commits format. No fluff. Why over what.
+Write commit messages terse and exact. Conventional Commits format. No fluff. Why over what. NEVER CO author a commit message, always use the author who made the change. the person who made the change. the human who made the change. even if you made the change yourself.
 
 ## Rules
 

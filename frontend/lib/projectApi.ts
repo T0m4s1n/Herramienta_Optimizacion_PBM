@@ -281,17 +281,12 @@ export async function cancelPrepareJob(projectId: string): Promise<{ cancelled: 
   return { cancelled: !!data.cancelled }
 }
 
-function buildAiMessagePayload(input: {
-  prompt: string
-  selectedText?: string
-  reasoning?: ReasoningPayload
-}) {
+function buildAiMessagePayload(input: { prompt: string; selectedText?: string }) {
   return {
     prompt: input.prompt,
     scope: input.selectedText?.trim()
       ? { mode: 'selection' as const, selectedText: input.selectedText.trim() }
       : { mode: 'document' as const },
-    ...(input.reasoning?.effort ? { reasoning: { effort: input.reasoning.effort } } : {}),
   }
 }
 
@@ -548,7 +543,6 @@ export async function sendAiEditMessage(input: {
   projectId: string
   prompt: string
   selectedText?: string
-  reasoning?: ReasoningPayload
   timeoutMs?: number
 }) {
   const payload = buildAiMessagePayload(input)
@@ -568,7 +562,6 @@ export async function sendAiEditMessageAsync(input: {
   projectId: string
   prompt: string
   selectedText?: string
-  reasoning?: ReasoningPayload
   timeoutMs?: number
 }) {
   const payload = buildAiMessagePayload(input)
@@ -656,7 +649,6 @@ export async function sendAiEditMessageStream(
     projectId: string
     prompt: string
     selectedText?: string
-    reasoning?: ReasoningPayload
     timeoutMs?: number
   },
   handlers?: {

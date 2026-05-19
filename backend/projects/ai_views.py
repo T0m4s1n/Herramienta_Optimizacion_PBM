@@ -28,7 +28,6 @@ from .ai_provider import (
     AIProviderError,
     chat_completion_stream,
     fim_completion_stream,
-    reasoning_completion_stream,
 )
 from .rate_limit import check_rate_limit
 from .renderers import EventStreamRenderer
@@ -700,10 +699,6 @@ class ProjectAIMessageListCreateView(APIView):
             return error_response("AI_MESSAGE_INVALID_SCOPE", "Invalid scope", status.HTTP_400_BAD_REQUEST)
         if mode == AIMessage.SCOPE_SELECTION and not selected_text:
             return error_response("AI_MESSAGE_INVALID_SCOPE", "selectedText is required for selection scope", status.HTTP_400_BAD_REQUEST)
-        try:
-            reasoning_effort = _parse_reasoning_effort(payload)
-        except ValueError as e:
-            return error_response("VALIDATION_ERROR", str(e), status.HTTP_400_BAD_REQUEST)
 
         cfg = get_ai_config()
         ok = check_rate_limit(key=f"{request.user.id}:ai_messages", limit_per_minute=cfg.rate_limit_per_min)
@@ -717,7 +712,7 @@ class ProjectAIMessageListCreateView(APIView):
             scope_mode=mode,
             selected_text=selected_text,
             status=AIMessage.STATUS_QUEUED,
-            reasoning_effort=reasoning_effort or "",
+            reasoning_effort="",
         )
 
         async_mode = (request.query_params.get("async") or "").lower() in ("1", "true", "yes")
@@ -737,20 +732,10 @@ class ProjectAIMessageListCreateView(APIView):
 
                 full_response = ""
                 try:
-                    reasoning = (message.reasoning_effort or "").strip().lower()
-                    if reasoning:
-                        cfg = get_ai_config()
-                        chunks = reasoning_completion_stream(
-                            system=_system_prompt_for_chat(),
-                            user=_user_prompt_for_message(message),
-                            model=cfg.prepare_model_name,
-                            reasoning_effort=reasoning,
-                        )
-                    else:
-                        chunks = chat_completion_stream(
-                            system=_system_prompt_for_chat(),
-                            user=_user_prompt_for_message(message),
-                        )
+                    chunks = chat_completion_stream(
+                        system=_system_prompt_for_chat(),
+                        user=_user_prompt_for_message(message),
+                    )
 
                     for chunk in chunks:
                         if chunk.kind == "thinking":

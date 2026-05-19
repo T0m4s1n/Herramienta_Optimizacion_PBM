@@ -611,7 +611,6 @@ export default function PreparandoProyectoPage() {
             {
               projectId,
               prompt,
-              reasoning: { effort },
               timeoutMs: sectionRequestTimeoutMs,
             },
             {

@@ -3,9 +3,7 @@ import threading
 from django.db import close_old_connections
 from django.utils import timezone
 
-from backend.ai_config import get_ai_config
-
-from .ai_provider import AIProviderError, chat_completion, reasoning_completion
+from .ai_provider import AIProviderError, chat_completion
 from .models import AIMessage
 
 
@@ -34,17 +32,7 @@ def run_ai_message(message_id):
         return
 
     try:
-        reasoning_effort = (message.reasoning_effort or "").strip().lower()
-        if reasoning_effort:
-            cfg = get_ai_config()
-            result = reasoning_completion(
-                system=_system_prompt_for_chat(),
-                user=_user_prompt_for_message(message),
-                model=cfg.prepare_model_name,
-                reasoning_effort=reasoning_effort,
-            )
-        else:
-            result = chat_completion(system=_system_prompt_for_chat(), user=_user_prompt_for_message(message))
+        result = chat_completion(system=_system_prompt_for_chat(), user=_user_prompt_for_message(message))
         AIMessage.objects.filter(id=message_id).update(
             status=AIMessage.STATUS_DONE,
             response=result.text,
