@@ -165,7 +165,7 @@ function TableRibbonGroup({
       {panelOpen && (
         <div
           role="presentation"
-          className="absolute left-0 top-full z-[120] mt-1 w-[280px] rounded-lg border border-[#D1D1D1] bg-white p-2.5 text-xs text-[#323130] shadow-lg"
+          className="absolute left-0 top-full z-50 mt-1 w-[280px] rounded-lg border border-[#D1D1D1] bg-white p-2.5 text-xs text-[#323130] shadow-lg"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <p className="mb-2 font-semibold tracking-tight">Insertar tabla</p>

@@ -8,7 +8,7 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAuthPage =
     pathname === '/register' ||
-    pathname === '/login' ||
+    pathname.startsWith('/login') ||
     pathname === '/' ||
     pathname === '/forgot-password' ||
     pathname === '/reset-password' ||
