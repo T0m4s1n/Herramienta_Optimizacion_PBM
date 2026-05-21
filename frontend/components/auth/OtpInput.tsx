@@ -12,6 +12,7 @@ interface OtpInputProps {
 
 export default function OtpInput({ length = 6, onComplete, disabled, error }: OtpInputProps) {
   const [digits, setDigits] = useState<string[]>(Array(length).fill(''))
+  const [justCompleted, setJustCompleted] = useState(false)
   const refs = useRef<Array<HTMLInputElement | null>>([])
 
   const focus = (i: number) => refs.current[i]?.focus()
@@ -19,7 +20,10 @@ export default function OtpInput({ length = 6, onComplete, disabled, error }: Ot
   const update = (newDigits: string[]) => {
     setDigits(newDigits)
     if (newDigits.every((d) => d !== '')) {
+      setJustCompleted(true)
       onComplete(newDigits.join(''))
+    } else {
+      setJustCompleted(false)
     }
   }
 
@@ -64,7 +68,9 @@ export default function OtpInput({ length = 6, onComplete, disabled, error }: Ot
       {digits.map((digit, i) => (
         <input
           key={i}
-          ref={(el) => { refs.current[i] = el }}
+          ref={(el) => {
+            refs.current[i] = el
+          }}
           type="text"
           inputMode="numeric"
           pattern="[0-9]*"
@@ -78,8 +84,9 @@ export default function OtpInput({ length = 6, onComplete, disabled, error }: Ot
           className={cn(
             'h-14 w-11 rounded-lg border bg-white text-center font-mono text-xl text-[#323130] shadow-sm',
             'transition focus:outline-none focus:ring-2 focus:ring-[#185ABD]/35',
-            error ? 'border-red-400 text-red-700' : 'border-[#D1D1D1]',
+            error ? 'border-red-400 text-red-700 focus:ring-red-200' : 'border-[#D1D1D1]',
             disabled && 'cursor-not-allowed opacity-50',
+            justCompleted && !error && 'border-primary/50',
           )}
         />
       ))}

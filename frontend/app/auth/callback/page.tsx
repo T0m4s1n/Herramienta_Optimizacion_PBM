@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 
 import { useAuth } from '@/lib/AuthContext'
-import { exchangeOAuthCode, initiateOAuthLinkPassword } from '@/lib/authAccounts'
+import { exchangeOAuthCode, initiateOAuthLinkPassword, type OAuthExchangeResult } from '@/lib/authAccounts'
+import { storePending2FA } from '@/lib/twoFactor'
 import {
   clearLinkIntentEmailFlag,
   clearLinkPasswordOAuthContext,
@@ -15,10 +16,6 @@ import {
   readOAuthSession,
   peekLinkPasswordEmail,
 } from '@/lib/oauthRedirect'
-
-type OAuthExchangeResult =
-  | { ok: true; user: { email: string; name: string; phone?: string | null; organization?: string | null; avatarUrl?: string | null }; token: string }
-  | { ok: false; reason: 'SOCIAL_AUTH_FAILED' | 'PROVIDER_NOT_ENABLED' | 'UNKNOWN' }
 
 // Prevent duplicate OAuth code exchange / link initiate in Strict Mode.
 const oauthExchangeInFlight = new Map<string, Promise<OAuthExchangeResult>>()
@@ -148,7 +145,14 @@ export default function AuthCallbackPage() {
         return
       }
 
-      if (!cancelled && result.ok) {
+      if (!cancelled && result.ok && result.kind === 'requires_2fa') {
+        storePending2FA({ pendingToken: result.pendingToken, expiresAt: result.expiresAt })
+        const verifyNext = nextPath || '/proyectos/nuevo'
+        router.replace(`/login/verify?next=${encodeURIComponent(verifyNext)}`)
+        return
+      }
+
+      if (!cancelled && result.ok && result.kind === 'session') {
         login(result.user, result.token)
         router.replace(nextPath || '/proyectos/nuevo')
       }
