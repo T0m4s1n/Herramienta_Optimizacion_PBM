@@ -1,0 +1,11 @@
+Found 261 test(s).
+System check identified no issues (0 silenced).
+Creating test database for alias 'default'...
+/opt/anaconda3/lib/python3.13/site-packages/django/core/handlers/base.py:61: UserWarning: No directory at: /Users/t0m4s1n/Documents/tesis/word2/backend/staticfiles/
+  mw_instance = middleware(adapted_handler)
+.....................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 261 tests in 12.659s
+
+OK
+Destroying test database for alias 'default'...

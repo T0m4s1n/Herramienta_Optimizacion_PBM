@@ -1,0 +1,1 @@
+Cubierto por test_docx_export en suite Django

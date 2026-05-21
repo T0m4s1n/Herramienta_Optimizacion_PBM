@@ -1,0 +1,1 @@
+Rutas públicas/workspace accesibles tras auth simulada en API

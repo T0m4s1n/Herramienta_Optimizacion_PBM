@@ -1,0 +1,1 @@
+Páginas auth/legal responden HTTP OK; eslint exit=1 (warnings preexistentes en repo)

@@ -1,0 +1,146 @@
+timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,URL,Latency,IdleTime,Connect
+1779318122105,563,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-1,text,true,,404,165,3,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,560,0,463
+1779318122105,571,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-1,text,false,,467,167,2,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,571,0,465
+1779318122328,395,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-2,text,true,,404,165,3,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,395,0,292
+1779318122670,94,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-1,text,true,,404,165,3,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,94,0,0
+1779318122676,129,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-1,text,false,,467,167,2,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,129,0,0
+1779318122477,328,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-2,text,false,,467,167,2,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,328,0,230
+1779318122723,102,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-2,text,true,,404,165,3,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,102,0,0
+1779318122764,86,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-1,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,86,0,0
+1779318122577,279,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-3,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,279,0,189
+1779318122105,751,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-1,text,true,,79706,155,2,8,https://herramientaoptimizacionpbm-production.up.railway.app/,566,0,463
+1779318122806,218,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-2,text,false,,467,167,3,9,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,218,0,0
+1779318122850,176,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-1,text,true,,404,165,4,9,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,176,0,0
+1779318122806,220,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-1,text,false,,467,167,3,9,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,220,0,0
+1779318122825,201,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-2,text,true,,404,165,4,9,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,201,0,0
+1779318122856,170,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-3,text,true,,404,165,4,9,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,170,0,0
+1779318122856,188,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-1,text,true,,79706,155,2,8,https://herramientaoptimizacionpbm-production.up.railway.app/,171,0,0
+1779318123026,140,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-1,text,true,,404,165,5,10,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,140,0,0
+1779318123025,141,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-2,text,false,,467,167,2,10,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,141,0,0
+1779318123026,140,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-2,text,true,,404,165,5,10,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,140,0,0
+1779318123027,139,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-3,text,true,,404,165,5,10,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,139,0,0
+1779318123045,123,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-1,text,true,,79706,155,3,8,https://herramientaoptimizacionpbm-production.up.railway.app/,121,0,0
+1779318123166,102,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-3,text,true,,404,165,4,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,102,0,0
+1779318123166,102,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-2,text,true,,404,165,4,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,102,0,0
+1779318122580,689,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-2,text,true,,79706,155,2,6,https://herramientaoptimizacionpbm-production.up.railway.app/,444,0,228
+1779318122828,443,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-4,text,true,,404,165,3,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,443,0,341
+1779318122881,397,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-3,text,false,,467,167,2,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,397,0,287
+1779318123268,88,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-3,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,88,0,0
+1779318123272,92,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-4,text,true,,404,165,3,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,92,0,0
+1779318123279,95,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-3,text,false,,467,167,2,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,95,0,0
+1779318123269,105,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-2,text,true,,79706,155,2,7,https://herramientaoptimizacionpbm-production.up.railway.app/,98,0,0
+1779318123077,345,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-5,text,true,,404,165,3,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,345,0,215
+1779318123375,152,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-3,text,false,,467,167,2,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,152,0,0
+1779318123364,163,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-4,text,true,,404,165,3,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,163,0,0
+1779318123375,158,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-2,text,true,,79706,155,2,6,https://herramientaoptimizacionpbm-production.up.railway.app/,152,0,0
+1779318123422,112,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-5,text,true,,404,165,3,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,112,0,0
+1779318123531,160,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-4,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,160,0,0
+1779318123279,412,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-4,text,false,,467,167,2,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,412,0,257
+1779318123323,368,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-6,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,368,0,214
+1779318123534,157,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-5,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,157,0,0
+1779318123079,614,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-3,text,true,,79706,155,2,8,https://herramientaoptimizacionpbm-production.up.railway.app/,295,0,207
+1779318123693,86,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-6,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,86,0,0
+1779318123693,92,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-4,text,false,,467,167,2,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,92,0,0
+1779318123694,91,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-3,text,true,,79706,155,2,8,https://herramientaoptimizacionpbm-production.up.railway.app/,89,0,0
+1779318123694,98,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-4,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,98,0,0
+1779318123693,101,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-5,text,true,,404,165,3,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,101,0,0
+1779318123780,86,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-6,text,true,,404,165,4,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,86,0,0
+1779318123786,91,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-3,text,true,,79706,155,2,8,https://herramientaoptimizacionpbm-production.up.railway.app/,87,0,0
+1779318123785,96,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-4,text,false,,467,167,2,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,96,0,0
+1779318123794,99,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-5,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,99,0,0
+1779318123866,85,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-6,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,85,0,0
+1779318123578,373,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-7,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,373,0,267
+1779318123682,272,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-5,text,false,,467,167,1,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,272,0,181
+1779318123951,124,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-7,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,124,0,0
+1779318123951,124,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-6,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,124,0,0
+1779318123954,195,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-5,text,false,,467,167,1,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,195,0,0
+1779318124075,96,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-7,text,true,,404,165,3,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,96,0,0
+1779318123827,358,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-8,text,true,,404,165,3,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,358,0,254
+1779318124149,114,GET /api/projects sin auth,401,Unauthorized,TC-SEC-01 Auth Invalida 5VU 2-5,text,false,,467,167,1,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/projects,114,0,0
+1779318123581,683,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-4,text,true,,79706,155,2,6,https://herramientaoptimizacionpbm-production.up.railway.app/,373,0,264
+1779318124171,108,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-7,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,108,0,0
+1779318124185,94,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-8,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,94,0,0
+1779318124265,105,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-4,text,true,,79706,155,2,6,https://herramientaoptimizacionpbm-production.up.railway.app/,103,0,0
+1779318124279,93,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-8,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,93,0,0
+1779318124279,93,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-7,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,93,0,0
+1779318124076,304,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-9,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,304,0,202
+1779318124372,97,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-8,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,97,0,0
+1779318124371,106,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-4,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,98,0,0
+1779318124380,97,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-9,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,97,0,0
+1779318124470,103,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-8,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,102,0,0
+1779318124082,492,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-5,text,true,,79706,155,1,4,https://herramientaoptimizacionpbm-production.up.railway.app/,274,0,187
+1779318124477,101,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-9,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,101,0,0
+1779318124327,316,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-10,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,316,0,155
+1779318124575,91,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-5,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,88,0,0
+1779318124579,95,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-9,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,95,0,0
+1779318124644,78,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-10,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,78,0,0
+1779318124667,99,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-5,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,93,0,0
+1779318124674,97,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-9,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,97,0,0
+1779318124723,77,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-10,text,true,,404,165,2,3,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,77,0,0
+1779318124576,335,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-11,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,335,0,192
+1779318124800,111,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-10,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,111,0,0
+1779318124912,82,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-10,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,82,0,0
+1779318124912,184,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-11,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,183,0,0
+1779318124578,522,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-6,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,333,0,172
+1779318125096,93,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-11,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,93,0,0
+1779318125101,89,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-6,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,84,0,0
+1779318124827,371,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-12,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,371,0,276
+1779318125190,121,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-11,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,121,0,0
+1779318125190,122,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-6,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,117,0,0
+1779318125199,112,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-12,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,112,0,0
+1779318125313,101,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-11,text,true,,404,165,4,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,101,0,0
+1779318125314,101,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-12,text,true,,404,165,4,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,101,0,0
+1779318125078,345,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-13,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,345,0,238
+1779318125415,103,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-12,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,103,0,0
+1779318125423,98,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-13,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,98,0,0
+1779318125521,109,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-13,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,109,0,0
+1779318125323,307,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-14,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,307,0,200
+1779318125519,111,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-12,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,111,0,0
+1779318125078,555,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-7,text,true,,79706,155,2,6,https://herramientaoptimizacionpbm-production.up.railway.app/,337,0,236
+1779318125633,92,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-7,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,85,0,0
+1779318125631,95,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-13,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,95,0,0
+1779318125632,96,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-14,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,96,0,0
+1779318125725,90,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-7,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,88,0,0
+1779318125726,93,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-13,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,93,0,0
+1779318125728,99,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-14,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,99,0,0
+1779318125576,346,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-15,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,346,0,241
+1779318125827,106,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-14,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,106,0,0
+1779318125922,109,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-15,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,109,0,0
+1779318125933,106,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-14,text,true,,404,165,3,4,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,106,0,0
+1779318126032,200,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-15,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,200,0,0
+1779318125578,654,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-8,text,true,,79706,155,2,5,https://herramientaoptimizacionpbm-production.up.railway.app/,331,0,230
+1779318125826,406,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-16,text,true,,404,165,3,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,406,0,189
+1779318126232,178,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-16,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,178,0,0
+1779318126232,183,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-15,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,183,0,0
+1779318126232,184,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-8,text,true,,79706,155,2,6,https://herramientaoptimizacionpbm-production.up.railway.app/,178,0,0
+1779318126410,261,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-16,text,true,,404,165,5,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,261,0,0
+1779318126417,256,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-8,text,true,,79706,155,3,8,https://herramientaoptimizacionpbm-production.up.railway.app/,254,0,0
+1779318126416,258,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-15,text,true,,404,165,5,8,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,258,0,0
+1779318126078,842,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-17,text,true,,404,165,5,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,842,0,597
+1779318126672,248,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-16,text,true,,404,165,5,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,248,0,0
+1779318126328,592,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-18,text,true,,404,165,5,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,592,0,349
+1779318126921,541,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-17,text,true,,404,165,5,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,541,0,0
+1779318126921,541,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-16,text,true,,404,165,5,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,541,0,0
+1779318126922,541,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-18,text,true,,404,165,5,7,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,541,0,0
+1779318126082,1382,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-9,text,true,,79706,155,2,7,https://herramientaoptimizacionpbm-production.up.railway.app/,589,0,337
+1779318126826,928,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-20,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,928,0,640
+1779318127463,295,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-17,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,295,0,0
+1779318126577,1181,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-19,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,1181,0,889
+1779318127464,294,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-9,text,true,,79706,155,2,6,https://herramientaoptimizacionpbm-production.up.railway.app/,290,0,0
+1779318127463,295,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-18,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,295,0,0
+1779318127755,128,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-20,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,128,0,0
+1779318127758,125,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-19,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,125,0,0
+1779318127758,138,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-18,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,138,0,0
+1779318127758,138,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-9,text,true,,79706,155,2,6,https://herramientaoptimizacionpbm-production.up.railway.app/,125,0,0
+1779318127758,139,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-17,text,true,,404,165,4,6,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,138,0,0
+1779318127884,487,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-20,text,true,,404,165,4,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,487,0,0
+1779318127897,474,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-17,text,true,,404,165,4,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,474,0,0
+1779318127897,475,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-18,text,true,,404,165,4,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,475,0,0
+1779318127884,487,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-19,text,true,,404,165,4,5,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,487,0,0
+1779318126582,1793,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-10,text,true,,79706,155,1,5,https://herramientaoptimizacionpbm-production.up.railway.app/,1172,0,872
+1779318128373,127,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-20,text,true,,404,165,2,3,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,127,0,0
+1779318128501,145,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-20,text,true,,404,165,2,3,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,145,0,0
+1779318128375,271,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-19,text,true,,404,165,2,3,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,271,0,0
+1779318128375,271,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-10,text,true,,79706,155,1,3,https://herramientaoptimizacionpbm-production.up.railway.app/,125,0,0
+1779318128647,123,GET /api/health,200,OK,TC-DISP-01 Health 20VU 1-19,text,true,,404,165,1,2,https://impartial-cooperation-production-3e2b.up.railway.app/api/health,123,0,0
+1779318128647,124,GET / landing page,200,OK,TC-CARG-02 Frontend 10VU 3-10,text,true,,79706,155,1,2,https://herramientaoptimizacionpbm-production.up.railway.app/,122,0,0

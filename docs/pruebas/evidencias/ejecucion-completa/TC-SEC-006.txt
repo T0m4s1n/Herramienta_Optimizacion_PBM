@@ -1,0 +1,1 @@
+Proyecto XSS creado HTTP 201; API JSON (escapado en UI React). Listado verificado.

@@ -1,0 +1,1 @@
+Cubierto por test_assets en suite backend

@@ -1,0 +1,5 @@
+om 127.0.0.1: icmp_seq=2 ttl=64 time=0.094 ms
+
+--- 127.0.0.1 ping statistics ---
+3 packets transmitted, 3 packets received, 0.0% packet loss
+round-trip min/avg/max/stddev = 0.044/0.089/0.129/0.035 ms

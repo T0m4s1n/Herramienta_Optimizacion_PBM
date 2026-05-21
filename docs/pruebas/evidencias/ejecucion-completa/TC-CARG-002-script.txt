@@ -1,0 +1,5 @@
+Carga: http://127.0.0.1:8000/api/projects/39ea571b-a061-4489-9cea-d4acc26205f3/requirements/status | concurrencia=5 | total≈15
+---
+Total: 15 | OK: 0 | Fail: 15 | Error%: 100.00
+Duración aprox: 0 ms
+Evidencia: TC-CARG-001
