@@ -32,6 +32,16 @@ class ProjectsApiTestCase(TestCase):
         self.assertTrue(any(i["id"] == "report" for i in response.json()["items"]))
         self.assertTrue(any(i["id"] == "thesis" for i in response.json()["items"]))
 
+    def test_templates_thesis_includes_style_profile(self):
+        response = self.client.get("/api/templates")
+        thesis = next(i for i in response.json()["items"] if i["id"] == "thesis")
+        self.assertIn("styleProfile", thesis)
+        self.assertIn("styledSections", thesis["styleProfile"])
+        portada = next(
+            s for s in thesis["styleProfile"]["styledSections"] if s["sectionTitle"] == "PORTADA"
+        )
+        self.assertEqual(portada["layout"], "thesis_cover")
+
     def test_list_projects_empty(self):
         response = self.auth.get("/api/projects")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -76,6 +86,10 @@ class ProjectsApiTestCase(TestCase):
         ]
         actual_titles = [section["title"] for section in project["sections"]]
         self.assertEqual(actual_titles, expected_titles)
+
+        portada = project["sections"][0]
+        self.assertIn("TESIS", portada["body"].upper())
+        self.assertIn("UNIVERSIDAD COOPERATIVA DE COLOMBIA", portada["body"])
 
     def test_thesis_section_order_survives_get_after_create(self):
         """PORTADA siempre primero, sin importar el UUID generado."""

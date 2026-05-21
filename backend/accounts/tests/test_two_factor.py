@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 import pyotp
 from django.test import TestCase
@@ -8,6 +9,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import Session, TwoFactorPendingChallenge, User, UserBackupCode
 from accounts.totp import generate_backup_codes, generate_totp_secret, sha256_hex, verify_totp
+from accounts.views import SocialIdentity
 
 
 def make_user(email="totp@example.com", password="Password123!"):
@@ -356,3 +358,44 @@ class TwoFactorDisableTestCase(TestCase):
             format="json",
         )
         self.assertEqual(resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class OAuthExchangeTwoFactorTestCase(TestCase):
+    @patch("accounts.views.fetch_github_identity")
+    @patch("accounts.views.exchange_github_access_token")
+    def test_oauth_exchange_github_returns_requires_2fa_when_totp_enabled(self, mock_exchange_gh, mock_identity):
+        user = make_user(email="oauth2fa@example.com")
+        user.totp_secret = generate_totp_secret()
+        user.totp_enabled = True
+        user.github_linked = True
+        user.save(update_fields=["totp_secret", "totp_enabled", "github_linked"])
+
+        mock_exchange_gh.return_value = "gho_token"
+        mock_identity.return_value = SocialIdentity(
+            email="oauth2fa@example.com",
+            name="OAuth 2FA",
+            avatar_url=None,
+        )
+
+        with self.settings(
+            GITHUB_OAUTH_CLIENT_ID="gh_id",
+            GITHUB_OAUTH_CLIENT_SECRET="gh_secret",
+            OAUTH_REDIRECT_URIS=["http://localhost:3000/auth/callback"],
+        ):
+            resp = APIClient().post(
+                "/api/auth/oauth/exchange",
+                {
+                    "provider": "github",
+                    "code": "auth-code",
+                    "redirectUri": "http://localhost:3000/auth/callback",
+                },
+                format="json",
+            )
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertTrue(data.get("requires_2fa"))
+        self.assertIn("pendingToken", data)
+        self.assertNotIn("token", data)
+        self.assertEqual(Session.objects.filter(user=user).count(), 0)
+        self.assertEqual(TwoFactorPendingChallenge.objects.filter(user=user).count(), 1)
