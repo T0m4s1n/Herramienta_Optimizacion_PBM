@@ -27,7 +27,7 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
                 parts.append(f"{'#' * lvl} {text}")
             continue
 
-        if kind in ("paragraph", "p"):
+        if kind in ("paragraph", "p", "styled_paragraph"):
             if text:
                 parts.append(text)
             continue

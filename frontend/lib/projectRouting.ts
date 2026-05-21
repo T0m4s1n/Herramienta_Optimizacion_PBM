@@ -2,29 +2,22 @@ import type { Project } from '@/lib/projectTypes'
 import { getProjectRequirementsStatus } from '@/lib/projectApi'
 import { projectHasGeneratedContent, projectHasRequiredBrief } from '@/lib/projectBrief'
 import { getProjectCreationState } from '@/lib/projectCreationState'
-
-function preparingRoute(projectId: string) {
-  return `/proyectos/${projectId}/preparando`
-}
-
-function requirementsRoute(projectId: string) {
-  return `/proyectos/${projectId}/requisitos`
-}
+import { templateHasStyledSections } from '@/lib/editor/documentTemplateStyles'
+import { getGenerationPreferences } from '@/lib/generationPreferences'
+import { preparingRoute, requirementsRoute, stylesRoute } from '@/lib/projectStylesFlow'
 
 function editorRoute(projectId: string) {
   return `/proyectos/${projectId}/editar`
 }
 
 export async function resolveProjectFlowRoute(
-  project: Pick<Project, 'id' | 'status' | 'sections'>
+  project: Pick<Project, 'id' | 'status' | 'sections' | 'template'>
 ): Promise<string> {
   const creationState = getProjectCreationState(project.id)
   if (creationState && ['creating', 'retry_wait'].includes(creationState.phase)) {
     return preparingRoute(project.id)
   }
 
-  // Si ya hay contenido generado por IA, priorizamos editor aunque el estado
-  // de requisitos del backend falle o llegue desfasado.
   if (projectHasGeneratedContent(project)) {
     return editorRoute(project.id)
   }
@@ -35,12 +28,17 @@ export async function resolveProjectFlowRoute(
       const requirements = await getProjectRequirementsStatus(project.id)
       if (!requirements.hasRequirements) return requirementsRoute(project.id)
     } catch {
-      // Si el backend falla temporalmente al consultar requisitos, no forzamos
-      // volver al formulario y preservamos el flujo actual del proyecto.
       return (project.status ?? 'draft') === 'review'
         ? preparingRoute(project.id)
         : editorRoute(project.id)
     }
+  }
+
+  const needsStyles =
+    templateHasStyledSections(project.template) &&
+    !getGenerationPreferences(project.id).stylesConfigured
+  if (needsStyles) {
+    return stylesRoute(project.id)
   }
 
   if ((project.status ?? 'draft') === 'review') {
@@ -49,4 +47,3 @@ export async function resolveProjectFlowRoute(
 
   return editorRoute(project.id)
 }
-

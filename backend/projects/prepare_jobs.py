@@ -15,6 +15,7 @@ from .ai_provider import (
     reasoning_completion_stream,
 )
 from .document_blocks import section_payload_to_body
+from .document_template_styles import ai_style_hints_for_section
 from .models import PrepareJob, Project, ProjectSection
 
 SET_DOCUMENT_SECTIONS_TOOL: dict = {
@@ -50,6 +51,7 @@ SET_DOCUMENT_SECTIONS_TOOL: dict = {
                                             "type": "string",
                                             "enum": [
                                                 "paragraph",
+                                                "styled_paragraph",
                                                 "heading",
                                                 "bullet_list",
                                                 "numbered_list",
@@ -130,7 +132,8 @@ def _system_prompt_for_prepare_tools() -> str:
         "Cuando tengas el borrador listo, DEBES llamar una vez a `set_document_sections` con `sections` "
         "(section_index 0, 1, 2… alineado a la plantilla).\n"
         "En cada sección usa `content_blocks`: array de objetos con `type` "
-        "(paragraph | heading | bullet_list | numbered_list | blockquote), `text` y opcionalmente `level` o `items`.\n"
+        "(paragraph | styled_paragraph | heading | bullet_list | numbered_list | blockquote), `text` y opcionalmente `level` o `items`.\n"
+        "En secciones con instrucciones de estilo (p. ej. PORTADA de tesis), respeta formato y mayúsculas indicados.\n"
         "NO devuelvas el documento como markdown en el mensaje de chat; solo en la herramienta.\n"
         "No inventes datos citables. No dupliques el título del apartado en los bloques."
     )
@@ -183,6 +186,15 @@ def _user_prompt_for_prepare_tools(project: Project, ordered_sections: list[Proj
     idx_lines = ["", "Índices para `set_document_sections` (section_index → título exacto):"]
     for i, s in enumerate(ordered_sections):
         idx_lines.append(f"  {i}: {s.title}")
+        hint = ai_style_hints_for_section(project.template, s.title)
+        if hint:
+            idx_lines.append(f"      [estilo] {hint}")
+        if s.title.strip().upper() == "PORTADA" and (s.body or "").strip():
+            idx_lines.append(
+                "      [IMPORTANTE] PORTADA ya está definida por el usuario: "
+                "no cambies su texto; en `set_document_sections` usa `content_blocks` "
+                "que reproduzcan exactamente el contenido actual o deja esa sección sin bloques nuevos."
+            )
     return base + "\n".join(idx_lines)
 
 

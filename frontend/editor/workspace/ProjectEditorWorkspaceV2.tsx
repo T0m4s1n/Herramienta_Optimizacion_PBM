@@ -48,6 +48,8 @@ import {
   sectionsHaveSubstantiveBody,
 } from '@/lib/editor-v2/documentContent'
 import { editorDebugLog } from '@/lib/editor-v2/editorDebug'
+import { applyTemplateStylesToSuperdoc } from '@/lib/editor/applySuperdocTemplateStyles'
+import { listStyledSectionTitles } from '@/lib/editor/documentTemplateStyles'
 import { splitCombinedMarkdownToSectionBodies } from '@/lib/editor-v2/sectionMarkdown'
 import type { InlineDiff } from '@/lib/editor/editorTypes'
 import type { PaperSizeId } from '@/lib/editor/paperSizes'
@@ -109,6 +111,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const selectedRangeBlockIndexRef = useRef<number | null>(null)
   const allowAutosaveRef = useRef(false)
   const bootstrapFingerprintRef = useRef('')
+  const templateStylesAppliedRef = useRef(false)
 
   const sectionBlockDrafts = useMemo(() => {
     const o: Record<string, string[]> = {}
@@ -263,6 +266,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       }
 
       setEditorSessionKey((k) => k + 1)
+      templateStylesAppliedRef.current = false
       setProject('ready')
     })()
     return () => {
@@ -613,7 +617,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         onExportWord={() => void handleExportWord()}
       />
 
-      <div className="relative z-[100] shrink-0 overflow-visible border-b border-[#E5E7EB] bg-[#F8FAFC] shadow-[0_2px_6px_-4px_rgba(15,23,42,0.12)]">
+      <div className="relative z-[45] shrink-0 overflow-visible border-b border-[#E5E7EB] bg-[#F8FAFC]/95 shadow-[0_2px_6px_-4px_rgba(15,23,42,0.12)] backdrop-blur">
         <EditorSuperDocRibbon />
       </div>
 
@@ -839,6 +843,15 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 onReady={(inst) => {
                   superDocUiBridgeRef.current?.(inst)
                   scheduleMediaHydration(inst, persistedMedia)
+                  if (
+                    listStyledSectionTitles(template).length > 0 &&
+                    !templateStylesAppliedRef.current
+                  ) {
+                    window.setTimeout(() => {
+                      const ok = applyTemplateStylesToSuperdoc(inst, template)
+                      if (ok) templateStylesAppliedRef.current = true
+                    }, 400)
+                  }
                   window.setTimeout(() => {
                     allowAutosaveRef.current = true
                   }, 1500)

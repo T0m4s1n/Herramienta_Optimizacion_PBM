@@ -46,6 +46,7 @@ class TemplateItemSerializer(serializers.Serializer):
     id = serializers.CharField()
     name = serializers.CharField()
     structureTitles = serializers.ListField(child=serializers.CharField())
+    styleProfile = serializers.JSONField(required=False, allow_null=True)
 
 
 class TemplatesResponseSerializer(serializers.Serializer):

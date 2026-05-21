@@ -4,7 +4,20 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Loader2, Sparkles, FileSearch, ListChecks, Wand2, ArrowRight, RotateCcw, OctagonX, BrainCircuit } from 'lucide-react'
+import {
+  ArrowRight,
+  BrainCircuit,
+  CheckCircle2,
+  Circle,
+  FileSearch,
+  ListChecks,
+  Loader2,
+  OctagonX,
+  RotateCcw,
+  Sparkles,
+  Wand2,
+  XCircle,
+} from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
   cancelPrepareJob,
@@ -17,6 +30,12 @@ import {
   streamPrepareEvents,
 } from '@/lib/projectApi'
 import { getGenerationPreferences } from '@/lib/generationPreferences'
+import { templateHasStyledSections } from '@/lib/editor/documentTemplateStyles'
+import { projectNeedsStylesStep, stylesRoute } from '@/lib/projectStylesFlow'
+import {
+  ProjectCreationStepper,
+  projectCreationStepLabel,
+} from '@/components/project-creation/ProjectCreationStepper'
 import { ApiError } from '@/lib/pbmApi'
 import { PROJECT_BRIEF_SENTINEL, projectHasRequiredBrief } from '@/lib/projectBrief'
 import {
@@ -113,6 +132,54 @@ function ReasoningPanel({ text }: { text: string }) {
   )
 }
 
+function SectionStatusIcon({ status }: { status: SectionStatus['status'] }) {
+  if (status === 'done') {
+    return (
+      <motion.span
+        key="done"
+        initial={{ scale: 0, rotate: -45 }}
+        animate={{ scale: 1, rotate: 0 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+        className="flex shrink-0"
+      >
+        <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden />
+      </motion.span>
+    )
+  }
+  if (status === 'failed') {
+    return (
+      <motion.span
+        key="failed"
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+        className="flex shrink-0"
+      >
+        <XCircle className="h-4 w-4 text-red-500" aria-hidden />
+      </motion.span>
+    )
+  }
+  if (status === 'running') {
+    return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#185ABD]" aria-hidden />
+  }
+  return <Circle className="h-4 w-4 shrink-0 text-slate-300" aria-hidden />
+}
+
+function sectionStatusLabel(sec: SectionStatus): string {
+  switch (sec.status) {
+    case 'pending':
+      return 'En cola'
+    case 'running':
+      return 'Generando…'
+    case 'done':
+      return sec.words > 0 ? `${sec.words} palabras` : 'Lista'
+    case 'failed':
+      return 'No se pudo generar'
+    default:
+      return ''
+  }
+}
+
 function SectionsPanel({
   statuses,
   completed,
@@ -122,22 +189,9 @@ function SectionsPanel({
   completed: number
   total: number
 }) {
-  const visible = useMemo(() => {
-    const running = statuses.filter((s) => s.status === 'running')
-    const done = statuses.filter((s) => s.status === 'done')
-    const pending = statuses.filter((s) => s.status === 'pending')
-    const lastDone = done.slice(-1)
-    const nextPending = pending.slice(0, Math.max(0, 3 - running.length))
-    const items = [...lastDone, ...running, ...nextPending]
-    const seen = new Set<string>()
-    return items.filter((s) => {
-      if (seen.has(s.title)) return false
-      seen.add(s.title)
-      return true
-    })
-  }, [statuses])
-
+  const progressPct = total > 0 ? Math.round((completed / total) * 100) : 0
   const allDone = completed === total && total > 0
+  const hasFailed = statuses.some((s) => s.status === 'failed')
 
   return (
     <motion.div
@@ -147,56 +201,103 @@ function SectionsPanel({
       transition={{ duration: 0.35, ease: 'easeOut' }}
       className="mt-3 overflow-hidden rounded-lg border border-[#E1DFDD] bg-[#FAFAFA] p-3"
     >
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-        Secciones — {completed}/{total}{allDone ? ' ✓' : ''}
-      </p>
-      <ul className="space-y-0.5">
-        <AnimatePresence mode="popLayout">
-          {visible.map((sec) => (
-            <motion.li
-              key={sec.title}
-              layout
-              initial={{ opacity: 0, x: -8 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 8 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-              className="flex items-center gap-2.5 py-1 text-sm"
-            >
-              <span
-                className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                  sec.status === 'done'
-                    ? 'bg-emerald-500'
-                    : sec.status === 'running'
-                      ? 'bg-amber-400 animate-pulse'
-                      : 'bg-slate-300'
-                }`}
-              />
-              <span
-                className={`flex-1 truncate ${
-                  sec.status === 'done'
-                    ? 'text-slate-500'
-                    : sec.status === 'running'
-                      ? 'text-slate-800 font-medium'
-                      : 'text-slate-400'
+      <motion.div
+        className="mb-2 flex items-center justify-between gap-2"
+        layout
+      >
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          Secciones
+        </p>
+        <span
+          className={`text-[11px] font-semibold tabular-nums ${
+            allDone ? 'text-emerald-600' : hasFailed ? 'text-red-600' : 'text-slate-500'
+          }`}
+        >
+          {completed}/{total}
+        </span>
+      </motion.div>
+
+      <div className="mb-3 h-1 overflow-hidden rounded-full bg-slate-200/90">
+        <motion.div
+          className={`h-full rounded-full ${
+            hasFailed ? 'bg-red-400' : 'bg-gradient-to-r from-[#185ABD] to-emerald-500'
+          }`}
+          initial={{ width: 0 }}
+          animate={{ width: `${progressPct}%` }}
+          transition={{ duration: 0.4, ease: 'easeOut' }}
+        />
+      </div>
+
+      <ul className="max-h-[min(280px,40vh)] space-y-0.5 overflow-y-auto pr-0.5">
+        <AnimatePresence mode="popLayout" initial={false}>
+          {statuses.map((sec) => {
+            const label = sectionStatusLabel(sec)
+            const title = sec.title.replace(/^#{1,6}\s*/, '')
+            return (
+              <motion.li
+                key={sec.title}
+                layout
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.22, ease: 'easeOut' }}
+                className={`flex items-center gap-2.5 rounded-md px-1 py-1.5 text-sm ${
+                  sec.status === 'running' ? 'bg-white/80 ring-1 ring-[#185ABD]/15' : ''
                 }`}
               >
-                {sec.title.replace(/^#{1,6}\s*/, '')}
-              </span>
-              {sec.status === 'running' && sec.words === 0 && (
-                <span className="shrink-0 text-xs italic text-amber-500">pensando…</span>
-              )}
-              {sec.status === 'running' && sec.words > 0 && (
-                <span className="shrink-0 tabular-nums text-xs text-amber-600">
-                  {sec.words} palabras
+                <SectionStatusIcon status={sec.status} />
+                <span
+                  className={`min-w-0 flex-1 truncate ${
+                    sec.status === 'done'
+                      ? 'text-slate-500'
+                      : sec.status === 'running'
+                        ? 'font-medium text-slate-800'
+                        : sec.status === 'failed'
+                          ? 'text-red-700'
+                          : 'text-slate-400'
+                  }`}
+                >
+                  {title}
                 </span>
-              )}
-              {sec.status === 'done' && (
-                <span className="shrink-0 tabular-nums text-xs text-emerald-600/70">
-                  {sec.words} palabras
-                </span>
-              )}
-            </motion.li>
-          ))}
+                <motion.span
+                  key={`${sec.status}-${label}`}
+                  initial={{ opacity: 0, x: 4 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  className={`shrink-0 text-xs ${
+                    sec.status === 'done'
+                      ? 'tabular-nums text-emerald-600/80'
+                      : sec.status === 'running'
+                        ? 'font-medium text-[#185ABD]'
+                        : sec.status === 'failed'
+                          ? 'font-medium text-red-600'
+                          : 'text-slate-400'
+                  }`}
+                >
+                  {sec.status === 'running' ? (
+                    <span className="inline-flex items-center gap-1">
+                      {label}
+                      <span className="inline-flex gap-px" aria-hidden>
+                        {[0, 1, 2].map((dot) => (
+                          <motion.span
+                            key={dot}
+                            className="h-1 w-1 rounded-full bg-[#185ABD]/70"
+                            animate={{ opacity: [0.25, 1, 0.25] }}
+                            transition={{
+                              duration: 1,
+                              repeat: Infinity,
+                              delay: dot * 0.18,
+                            }}
+                          />
+                        ))}
+                      </span>
+                    </span>
+                  ) : (
+                    label
+                  )}
+                </motion.span>
+              </motion.li>
+            )
+          })}
         </AnimatePresence>
       </ul>
     </motion.div>
@@ -230,6 +331,7 @@ export default function PreparandoProyectoPage() {
 
   const [booting, setBooting] = useState(true)
   const [projectName, setProjectName] = useState('')
+  const [projectTemplate, setProjectTemplate] = useState('thesis')
   const [showIntro, setShowIntro] = useState(false)
   const [slide, setSlide] = useState(0)
   const [progress, setProgress] = useState(0)
@@ -562,7 +664,7 @@ export default function PreparandoProyectoPage() {
       const section = sectionsForGeneration[i]
       const existing = section.body.trim()
 
-      updateSection(i, { status: 'running', words: countWords(section.body) })
+      updateSection(i, { status: 'running', words: 0 })
       const startMsg = `Generando ${i + 1}/${sectionsForGeneration.length}: ${section.title}`
       setStatusMessage(startMsg)
       sectionsStartedCounter += 1
@@ -614,12 +716,8 @@ export default function PreparandoProyectoPage() {
               timeoutMs: sectionRequestTimeoutMs,
             },
             {
-              onEvent: (event, payload) => {
+              onEvent: () => {
                 if (cancelledByErrorRef.current) return
-                if (event === 'message_delta' && typeof payload.response === 'string') {
-                  const w = countWords(payload.response)
-                  updateSection(i, { words: w })
-                }
               },
             }
           )
@@ -657,6 +755,8 @@ export default function PreparandoProyectoPage() {
           if (!retryable || attempt === fallbackChain.length - 1) break
         }
       }
+      updateSection(i, { status: 'failed', words: 0 })
+      sectionsStartedCounter = Math.max(0, sectionsStartedCounter - 1)
       throw lastError ??
         new ApiError(`No se pudo generar la sección "${section.title}".`, 'UNKNOWN', 502)
     }
@@ -780,7 +880,12 @@ export default function PreparandoProyectoPage() {
           return
         }
       }
+      if (projectNeedsStylesStep(projectId, project.template)) {
+        router.replace(stylesRoute(projectId))
+        return
+      }
       setProjectName(project.name)
+      setProjectTemplate(project.template)
       setBooting(false)
     }
     void load()
@@ -1042,8 +1147,15 @@ export default function PreparandoProyectoPage() {
         <div className="absolute -right-20 top-16 h-64 w-64 rounded-full bg-sky-300/15 blur-3xl" />
       </div>
       <div className="relative z-10 mx-auto max-w-3xl">
+        <ProjectCreationStepper
+          current="generacion"
+          showStylesStep={templateHasStyledSections(projectTemplate)}
+          className="mb-3"
+        />
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#605E5C]">
-          Proyecto: {projectName || 'Sin título'}
+          {projectCreationStepLabel('generacion', templateHasStyledSections(projectTemplate))}
+          {' · '}
+          {projectName || 'Sin título'}
         </p>
         <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
