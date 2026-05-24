@@ -1,0 +1,324 @@
+Creating test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+Found 261 test(s).
+Operations to perform:
+  Synchronize unmigrated apps: corsheaders, drf_spectacular, messages, rest_framework, staticfiles
+  Apply all migrations: accounts, admin, auth, contenttypes, projects, sessions
+Synchronizing apps without migrations:
+  Creating tables...
+    Running deferred SQL...
+Running migrations:
+  Applying contenttypes.0001_initial... OK
+  Applying auth.0001_initial... OK
+  Applying accounts.0001_initial... OK
+  Applying accounts.0002_alter_user_managers... OK
+  Applying accounts.0003_user_auth_origin_user_github_linked_and_more... OK
+  Applying accounts.0004_account_link_token... OK
+  Applying accounts.0005_user_github_login... OK
+  Applying admin.0001_initial... OK
+  Applying admin.0002_logentry_remove_auto_add... OK
+  Applying admin.0003_logentry_add_action_flag_choices... OK
+  Applying contenttypes.0002_remove_content_type_name... OK
+  Applying auth.0002_alter_permission_name_max_length... OK
+  Applying auth.0003_alter_user_email_max_length... OK
+  Applying auth.0004_alter_user_username_opts... OK
+  Applying auth.0005_alter_user_last_login_null... OK
+  Applying auth.0006_require_contenttypes_0002... OK
+  Applying auth.0007_alter_validators_add_error_messages... OK
+  Applying auth.0008_alter_user_username_max_length... OK
+  Applying auth.0009_alter_user_last_name_max_length... OK
+  Applying auth.0010_alter_group_name_max_length... OK
+  Applying auth.0011_update_proxy_permissions... OK
+  Applying auth.0012_alter_user_first_name_max_length... OK
+  Applying projects.0001_initial... OK
+  Applying projects.0002_ai_requirements... OK
+  Applying projects.0003_alter_requirementattachment_file... OK
+  Applying projects.0004_add_reasoning_effort_fields... OK
+  Applying projects.0005_alter_project_template... OK
+  Applying projects.0006_user_document_template_and_project_template... OK
+  Applying projects.0007_projectsection_position... OK
+  Applying projects.0008_projectasset... OK
+  Applying projects.0009_add_thinking_phase_and_reasoning_text... OK
+  Applying projects.0010_editor_superdoc_fields... OK
+  Applying projects.0011_project_saved_citations... OK
+  Applying sessions.0001_initial... OK
+System check identified no issues (0 silenced).
+test_auth_empty_token (accounts.tests.test_api.AccountsApiTestCase.test_auth_empty_token) ... /opt/anaconda3/lib/python3.13/site-packages/django/core/handlers/base.py:61: UserWarning: No directory at: /Users/t0m4s1n/Documents/tesis/word2/backend/staticfiles/
+  mw_instance = middleware(adapted_handler)
+ok
+test_auth_invalid_token (accounts.tests.test_api.AccountsApiTestCase.test_auth_invalid_token) ... ok
+test_auth_wrong_scheme (accounts.tests.test_api.AccountsApiTestCase.test_auth_wrong_scheme) ... ok
+test_change_password_ok_and_login_with_new_password (accounts.tests.test_api.AccountsApiTestCase.test_change_password_ok_and_login_with_new_password) ... ok
+test_change_password_same_password (accounts.tests.test_api.AccountsApiTestCase.test_change_password_same_password) ... ok
+test_change_password_validation_error (accounts.tests.test_api.AccountsApiTestCase.test_change_password_validation_error) ... ok
+test_change_password_wrong_current (accounts.tests.test_api.AccountsApiTestCase.test_change_password_wrong_current) ... ok
+test_delete_account_bad_confirm (accounts.tests.test_api.AccountsApiTestCase.test_delete_account_bad_confirm) ... ok
+test_delete_account_deletes_projects (accounts.tests.test_api.AccountsApiTestCase.test_delete_account_deletes_projects) ... ok
+test_link_initiate_and_complete (accounts.tests.test_api.AccountsApiTestCase.test_link_initiate_and_complete) ... ok
+test_login_invalid_credentials (accounts.tests.test_api.AccountsApiTestCase.test_login_invalid_credentials) ... ok
+test_login_oauth_only_conflict (accounts.tests.test_api.AccountsApiTestCase.test_login_oauth_only_conflict) ... ok
+test_login_ok (accounts.tests.test_api.AccountsApiTestCase.test_login_ok) ... ok
+test_login_unknown_email (accounts.tests.test_api.AccountsApiTestCase.test_login_unknown_email) ... ok
+test_login_validation_error (accounts.tests.test_api.AccountsApiTestCase.test_login_validation_error) ... ok
+test_logout_ok (accounts.tests.test_api.AccountsApiTestCase.test_logout_ok) ... ok
+test_me_ok (accounts.tests.test_api.AccountsApiTestCase.test_me_ok) ... ok
+test_me_unauthorized (accounts.tests.test_api.AccountsApiTestCase.test_me_unauthorized) ... ok
+test_oauth_exchange_github_ok (accounts.tests.test_api.AccountsApiTestCase.test_oauth_exchange_github_ok) ... ok
+test_oauth_exchange_google_ok (accounts.tests.test_api.AccountsApiTestCase.test_oauth_exchange_google_ok) ... ok
+test_oauth_exchange_invalid_redirect (accounts.tests.test_api.AccountsApiTestCase.test_oauth_exchange_invalid_redirect) ... ok
+test_password_reset_consume_invalid (accounts.tests.test_api.AccountsApiTestCase.test_password_reset_consume_invalid) ... ok
+test_password_reset_flow_ok (accounts.tests.test_api.AccountsApiTestCase.test_password_reset_flow_ok) ... ok
+test_password_reset_request_validation_error (accounts.tests.test_api.AccountsApiTestCase.test_password_reset_request_validation_error) ... ok
+test_password_reset_validate_invalid (accounts.tests.test_api.AccountsApiTestCase.test_password_reset_validate_invalid) ... ok
+test_preferences_get_and_patch (accounts.tests.test_api.AccountsApiTestCase.test_preferences_get_and_patch) ... ok
+test_preferences_patch_validation_error (accounts.tests.test_api.AccountsApiTestCase.test_preferences_patch_validation_error) ... ok
+test_register_duplicate_email (accounts.tests.test_api.AccountsApiTestCase.test_register_duplicate_email) ... ok
+test_register_ok (accounts.tests.test_api.AccountsApiTestCase.test_register_ok) ... ok
+test_register_validation_error (accounts.tests.test_api.AccountsApiTestCase.test_register_validation_error) ... ok
+test_social_account_can_link_second_provider (accounts.tests.test_api.AccountsApiTestCase.test_social_account_can_link_second_provider) ... ok
+test_social_login_github_ok_existing_user (accounts.tests.test_api.AccountsApiTestCase.test_social_login_github_ok_existing_user) ... ok
+test_social_login_google_bad_token (accounts.tests.test_api.AccountsApiTestCase.test_social_login_google_bad_token) ... ok
+test_social_login_google_not_enabled (accounts.tests.test_api.AccountsApiTestCase.test_social_login_google_not_enabled) ... ok
+test_social_login_google_ok_creates_user (accounts.tests.test_api.AccountsApiTestCase.test_social_login_google_ok_creates_user) ... ok
+test_social_login_validation_error (accounts.tests.test_api.AccountsApiTestCase.test_social_login_validation_error) ... ok
+test_update_profile_email_locked_for_social_origin (accounts.tests.test_api.AccountsApiTestCase.test_update_profile_email_locked_for_social_origin) ... ok
+test_update_profile_email_taken (accounts.tests.test_api.AccountsApiTestCase.test_update_profile_email_taken) ... ok
+test_update_profile_email_updates_owner_email_in_projects (accounts.tests.test_api.AccountsApiTestCase.test_update_profile_email_updates_owner_email_in_projects) ... ok
+test_update_profile_ok (accounts.tests.test_api.AccountsApiTestCase.test_update_profile_ok) ... ok
+test_authenticate_header (accounts.tests.test_authentication.BearerSessionAuthenticationTestCase.test_authenticate_header) ... ok
+test_bearer_empty_token_returns_none (accounts.tests.test_authentication.BearerSessionAuthenticationTestCase.test_bearer_empty_token_returns_none) ... ok
+test_expired_session_deleted_and_raises (accounts.tests.test_authentication.BearerSessionAuthenticationTestCase.test_expired_session_deleted_and_raises) ... ok
+test_invalid_session_raises (accounts.tests.test_authentication.BearerSessionAuthenticationTestCase.test_invalid_session_raises) ... ok
+test_no_authorization_returns_none (accounts.tests.test_authentication.BearerSessionAuthenticationTestCase.test_no_authorization_returns_none) ... ok
+test_non_bearer_prefix_returns_none (accounts.tests.test_authentication.BearerSessionAuthenticationTestCase.test_non_bearer_prefix_returns_none) ... ok
+test_valid_session_returns_user_and_session (accounts.tests.test_authentication.BearerSessionAuthenticationTestCase.test_valid_session_returns_user_and_session) ... ok
+test_authentication_failed (accounts.tests.test_exceptions.ApiExceptionHandlerTestCase.test_authentication_failed) ... ok
+test_default_delegates_to_drf_handler (accounts.tests.test_exceptions.ApiExceptionHandlerTestCase.test_default_delegates_to_drf_handler) ... ok
+test_not_authenticated (accounts.tests.test_exceptions.ApiExceptionHandlerTestCase.test_not_authenticated) ... ok
+test_not_found (accounts.tests.test_exceptions.ApiExceptionHandlerTestCase.test_not_found) ... ok
+test_validation_error (accounts.tests.test_exceptions.ApiExceptionHandlerTestCase.test_validation_error) ... ok
+test_create_superuser_flags (accounts.tests.test_managers.UserManagerTestCase.test_create_superuser_flags) ... ok
+test_create_user_normalizes_email_lowercase (accounts.tests.test_managers.UserManagerTestCase.test_create_user_normalizes_email_lowercase) ... ok
+test_create_user_requires_email (accounts.tests.test_managers.UserManagerTestCase.test_create_user_requires_email) ... ok
+test_create_user_without_password_is_unusable (accounts.tests.test_managers.UserManagerTestCase.test_create_user_without_password_is_unusable) ... ok
+test_ai_document_selection_context_not_object (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_document_selection_context_not_object) ... ok
+test_ai_document_selection_custom_without_instruction (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_document_selection_custom_without_instruction) ... ok
+test_ai_document_selection_empty_replacement (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_document_selection_empty_replacement) ... ok
+test_ai_document_selection_empty_selected_text (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_document_selection_empty_selected_text) ... ok
+test_ai_document_selection_endpoint (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_document_selection_endpoint) ... ok
+test_ai_document_selection_invalid_action (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_document_selection_invalid_action) ... ok
+test_ai_endpoints_not_found_for_foreign_project (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_endpoints_not_found_for_foreign_project) ... ok
+test_ai_inline_edit_stream_custom_action (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_custom_action) ... ok
+test_ai_inline_edit_stream_empty_response (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_empty_response) ... ok
+test_ai_inline_edit_stream_insert_mode_falls_back_to_chat_on_fim_unavailable (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_insert_mode_falls_back_to_chat_on_fim_unavailable)
+Si el proveedor no expone /beta/completions, FIM lanza AI_FIM_UNAVAILABLE y la vista ... ok
+test_ai_inline_edit_stream_insert_mode_uses_fim (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_insert_mode_uses_fim)
+mode='insert' rutea a FIM en vez de chat. FIM tiene TTFT más bajo (~30–50%) porque ... ok
+test_ai_inline_edit_stream_invalid_mode (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_invalid_mode) ... ok
+test_ai_inline_edit_stream_provider_error (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_provider_error) ... ok
+test_ai_inline_edit_stream_replace_mode_keeps_chat (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_replace_mode_keeps_chat)
+mode='replace' (default) sigue usando chat porque las quick actions necesitan ... ok
+test_ai_inline_edit_stream_success (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_success)
+Endpoint nuevo SSE para edits rápidos: sin AIMessage en DB, streaming chunks. ... ok
+test_ai_inline_edit_stream_validation (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_stream_validation) ... ok
+test_ai_inline_edit_unauthorized_project (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_inline_edit_unauthorized_project) ... ok
+test_ai_messages_accepts_reasoning_effort_payload (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_accepts_reasoning_effort_payload) ... ok
+test_ai_messages_async_returns_accepted_with_message_shape (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_async_returns_accepted_with_message_shape) ... ok
+test_ai_messages_list_ok (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_list_ok) ... ok
+test_ai_messages_post_empty_prompt (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_post_empty_prompt) ... ok
+test_ai_messages_post_invalid_scope_mode (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_post_invalid_scope_mode) ... ok
+test_ai_messages_rejects_invalid_reasoning_effort (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_rejects_invalid_reasoning_effort) ... ok
+test_ai_messages_rejects_stream_with_async (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_rejects_stream_with_async) ... ok
+test_ai_messages_selection_validation (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_selection_validation) ... ok
+test_ai_messages_stream_provider_error (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_stream_provider_error) ... ok
+test_ai_messages_stream_retransmits_deltas_and_persists_response (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_stream_retransmits_deltas_and_persists_response) ... ok
+test_ai_messages_sync_accepts_long_prompt (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_sync_accepts_long_prompt) ... ok
+test_ai_messages_sync_success (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_messages_sync_success) ... ok
+test_ai_rate_limit_enforced (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_ai_rate_limit_enforced) ... ok
+test_attachment_content_endpoint (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_attachment_content_endpoint) ... ok
+test_attachment_content_invalid_max_chars (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_attachment_content_invalid_max_chars) ... ok
+test_attachment_content_invalid_mode (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_attachment_content_invalid_mode) ... ok
+test_attachment_delete_not_found (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_attachment_delete_not_found) ... ok
+test_attachment_post_file_too_large (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_attachment_post_file_too_large) ... ok
+test_attachment_post_missing_file (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_attachment_post_missing_file) ... ok
+test_attachment_post_unsupported_media (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_attachment_post_unsupported_media) ... ok
+test_attachments_upload_and_delete (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_attachments_upload_and_delete) ... ok
+test_autofill_merge_overwrite_empty_keeps_nonempty_fields (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_autofill_merge_overwrite_empty_keeps_nonempty_fields) ... ok
+test_autofill_no_valid_attachments (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_autofill_no_valid_attachments) ... ok
+test_autofill_validation_attachment_ids_not_list (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_autofill_validation_attachment_ids_not_list) ... ok
+test_autofill_validation_merge_mode (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_autofill_validation_merge_mode) ... ok
+test_prepare_accepts_reasoning_effort_payload (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_accepts_reasoning_effort_payload) ... ok
+test_prepare_events_snapshot_cancelled (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_events_snapshot_cancelled) ... ok
+test_prepare_events_snapshot_completed (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_events_snapshot_completed) ... ok
+test_prepare_events_snapshot_failed (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_events_snapshot_failed) ... ok
+test_prepare_events_snapshot_job_started (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_events_snapshot_job_started) ... ok
+test_prepare_idempotent_while_active (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_idempotent_while_active) ... ok
+test_prepare_rejects_invalid_reasoning_effort (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_rejects_invalid_reasoning_effort) ... ok
+test_prepare_requires_requirements (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_requires_requirements) ... ok
+test_prepare_status_foreign_project_returns_synthetic_cancelled (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_status_foreign_project_returns_synthetic_cancelled)
+Caso especial de /prepare/status: en vez de 404 (como en otros ... ok
+test_prepare_status_without_job_returns_synthetic_cancelled (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_prepare_status_without_job_returns_synthetic_cancelled)
+Sin un PrepareJob activo, devolvemos un job sintético en estado ... ok
+test_requirements_autofill_endpoint (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_requirements_autofill_endpoint) ... ok
+test_requirements_get_not_found_when_missing (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_requirements_get_not_found_when_missing) ... ok
+test_requirements_put_get_status (projects.tests.test_ai_endpoints.ProjectAIEndpointsTestCase.test_requirements_put_get_status) ... ok
+test_enqueue_starts_thread (projects.tests.test_ai_messages_unit.EnqueueAiMessageTestCase.test_enqueue_starts_thread) ... ok
+test_run_ai_provider_error (projects.tests.test_ai_messages_unit.RunAiMessageTestCase.test_run_ai_provider_error) ... ok
+test_run_base_exception_sets_timeout_code (projects.tests.test_ai_messages_unit.RunAiMessageTestCase.test_run_base_exception_sets_timeout_code) ... ok
+test_run_generic_exception (projects.tests.test_ai_messages_unit.RunAiMessageTestCase.test_run_generic_exception) ... ok
+test_run_missing_message_returns_early (projects.tests.test_ai_messages_unit.RunAiMessageTestCase.test_run_missing_message_returns_early) ... ok
+test_run_success_with_reasoning (projects.tests.test_ai_messages_unit.RunAiMessageTestCase.test_run_success_with_reasoning) ... ok
+test_run_success_without_reasoning (projects.tests.test_ai_messages_unit.RunAiMessageTestCase.test_run_success_without_reasoning) ... ok
+test_document_scope_prompt (projects.tests.test_ai_messages_unit.UserPromptForMessageTestCase.test_document_scope_prompt) ... ok
+test_selection_scope_prompt (projects.tests.test_ai_messages_unit.UserPromptForMessageTestCase.test_selection_scope_prompt) ... ok
+test_serialize_attachment_builds_absolute_url (projects.tests.test_ai_views_helpers.SerializeRequirementsTestCase.test_serialize_attachment_builds_absolute_url) ... ok
+test_serialize_requirements_shape (projects.tests.test_ai_views_helpers.SerializeRequirementsTestCase.test_serialize_requirements_shape) ... ok
+test_create_project_blank_has_default_section (projects.tests.test_api.ProjectsApiTestCase.test_create_project_blank_has_default_section) ... ok
+test_create_project_invalid_template (projects.tests.test_api.ProjectsApiTestCase.test_create_project_invalid_template) ... ok
+test_create_project_ok (projects.tests.test_api.ProjectsApiTestCase.test_create_project_ok) ... ok
+test_create_project_thesis_creates_expected_sections (projects.tests.test_api.ProjectsApiTestCase.test_create_project_thesis_creates_expected_sections) ... ok
+test_create_project_validation_error (projects.tests.test_api.ProjectsApiTestCase.test_create_project_validation_error) ... ok
+test_get_update_delete_project_flow (projects.tests.test_api.ProjectsApiTestCase.test_get_update_delete_project_flow) ... ok
+test_health_ok (projects.tests.test_api.ProjectsApiTestCase.test_health_ok) ... ok
+test_list_projects_empty (projects.tests.test_api.ProjectsApiTestCase.test_list_projects_empty) ... ok
+test_patch_saved_citations (projects.tests.test_api.ProjectsApiTestCase.test_patch_saved_citations)
+Biblioteca APA serializada en PATCH/GET. ... ok
+test_patch_saved_citations_invalid (projects.tests.test_api.ProjectsApiTestCase.test_patch_saved_citations_invalid) ... ok
+test_patch_sections_preserves_client_order (projects.tests.test_api.ProjectsApiTestCase.test_patch_sections_preserves_client_order)
+El orden del array enviado en PATCH se persiste y se devuelve igual. ... ok
+test_projects_requires_auth (projects.tests.test_api.ProjectsApiTestCase.test_projects_requires_auth) ... ok
+test_templates_ok (projects.tests.test_api.ProjectsApiTestCase.test_templates_ok) ... ok
+test_thesis_section_order_survives_get_after_create (projects.tests.test_api.ProjectsApiTestCase.test_thesis_section_order_survives_get_after_create)
+PORTADA siempre primero, sin importar el UUID generado. ... ok
+test_update_project_invalid_sections_payload (projects.tests.test_api.ProjectsApiTestCase.test_update_project_invalid_sections_payload) ... ok
+test_update_project_invalid_status (projects.tests.test_api.ProjectsApiTestCase.test_update_project_invalid_status) ... ok
+test_update_project_invalid_template (projects.tests.test_api.ProjectsApiTestCase.test_update_project_invalid_template) ... ok
+test_user_templates_crud_and_project_with_ref (projects.tests.test_api.ProjectsApiTestCase.test_user_templates_crud_and_project_with_ref) ... ok
+test_delete_removes_asset (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_delete_removes_asset) ... ok
+test_list_returns_assets_of_project (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_list_returns_assets_of_project) ... ok
+test_raw_endpoint_redirects_without_auth (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_raw_endpoint_redirects_without_auth)
+`/raw` no requiere auth — la URL es secreta por el UUID v4. ... ok
+test_raw_endpoint_returns_404_for_missing_asset (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_raw_endpoint_returns_404_for_missing_asset) ... ok
+test_upload_happy_path_returns_proxy_url (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_upload_happy_path_returns_proxy_url) ... ok
+test_upload_rejects_empty_file (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_upload_rejects_empty_file) ... ok
+test_upload_rejects_unsupported_mime (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_upload_rejects_unsupported_mime) ... ok
+test_upload_requires_authentication (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_upload_requires_authentication) ... ok
+test_upload_to_foreign_project_returns_404 (projects.tests.test_assets.ProjectAssetEndpointsTestCase.test_upload_to_foreign_project_returns_404)
+Usuario B no puede subir assets a un proyecto del usuario A. ... ok
+test_blocks_to_markdown_paragraphs_and_heading (projects.tests.test_document_blocks.DocumentBlocksTestCase.test_blocks_to_markdown_paragraphs_and_heading) ... ok
+test_section_payload_fallback_markdown (projects.tests.test_document_blocks.DocumentBlocksTestCase.test_section_payload_fallback_markdown) ... ok
+test_section_payload_prefers_content_blocks (projects.tests.test_document_blocks.DocumentBlocksTestCase.test_section_payload_prefers_content_blocks) ... ok
+test_download_requires_auth (projects.tests.test_docx_export.ProjectDocxExportApiTests.test_download_requires_auth) ... ok
+test_export_docx_returns_url (projects.tests.test_docx_export.ProjectDocxExportApiTests.test_export_docx_returns_url) ... ok
+test_export_rejects_wrong_mime (projects.tests.test_docx_export.ProjectDocxExportApiTests.test_export_rejects_wrong_mime) ... ok
+test_patch_editor_document_pm_rebuilds_content (projects.tests.test_editor_pm_patch.ProjectEditorPmPatchTests.test_patch_editor_document_pm_rebuilds_content) ... ok
+test_with_details (projects.tests.test_misc_units.ErrorResponseTestCase.test_with_details) ... ok
+test_without_details (projects.tests.test_misc_units.ErrorResponseTestCase.test_without_details) ... ok
+test_render_returns_empty_bytes (projects.tests.test_misc_units.EventStreamRendererTestCase.test_render_returns_empty_bytes) ... ok
+test_returns_none_for_missing_id (projects.tests.test_misc_units.GetProjectForUserTestCase.test_returns_none_for_missing_id) ... ok
+test_returns_none_for_other_user (projects.tests.test_misc_units.GetProjectForUserTestCase.test_returns_none_for_other_user) ... ok
+test_empty (projects.tests.test_pm_plaintext.PmPlaintextTests.test_empty) ... ok
+test_extracts_text_nodes (projects.tests.test_pm_plaintext.PmPlaintextTests.test_extracts_text_nodes) ... ok
+test_applies_draft_to_first_section_and_sets_ready (projects.tests.test_prepare_jobs.ApplyDraftTestCase.test_applies_draft_to_first_section_and_sets_ready) ... ok
+test_apply_draft_splits_h2_across_sections (projects.tests.test_prepare_jobs.ApplyDraftTestCase.test_apply_draft_splits_h2_across_sections) ... ok
+test_no_sections_noop (projects.tests.test_prepare_jobs.ApplyDraftTestCase.test_no_sections_noop) ... ok
+test_split_markdown_aligns_h2_blocks_to_positions (projects.tests.test_prepare_jobs.ApplyDraftTestCase.test_split_markdown_aligns_h2_blocks_to_positions) ... ok
+test_enqueue_starts_daemon_thread (projects.tests.test_prepare_jobs.EnqueuePrepareJobTestCase.test_enqueue_starts_daemon_thread) ... ok
+test_run_prepare_job_ai_provider_error (projects.tests.test_prepare_jobs.RunPrepareJobTestCase.test_run_prepare_job_ai_provider_error) ... ok
+test_run_prepare_job_empty_stream_fails (projects.tests.test_prepare_jobs.RunPrepareJobTestCase.test_run_prepare_job_empty_stream_fails) ... ok
+test_run_prepare_job_generic_exception (projects.tests.test_prepare_jobs.RunPrepareJobTestCase.test_run_prepare_job_generic_exception) ... ok
+test_run_prepare_job_missing_job_returns_early (projects.tests.test_prepare_jobs.RunPrepareJobTestCase.test_run_prepare_job_missing_job_returns_early) ... ok
+test_run_prepare_job_success (projects.tests.test_prepare_jobs.RunPrepareJobTestCase.test_run_prepare_job_success) ... ok
+test_run_prepare_job_with_tool_calls (projects.tests.test_prepare_jobs.RunPrepareJobTestCase.test_run_prepare_job_with_tool_calls) ... ok
+test_negative_progress_clamped_to_zero (projects.tests.test_prepare_jobs.SetJobStateTestCase.test_negative_progress_clamped_to_zero) ... ok
+test_no_updates_when_all_none (projects.tests.test_prepare_jobs.SetJobStateTestCase.test_no_updates_when_all_none) ... ok
+test_updates_all_fields (projects.tests.test_prepare_jobs.SetJobStateTestCase.test_updates_all_fields) ... ok
+test_prompt_with_requirements_and_attachments (projects.tests.test_prepare_jobs.UserPromptForPrepareTestCase.test_prompt_with_requirements_and_attachments) ... ok
+test_prompt_without_requirements (projects.tests.test_prepare_jobs.UserPromptForPrepareTestCase.test_prompt_without_requirements) ... ok
+test_exceeds_limit (projects.tests.test_rate_limit.RateLimitTestCase.test_exceeds_limit) ... ok
+test_first_request_allowed (projects.tests.test_rate_limit.RateLimitTestCase.test_first_request_allowed) ... ok
+test_incr_value_error_resets_and_allows (projects.tests.test_rate_limit.RateLimitTestCase.test_incr_value_error_resets_and_allows) ... ok
+test_within_limit (projects.tests.test_rate_limit.RateLimitTestCase.test_within_limit) ... ok
+test_build_autofill_empty_base (projects.tests.test_ai_views_helpers.ClipAndAutofillTestCase.test_build_autofill_empty_base) ... ok
+test_build_autofill_non_empty (projects.tests.test_ai_views_helpers.ClipAndAutofillTestCase.test_build_autofill_non_empty) ... ok
+test_clip_non_positive_limit_returns_full_stripped (projects.tests.test_ai_views_helpers.ClipAndAutofillTestCase.test_clip_non_positive_limit_returns_full_stripped) ... ok
+test_clip_truncates (projects.tests.test_ai_views_helpers.ClipAndAutofillTestCase.test_clip_truncates) ... ok
+test_iso_naive_datetime_becomes_utc_z (projects.tests.test_ai_views_helpers.IsoAndParseTestCase.test_iso_naive_datetime_becomes_utc_z) ... ok
+test_iso_none (projects.tests.test_ai_views_helpers.IsoAndParseTestCase.test_iso_none) ... ok
+test_parse_reasoning_absent (projects.tests.test_ai_views_helpers.IsoAndParseTestCase.test_parse_reasoning_absent) ... ok
+test_parse_reasoning_empty_effort_returns_none (projects.tests.test_ai_views_helpers.IsoAndParseTestCase.test_parse_reasoning_empty_effort_returns_none) ... ok
+test_parse_reasoning_not_object_raises (projects.tests.test_ai_views_helpers.IsoAndParseTestCase.test_parse_reasoning_not_object_raises) ... ok
+test_read_attachment_close_raises_ignored (projects.tests.test_ai_views_helpers.ReadAttachmentTextTestCase.test_read_attachment_close_raises_ignored) ... ok
+test_read_attachment_open_raises_returns_empty (projects.tests.test_ai_views_helpers.ReadAttachmentTextTestCase.test_read_attachment_open_raises_returns_empty) ... ok
+test_status_with_none_requirements (projects.tests.test_ai_views_helpers.RequirementsStatusTestCase.test_status_with_none_requirements) ... ok
+test_does_not_need_real_key_in_tests (projects.tests.test_ai_config.AIConfigTestCase.test_does_not_need_real_key_in_tests) ... ok
+test_invalid_environment (projects.tests.test_ai_config.AIConfigTestCase.test_invalid_environment) ... ok
+test_invalid_prepare_reasoning_effort (projects.tests.test_ai_config.AIConfigTestCase.test_invalid_prepare_reasoning_effort) ... ok
+test_invalid_temperature_range (projects.tests.test_ai_config.AIConfigTestCase.test_invalid_temperature_range) ... ok
+test_load_uses_extended_defaults_for_rate_and_tokens (projects.tests.test_ai_config.AIConfigTestCase.test_load_uses_extended_defaults_for_rate_and_tokens) ... ok
+test_missing_required_raises (projects.tests.test_ai_config.AIConfigTestCase.test_missing_required_raises) ... ok
+test_parse_float_invalid_text (projects.tests.test_ai_config.AIConfigTestCase.test_parse_float_invalid_text) ... ok
+test_parse_int_invalid_text (projects.tests.test_ai_config.AIConfigTestCase.test_parse_int_invalid_text) ... ok
+test_parse_url_empty (projects.tests.test_ai_config.AIConfigTestCase.test_parse_url_empty) ... ok
+test_parse_url_invalid_scheme (projects.tests.test_ai_config.AIConfigTestCase.test_parse_url_invalid_scheme) ... ok
+test_priority_env_over_dotenv_local_over_dotenv (projects.tests.test_ai_config.AIConfigTestCase.test_priority_env_over_dotenv_local_over_dotenv) ... ok
+test_get_ai_config_reload_when_mtimes_change (projects.tests.test_ai_config.GetAIConfigCacheTestCase.test_get_ai_config_reload_when_mtimes_change) ... ok
+test_get_ai_config_returns_cached_when_auto_reload_false (projects.tests.test_ai_config.GetAIConfigCacheTestCase.test_get_ai_config_returns_cached_when_auto_reload_false) ... ok
+test_endpoint_for_chat_completions_appends_path_for_base_url (projects.tests.test_ai_provider.AIProviderTestCase.test_endpoint_for_chat_completions_appends_path_for_base_url) ... ok
+test_reasoning_completion_maps_system_exit_to_timeout_error (projects.tests.test_ai_provider.AIProviderTestCase.test_reasoning_completion_maps_system_exit_to_timeout_error) ... ok
+test_reasoning_completion_uses_deepseek_chat_payload (projects.tests.test_ai_provider.AIProviderTestCase.test_reasoning_completion_uses_deepseek_chat_payload) ... ok
+test_chat_http_error (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_http_error) ... ok
+test_chat_invalid_json_returns_raw (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_invalid_json_returns_raw) ... ok
+test_chat_non_string_content_falls_back_to_raw (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_non_string_content_falls_back_to_raw) ... ok
+test_chat_socket_timeout (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_socket_timeout) ... ok
+test_chat_success_choices_message (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_success_choices_message) ... ok
+test_chat_success_output_text (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_success_output_text) ... ok
+test_chat_success_text_field (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_success_text_field) ... ok
+test_chat_system_exit_maps_to_timeout (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_system_exit_maps_to_timeout) ... ok
+test_chat_url_error_timeout (projects.tests.test_ai_provider_extra.ChatCompletionTestCase.test_chat_url_error_timeout) ... ok
+test_chat_endpoint_already_completions (projects.tests.test_ai_provider_extra.EndpointHelpersTestCase.test_chat_endpoint_already_completions) ... ok
+test_chat_endpoint_plain_base (projects.tests.test_ai_provider_extra.EndpointHelpersTestCase.test_chat_endpoint_plain_base) ... ok
+test_chat_endpoint_v1_suffix (projects.tests.test_ai_provider_extra.EndpointHelpersTestCase.test_chat_endpoint_v1_suffix) ... ok
+test_responses_endpoint_variants (projects.tests.test_ai_provider_extra.EndpointHelpersTestCase.test_responses_endpoint_variants) ... ok
+test_choices_not_list (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_choices_not_list) ... ok
+test_content_list_missing_text (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_content_list_missing_text) ... ok
+test_content_list_skips_non_dict (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_content_list_skips_non_dict) ... ok
+test_content_list_with_text (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_content_list_with_text) ... ok
+test_content_string (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_content_string) ... ok
+test_delta_not_dict (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_delta_not_dict) ... ok
+test_empty_choices (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_empty_choices) ... ok
+test_first_choice_not_dict (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_first_choice_not_dict) ... ok
+test_no_choices (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_no_choices) ... ok
+test_reasoning_content (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_reasoning_content) ... ok
+test_reasoning_content_priority_over_empty_content (projects.tests.test_ai_provider_extra.ExtractStreamDeltaTestCase.test_reasoning_content_priority_over_empty_content) ... ok
+test_already_beta (projects.tests.test_ai_provider_extra.FimEndpointHelpersTestCase.test_already_beta) ... ok
+test_already_completions (projects.tests.test_ai_provider_extra.FimEndpointHelpersTestCase.test_already_completions) ... ok
+test_chat_completions_swap (projects.tests.test_ai_provider_extra.FimEndpointHelpersTestCase.test_chat_completions_swap) ... ok
+test_plain_host (projects.tests.test_ai_provider_extra.FimEndpointHelpersTestCase.test_plain_host) ... ok
+test_v1_swap (projects.tests.test_ai_provider_extra.FimEndpointHelpersTestCase.test_v1_swap) ... ok
+test_empty_choices (projects.tests.test_ai_provider_extra.FimStreamDeltaTestCase.test_empty_choices) ... ok
+test_falls_back_to_delta_content (projects.tests.test_ai_provider_extra.FimStreamDeltaTestCase.test_falls_back_to_delta_content) ... ok
+test_no_choices (projects.tests.test_ai_provider_extra.FimStreamDeltaTestCase.test_no_choices) ... ok
+test_text_field (projects.tests.test_ai_provider_extra.FimStreamDeltaTestCase.test_text_field) ... ok
+test_fim_404_raises_fim_unavailable (projects.tests.test_ai_provider_extra.FimStreamTestCase.test_fim_404_raises_fim_unavailable) ... ok
+test_fim_500_raises_generic_provider_error (projects.tests.test_ai_provider_extra.FimStreamTestCase.test_fim_500_raises_generic_provider_error) ... ok
+test_fim_caps_max_tokens_at_4096 (projects.tests.test_ai_provider_extra.FimStreamTestCase.test_fim_caps_max_tokens_at_4096) ... ok
+test_fim_stream_yields_deltas_and_uses_completions_endpoint (projects.tests.test_ai_provider_extra.FimStreamTestCase.test_fim_stream_yields_deltas_and_uses_completions_endpoint) ... ok
+test_fim_timeout_branches (projects.tests.test_ai_provider_extra.FimStreamTestCase.test_fim_timeout_branches) ... ok
+test_reasoning_empty_choices_falls_back (projects.tests.test_ai_provider_extra.ReasoningCompletionTestCase.test_reasoning_empty_choices_falls_back) ... ok
+test_reasoning_http_error (projects.tests.test_ai_provider_extra.ReasoningCompletionTestCase.test_reasoning_http_error) ... ok
+test_reasoning_invalid_json (projects.tests.test_ai_provider_extra.ReasoningCompletionTestCase.test_reasoning_invalid_json) ... ok
+test_reasoning_url_error (projects.tests.test_ai_provider_extra.ReasoningCompletionTestCase.test_reasoning_url_error) ... ok
+test_chat_stream_yields_deltas_and_done (projects.tests.test_ai_provider_extra.StreamCompletionTestCase.test_chat_stream_yields_deltas_and_done) ... ok
+test_reasoning_stream_includes_thinking_payload (projects.tests.test_ai_provider_extra.StreamCompletionTestCase.test_reasoning_stream_includes_thinking_payload) ... ok
+test_stream_event_not_dict_branch (projects.tests.test_ai_provider_extra.StreamCompletionTestCase.test_stream_event_not_dict_branch) ... ok
+test_stream_http_error (projects.tests.test_ai_provider_extra.StreamCompletionTestCase.test_stream_http_error) ... ok
+test_stream_non_dict_event_yields_nothing (projects.tests.test_ai_provider_extra.StreamCompletionTestCase.test_stream_non_dict_event_yields_nothing) ... ok
+test_stream_skips_bad_json_lines (projects.tests.test_ai_provider_extra.StreamCompletionTestCase.test_stream_skips_bad_json_lines) ... ok
+test_stream_system_exit (projects.tests.test_ai_provider_extra.StreamCompletionTestCase.test_stream_system_exit) ... ok
+test_stream_url_error (projects.tests.test_ai_provider_extra.StreamCompletionTestCase.test_stream_url_error) ... ok
+
+----------------------------------------------------------------------
+Ran 261 tests in 12.916s
+
+OK
+Destroying test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...

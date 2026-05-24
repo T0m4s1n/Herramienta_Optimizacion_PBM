@@ -41,13 +41,20 @@ yarn-error.log*
 _env-copy-then-delete.txt
 /backend/db.sqlite3
 
+# uploads y exports locales (incl. test.docx de pruebas manuales/JMeter)
+backend/media/
+**/test.docx
+
+# JMeter: resultados y estadísticas generados en local (conservar en disco, no commitear)
+docs/pruebas/evidencias/jmeter/results_*.jtl
+docs/pruebas/evidencias/jmeter/statistics_*.json
+
 # local backend notes/spec docs (avoid accidental commits)
 BACKEND_API_POINTS*.txt
 BACKEND_API_SSE_ROUTES_ONLY*.txt
 BACKEND_API_FRONT_SYNC*.txt
 
-# Pruebas ISO 29119 — solo local; resultados publicados en GitHub Wiki (no en este repo)
-docs/pruebas/
+# worktrees temporales
 .wiki-worktree/
 
 # vercel

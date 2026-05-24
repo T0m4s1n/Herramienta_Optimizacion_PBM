@@ -1,6 +1,7 @@
 from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from accounts.permissions import Session2FAVerified
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,6 +21,7 @@ from .serializers import (
     TemplatesResponseSerializer,
 )
 from .template_refs import resolve_initial_section_titles, template_ref_is_allowed
+from .document_template_styles import get_template_style_bundle, seed_section_body
 from .templates import TEMPLATES
 
 BUILTIN_TEMPLATE_IDS = frozenset(c[0] for c in Project.TEMPLATE_CHOICES)
@@ -56,12 +58,16 @@ class TemplatesView(APIView):
     def get(self, request):
         items = []
         for template_id, titles in TEMPLATES.items():
-            items.append({"id": template_id, "name": template_id, "structureTitles": titles})
+            item = {"id": template_id, "name": template_id, "structureTitles": titles}
+            style_profile = get_template_style_bundle(template_id)
+            if style_profile is not None:
+                item["styleProfile"] = style_profile
+            items.append(item)
         return Response({"items": items}, status=status.HTTP_200_OK)
 
 
 class ProjectsListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(
         operation_id="projects_list",
@@ -99,9 +105,17 @@ class ProjectsListCreateView(APIView):
             sections = []
             # `position` preserva el orden de la plantilla (p. ej. PORTADA siempre primero).
             for idx, title in enumerate(titles):
+                initial_body = seed_section_body(
+                    template_id=template,
+                    section_title=title,
+                    project_name=name,
+                )
                 sections.append(
                     ProjectSection.objects.create(
-                        project=project, title=title, body="", position=idx
+                        project=project,
+                        title=title,
+                        body=initial_body,
+                        position=idx,
                     )
                 )
             project.content = rebuild_project_content(project, sections, use_pm=False)
@@ -112,7 +126,7 @@ class ProjectsListCreateView(APIView):
 
 
 class ProjectDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     def get_object(self, request, id):
         try:

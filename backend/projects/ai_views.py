@@ -8,6 +8,7 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
+from accounts.permissions import Session2FAVerified
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -27,7 +28,6 @@ from .ai_provider import (
     AIProviderError,
     chat_completion_stream,
     fim_completion_stream,
-    reasoning_completion_stream,
 )
 from .rate_limit import check_rate_limit
 from .renderers import EventStreamRenderer
@@ -231,7 +231,7 @@ def _build_autofill_payload(base_text: str) -> dict:
 
 
 class ProjectRequirementsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_get")
     def get(self, request, id):
@@ -266,7 +266,7 @@ class ProjectRequirementsView(APIView):
 
 
 class ProjectRequirementsStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_status_get")
     def get(self, request, id):
@@ -279,7 +279,7 @@ class ProjectRequirementsStatusView(APIView):
 
 
 class ProjectRequirementsAttachmentsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
     parser_classes = [MultiPartParser, FormParser]
 
     @extend_schema(operation_id="projects_requirements_attachments_post")
@@ -320,7 +320,7 @@ class ProjectRequirementsAttachmentsView(APIView):
 
 
 class ProjectRequirementsAttachmentDeleteView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_attachments_delete")
     def delete(self, request, id, attachmentId):
@@ -342,7 +342,7 @@ class ProjectRequirementsAttachmentDeleteView(APIView):
 
 
 class ProjectRequirementsAttachmentContentView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_attachment_content_get")
     def get(self, request, id, attachmentId):
@@ -387,7 +387,7 @@ class ProjectRequirementsAttachmentContentView(APIView):
 
 
 class ProjectRequirementsAutofillView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_requirements_autofill_post")
     def post(self, request, id):
@@ -437,7 +437,7 @@ class ProjectRequirementsAutofillView(APIView):
 
 
 class ProjectPrepareView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_prepare_post")
     def post(self, request, id):
@@ -487,7 +487,7 @@ class ProjectPrepareView(APIView):
 
 
 class ProjectPrepareStatusView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_prepare_status_get")
     def get(self, request, id):
@@ -529,7 +529,7 @@ class ProjectPrepareStatusView(APIView):
 
 
 class ProjectPrepareCancelView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_prepare_cancel_post")
     def post(self, request, id):
@@ -560,7 +560,7 @@ class ProjectPrepareCancelView(APIView):
 
 
 class ProjectPrepareEventsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
     renderer_classes = [EventStreamRenderer]
 
     @extend_schema(operation_id="projects_prepare_events_sse_get")
@@ -670,7 +670,7 @@ def _snapshot_event(job: PrepareJob) -> str:
 
 
 class ProjectAIMessageListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_ai_messages_list")
     def get(self, request, id):
@@ -699,10 +699,6 @@ class ProjectAIMessageListCreateView(APIView):
             return error_response("AI_MESSAGE_INVALID_SCOPE", "Invalid scope", status.HTTP_400_BAD_REQUEST)
         if mode == AIMessage.SCOPE_SELECTION and not selected_text:
             return error_response("AI_MESSAGE_INVALID_SCOPE", "selectedText is required for selection scope", status.HTTP_400_BAD_REQUEST)
-        try:
-            reasoning_effort = _parse_reasoning_effort(payload)
-        except ValueError as e:
-            return error_response("VALIDATION_ERROR", str(e), status.HTTP_400_BAD_REQUEST)
 
         cfg = get_ai_config()
         ok = check_rate_limit(key=f"{request.user.id}:ai_messages", limit_per_minute=cfg.rate_limit_per_min)
@@ -716,7 +712,7 @@ class ProjectAIMessageListCreateView(APIView):
             scope_mode=mode,
             selected_text=selected_text,
             status=AIMessage.STATUS_QUEUED,
-            reasoning_effort=reasoning_effort or "",
+            reasoning_effort="",
         )
 
         async_mode = (request.query_params.get("async") or "").lower() in ("1", "true", "yes")
@@ -736,20 +732,10 @@ class ProjectAIMessageListCreateView(APIView):
 
                 full_response = ""
                 try:
-                    reasoning = (message.reasoning_effort or "").strip().lower()
-                    if reasoning:
-                        cfg = get_ai_config()
-                        chunks = reasoning_completion_stream(
-                            system=_system_prompt_for_chat(),
-                            user=_user_prompt_for_message(message),
-                            model=cfg.prepare_model_name,
-                            reasoning_effort=reasoning,
-                        )
-                    else:
-                        chunks = chat_completion_stream(
-                            system=_system_prompt_for_chat(),
-                            user=_user_prompt_for_message(message),
-                        )
+                    chunks = chat_completion_stream(
+                        system=_system_prompt_for_chat(),
+                        user=_user_prompt_for_message(message),
+                    )
 
                     for chunk in chunks:
                         if chunk.kind == "thinking":
@@ -805,7 +791,7 @@ class ProjectAIMessageListCreateView(APIView):
 
 
 class ProjectAIMessageEventsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
     renderer_classes = [EventStreamRenderer]
 
     @extend_schema(operation_id="projects_ai_messages_events_sse_get")
@@ -921,7 +907,7 @@ class ProjectAIInlineEditView(APIView):
     - Recorta `context.before`/`after` a 240 caracteres para no perder tiempo en tokens irrelevantes.
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_ai_inline_edit_sse_post")
     def post(self, request, id):
@@ -1066,7 +1052,7 @@ class ProjectAIInlineEditView(APIView):
 
 
 class ProjectAIDocumentSelectionView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_ai_document_selection_post")
     def post(self, request, id):

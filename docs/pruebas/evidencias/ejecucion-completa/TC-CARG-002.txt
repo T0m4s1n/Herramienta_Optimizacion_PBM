@@ -1,0 +1,1 @@
+20 GET autenticados: ok=20 fail=0

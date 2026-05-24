@@ -7,6 +7,12 @@ import { BlankDOCX, getFileObject, SuperDoc } from 'superdoc'
 
 import { isSubstantivePmJson, pmPlainTextLength } from '@/lib/editor-v2/documentContent'
 import { editorDebugLog } from '@/lib/editor-v2/editorDebug'
+import {
+  hydrateSuperdocMedia,
+  seedMediaOnEditor,
+  startImageSrcObserver,
+  type SuperdocMediaMap,
+} from '@/lib/editor/superdocImageMedia'
 
 export type SuperDocWorkspaceEditorProps = {
   editorKey: number
@@ -15,6 +21,12 @@ export type SuperDocWorkspaceEditorProps = {
   contained?: boolean
   hideToolbar?: boolean
   className?: string
+  /** Hook oficial de SuperDoc para subir imágenes pegadas/insertadas. Si se
+   *  omite, SuperDoc usa su handler interno que convierte la imagen a
+   *  `data:` URL y la guarda en memoria (no persiste tras recargar). */
+  handleImageUpload?: (file: File) => Promise<string>
+  /** Mapa `word/media/...` → URL del proxy; debe aplicarse antes del primer render. */
+  initialMedia?: SuperdocMediaMap
   onReady?: (sd: InstanceType<typeof SuperDoc>) => void
   onEditorUpdate?: () => void
 }
@@ -36,6 +48,8 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
       contained = true,
       hideToolbar = false,
       className,
+      handleImageUpload,
+      initialMedia,
       onReady,
       onEditorUpdate,
     },
@@ -44,6 +58,8 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
     const [blankFile, setBlankFile] = useState<File | null>(null)
     const [loadError, setLoadError] = useState<string | null>(null)
     const innerRef = useRef<{ getInstance: () => InstanceType<typeof SuperDoc> | null } | null>(null)
+    const initialMediaRef = useRef(initialMedia)
+    initialMediaRef.current = initialMedia
 
     useImperativeHandle(ref, () => ({
       getInstance: () => innerRef.current?.getInstance() ?? null,
@@ -82,6 +98,22 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
       })
     }, [editorKey, useJson, useMarkdown, needsBlankFile, blankFile, markdown, jsonOverride])
 
+    useEffect(() => {
+      const media = initialMediaRef.current
+      if (!media || Object.keys(media).length === 0) return
+      let disconnectObserver: (() => void) | undefined
+      const timer = window.setTimeout(() => {
+        const shell = document.querySelector('.editor-superdoc-shell')
+        if (shell instanceof HTMLElement) {
+          disconnectObserver = startImageSrcObserver(shell, () => initialMediaRef.current ?? {})
+        }
+      }, 0)
+      return () => {
+        window.clearTimeout(timer)
+        disconnectObserver?.()
+      }
+    }, [editorKey, initialMedia])
+
     if (loadError) {
       return <p className="p-4 text-sm text-red-600">SuperDoc: {loadError}</p>
     }
@@ -97,8 +129,12 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
         {...(needsBlankFile && blankFile ? { document: blankFile } : {})}
         contained={contained}
         hideToolbar={hideToolbar}
+        {...(handleImageUpload ? { handleImageUpload } : {})}
         {...(useJson && jsonOverride ? { jsonOverride } : {})}
         {...(useMarkdown ? { markdown } : {})}
+        onEditorCreate={(ev) => {
+          seedMediaOnEditor(ev.editor, initialMediaRef.current ?? {})
+        }}
         onReady={(ev) => {
           const inst = ev.superdoc
           const ed = inst?.activeEditor as { getText?: () => string } | null | undefined
@@ -116,6 +152,7 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
             editorTextLen,
             hasActiveEditor: !!ed,
           })
+          hydrateSuperdocMedia(inst, initialMediaRef.current ?? {})
           onReady?.(inst)
         }}
         onContentError={(ev) => {

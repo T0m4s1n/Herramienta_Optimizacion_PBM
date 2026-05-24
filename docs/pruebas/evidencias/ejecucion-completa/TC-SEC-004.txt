@@ -1,0 +1,1 @@
+Health OK; headers sample: ['date', 'server', 'content-type', 'vary', 'allow', 'x-frame-options', 'content-length', 'x-content-type-options']

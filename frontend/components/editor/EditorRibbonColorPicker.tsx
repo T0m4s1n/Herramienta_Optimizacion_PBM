@@ -196,7 +196,7 @@ export function EditorRibbonColorPicker({
           id={panelDomId}
           aria-labelledby={headingId}
           className={cn(
-            'absolute top-full z-[300] mt-1.5 overflow-hidden rounded-2xl border border-[#e2e8f0]',
+            'absolute top-full z-50 mt-1.5 overflow-hidden rounded-2xl border border-[#e2e8f0]',
             'bg-white p-3 shadow-[0_22px_50px_-12px_rgba(15,23,42,0.28)] backdrop-blur-sm',
             align === 'end' ? 'right-0' : 'left-0',
             'w-[min(calc(100vw-24px),19rem)]'

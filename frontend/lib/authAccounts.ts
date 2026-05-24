@@ -32,13 +32,35 @@ export async function registerStoredAccount(input: {
   }
 }
 
+type AuthLoginPayload =
+  | { user: PublicUser; token: string }
+  | { requires_2fa: true; pendingToken: string; expiresAt: number }
+
+export type LoginResult =
+  | { ok: true; kind: 'session'; user: PublicUser; token: string }
+  | { ok: true; kind: 'requires_2fa'; pendingToken: string; expiresAt: number }
+  | { ok: false; reason: 'INVALID_CREDENTIALS' | 'ACCOUNT_EXISTS_WITH_OAUTH' | 'UNKNOWN'; providers?: Array<'google' | 'github'> }
+
+function parseAuthLoginPayload(data: AuthLoginPayload): LoginResult {
+  if ('requires_2fa' in data && data.requires_2fa) {
+    return { ok: true, kind: 'requires_2fa', pendingToken: data.pendingToken, expiresAt: data.expiresAt }
+  }
+  const session = data as { user: PublicUser; token: string }
+  return { ok: true, kind: 'session', user: session.user, token: session.token }
+}
+
+export type OAuthExchangeResult =
+  | { ok: true; kind: 'session'; user: PublicUser; token: string }
+  | { ok: true; kind: 'requires_2fa'; pendingToken: string; expiresAt: number }
+  | { ok: false; reason: 'SOCIAL_AUTH_FAILED' | 'PROVIDER_NOT_ENABLED' | 'UNKNOWN' }
+
 export async function exchangeOAuthCode(input: {
   provider: 'google' | 'github'
   code: string
   redirectUri: string
-}): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; reason: 'SOCIAL_AUTH_FAILED' | 'PROVIDER_NOT_ENABLED' | 'UNKNOWN' }> {
+}): Promise<OAuthExchangeResult> {
   try {
-    const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/oauth/exchange', {
+    const data = await pbmFetch<AuthLoginPayload>('/api/auth/oauth/exchange', {
       method: 'POST',
       auth: false,
       body: JSON.stringify({
@@ -47,7 +69,19 @@ export async function exchangeOAuthCode(input: {
         redirectUri: input.redirectUri,
       }),
     })
-    return { ok: true, user: data.user, token: data.token }
+    const parsed = parseAuthLoginPayload(data)
+    if (parsed.ok && parsed.kind === 'requires_2fa') {
+      return {
+        ok: true,
+        kind: 'requires_2fa',
+        pendingToken: parsed.pendingToken,
+        expiresAt: parsed.expiresAt,
+      }
+    }
+    if (parsed.ok && parsed.kind === 'session') {
+      return { ok: true, kind: 'session', user: parsed.user, token: parsed.token }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
   } catch (err) {
     if (err instanceof ApiError && err.code === 'PROVIDER_NOT_ENABLED') {
       return { ok: false, reason: 'PROVIDER_NOT_ENABLED' }
@@ -62,21 +96,14 @@ export async function exchangeOAuthCode(input: {
 export async function loginWithPassword(input: {
   email: string
   password: string
-}): Promise<
-  | { ok: true; user: PublicUser; token: string }
-  | {
-      ok: false
-      reason: 'INVALID_CREDENTIALS' | 'ACCOUNT_EXISTS_WITH_OAUTH' | 'UNKNOWN'
-      providers?: Array<'google' | 'github'>
-    }
-> {
+}): Promise<LoginResult> {
   try {
-    const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/login', {
+    const data = await pbmFetch<AuthLoginPayload>('/api/auth/login', {
       method: 'POST',
       auth: false,
       body: JSON.stringify(input),
     })
-    return { ok: true, user: data.user, token: data.token }
+    return parseAuthLoginPayload(data)
   } catch (err) {
     if (err instanceof ApiError && err.code === 'INVALID_CREDENTIALS') {
       return { ok: false, reason: 'INVALID_CREDENTIALS' }
@@ -155,15 +182,17 @@ export async function initiateOAuthLinkPassword(input: {
   }
 }
 
+export type AccountLinkCompleteResult =
+  | { ok: true; kind: 'session'; user: PublicUser; token: string }
+  | { ok: true; kind: 'requires_2fa'; pendingToken: string; expiresAt: number }
+  | { ok: false; reason: 'INVALID_OR_EXPIRED_LINK_TOKEN' | 'METHOD_ALREADY_EXISTS' | 'VALIDATION_ERROR' | 'UNKNOWN' }
+
 export async function completeAccountLinkPassword(input: {
   linkToken: string
   newPassword: string
-}): Promise<
-  | { ok: true; user: PublicUser; token: string }
-  | { ok: false; reason: 'INVALID_OR_EXPIRED_LINK_TOKEN' | 'METHOD_ALREADY_EXISTS' | 'VALIDATION_ERROR' | 'UNKNOWN' }
-> {
+}): Promise<AccountLinkCompleteResult> {
   try {
-    const data = await pbmFetch<{ user: PublicUser; token: string }>('/api/auth/link/complete', {
+    const data = await pbmFetch<AuthLoginPayload>('/api/auth/link/complete', {
       method: 'POST',
       auth: false,
       body: JSON.stringify({
@@ -171,7 +200,19 @@ export async function completeAccountLinkPassword(input: {
         newPassword: input.newPassword,
       }),
     })
-    return { ok: true, user: data.user, token: data.token }
+    const parsed = parseAuthLoginPayload(data)
+    if (parsed.ok && parsed.kind === 'requires_2fa') {
+      return {
+        ok: true,
+        kind: 'requires_2fa',
+        pendingToken: parsed.pendingToken,
+        expiresAt: parsed.expiresAt,
+      }
+    }
+    if (parsed.ok && parsed.kind === 'session') {
+      return { ok: true, kind: 'session', user: parsed.user, token: parsed.token }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
   } catch (err) {
     if (err instanceof ApiError && err.code === 'INVALID_OR_EXPIRED_LINK_TOKEN') {
       return { ok: false, reason: 'INVALID_OR_EXPIRED_LINK_TOKEN' }

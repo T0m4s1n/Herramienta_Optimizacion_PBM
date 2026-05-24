@@ -283,7 +283,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
 export function ProyectosShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || ''
   const [mobileNav, setMobileNav] = useState(false)
-  const currentFlow = pathname.match(/^\/proyectos\/([^/]+)\/(requisitos|preparando|editar)\/?$/)
+  const currentFlow = pathname.match(/^\/proyectos\/([^/]+)\/(requisitos|estilos|preparando|editar)\/?$/)
   const inProjectFlow = !!currentFlow
   const inRequirements = currentFlow?.[2] === 'requisitos'
   const inPreparing = currentFlow?.[2] === 'preparando'

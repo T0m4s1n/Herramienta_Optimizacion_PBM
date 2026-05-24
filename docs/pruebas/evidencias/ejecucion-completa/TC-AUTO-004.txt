@@ -1,0 +1,9 @@
+coverage report — OK
+lizers.py               97     22     10      0    70%   100, 104-120, 138, 148-150
+backend/projects/signals.py                   10      5      2      0    42%   22-29
+backend/projects/template_refs.py             44     33     18      0    18%   19, 23-28, 35-54, 58-63
+backend/projects/templates.py                  3      1      0      0    67%   23
+backend/projects/user_template_views.py       72     46     20      0    28%   20, 39-40, 48-60, 67-70, 77-80, 88-104, 111-122, 126-129
+backend/projects/views.py                    155    117     62      0    18%   29-35, 46, 57-60, 71-77, 85-111, 118-121, 128-131, 139-256, 263-267
+--------------------------------------------------------------------------------------
+TOTAL                                       2836   1938    922     14    24%

@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState } from 'react'
+import { useRouter, usePathname } from 'next/navigation'
 import { pbmFetch, setStoredToken, getStoredToken } from '@/lib/pbmApi'
 
 export interface User {
@@ -14,6 +15,7 @@ export interface User {
   /** Usuario de GitHub (@login) cuando está vinculado; lo envía la API. */
   githubLogin?: string | null
   emailEditable?: boolean
+  totpEnabled?: boolean
 }
 
 function normalizeUser(raw: unknown): User | null {
@@ -41,6 +43,7 @@ function normalizeUser(raw: unknown): User | null {
     githubLogin:
       typeof o.githubLogin === 'string' && o.githubLogin.trim() ? o.githubLogin.trim() : null,
     emailEditable: typeof o.emailEditable === 'boolean' ? o.emailEditable : true,
+    totpEnabled: typeof o.totpEnabled === 'boolean' ? o.totpEnabled : false,
   }
 }
 
@@ -60,6 +63,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   /** Siempre null en el primer render (SSR + hidratación) para evitar mismatch con localStorage. */
   const [user, setUser] = useState<User | null>(null)
   const [sessionReady, setSessionReady] = useState(false)
+  const router = useRouter()
+  const pathname = usePathname()
+
+  useEffect(() => {
+    const handle2faRequired = () => {
+      if (!pathname?.startsWith('/login')) {
+        router.push('/login/verify?reason=verify_required')
+      }
+    }
+    window.addEventListener('pbm:2fa_required', handle2faRequired)
+    return () => window.removeEventListener('pbm:2fa_required', handle2faRequired)
+  }, [router, pathname])
 
   useEffect(() => {
     const bootstrap = async () => {

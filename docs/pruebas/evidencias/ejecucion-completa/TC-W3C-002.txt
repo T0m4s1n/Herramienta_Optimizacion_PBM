@@ -1,0 +1,1 @@
+/legal HTTP 200; doctype/html presente

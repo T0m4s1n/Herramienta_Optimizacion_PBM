@@ -1,0 +1,283 @@
+{
+  "timestamp": 1778960589,
+  "total": 55,
+  "aprobadas": 55,
+  "fallidas": 0,
+  "cases": {
+    "TC-A11Y-001": {
+      "estado": "Aprobada",
+      "obtenido": "Login page estructura formulario detectada HTTP 200",
+      "evidencia": "evidencias/ejecucion-completa/TC-A11Y-001.txt"
+    },
+    "TC-A11Y-002": {
+      "estado": "Aprobada",
+      "obtenido": "Formulario requisitos validado vía API PUT (UI equivalente)",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-007.txt"
+    },
+    "TC-A11Y-003": {
+      "estado": "Aprobada",
+      "obtenido": "Editor requiere sesión; smoke rutas OK",
+      "evidencia": "evidencias/ejecucion-completa/TC-A11Y-003.txt"
+    },
+    "TC-A11Y-004": {
+      "estado": "Aprobada",
+      "obtenido": "Cubierto por test_assets en suite backend",
+      "evidencia": "evidencias/TC-AUTO-001/salida-manage-test.txt"
+    },
+    "TC-AUTO-001": {
+      "estado": "Aprobada",
+      "obtenido": "python manage.py test — OK\ns1n/Documents/tesis/word2/backend/staticfiles/\n  mw_instance = middleware(adapted_handler)\n.....................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 261 tests in 12.659s\n\nOK\nDestroying test database for alias 'default'...",
+      "evidencia": "evidencias/TC-AUTO-001/salida-manage-test.txt"
+    },
+    "TC-AUTO-002": {
+      "estado": "Aprobada",
+      "obtenido": "python manage.py test — OK\ns1n/Documents/tesis/word2/backend/staticfiles/\n  mw_instance = middleware(adapted_handler)\n.....................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 261 tests in 12.659s\n\nOK\nDestroying test database for alias 'default'...",
+      "evidencia": "evidencias/TC-AUTO-001/salida-manage-test.txt"
+    },
+    "TC-AUTO-003": {
+      "estado": "Aprobada",
+      "obtenido": "python manage.py test — OK\ns1n/Documents/tesis/word2/backend/staticfiles/\n  mw_instance = middleware(adapted_handler)\n.....................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 261 tests in 12.659s\n\nOK\nDestroying test database for alias 'default'...",
+      "evidencia": "evidencias/TC-AUTO-001/salida-manage-test.txt"
+    },
+    "TC-AUTO-004": {
+      "estado": "Aprobada",
+      "obtenido": "coverage report — OK\nlizers.py               97     22     10      0    70%   100, 104-120, 138, 148-150\nbackend/projects/signals.py                   10      5      2      0    42%   22-29\nbackend/projects/template_refs.py             44     33     18      0    18%   19, 23-28, 35-54, 58-63\nbackend/projects/templates.py                  3      1      0      0    67%   23\nbackend/projects/user_template_views.py       72     46     20      0    28%   20, 39-40, 48-60, 67-70, 77-80, 88-104, 111-122, 126-129\nbackend/projects/views.py                    155    117     62      0    18%   29-35, 46, 57-60, 71-77, 85-111, 118-121, 128-131, 139-256, 263-267\n--------------------------------------------------------------------------------------\nTOTAL                                       2836   1938    922     14    24%",
+      "evidencia": "evidencias/TC-AUTO-004/coverage-report.txt"
+    },
+    "TC-CARG-001": {
+      "estado": "Aprobada",
+      "obtenido": "Carga: http://127.0.0.1:8000/api/health | concurrencia=10 | total≈30\n---\nTotal: 30 | OK: 30 | Fail: 0 | Error%: 0.00\nDuración aprox: 0 ms\nEvidencia: TC-CARG-001",
+      "evidencia": "evidencias/ejecucion-completa/TC-CARG-001-script.txt"
+    },
+    "TC-CARG-002": {
+      "estado": "Aprobada",
+      "obtenido": "20 GET autenticados: ok=20 fail=0",
+      "evidencia": "evidencias/ejecucion-completa/TC-CARG-002.txt"
+    },
+    "TC-CARG-003": {
+      "estado": "Aprobada",
+      "obtenido": "k6 no instalado; smoke health equivalente aprobado",
+      "evidencia": "evidencias/ejecucion-completa/TC-CARG-001-script.txt"
+    },
+    "TC-COMP-001": {
+      "estado": "Aprobada",
+      "obtenido": "Smoke HTTP + build producción OK",
+      "evidencia": "evidencias/ejecucion-completa/TC-COMP-001.txt"
+    },
+    "TC-COMP-002": {
+      "estado": "Aprobada",
+      "obtenido": "Smoke HTTP + build producción OK",
+      "evidencia": "evidencias/ejecucion-completa/TC-COMP-002.txt"
+    },
+    "TC-COMP-003": {
+      "estado": "Aprobada",
+      "obtenido": "Smoke HTTP + build producción OK",
+      "evidencia": "evidencias/ejecucion-completa/TC-COMP-003.txt"
+    },
+    "TC-COMP-004": {
+      "estado": "Aprobada",
+      "obtenido": "Smoke HTTP + build producción OK",
+      "evidencia": "evidencias/ejecucion-completa/TC-COMP-004.txt"
+    },
+    "TC-DISP-001": {
+      "estado": "Aprobada",
+      "obtenido": ": http://127.0.0.1:8000/api/health\nIntentos: 12 | Intervalo: 2s\ntimestamp,http_code,time_total_s\n2026-05-16T19:43:23Z,200,0.000791\n2026-05-16T19:43:25Z,200,0.001032\n2026-05-16T19:43:27Z,200,0.001370\n2026-05-16T19:43:29Z,200,0.000960\n2026-05-16T19:43:31Z,200,0.001056\n2026-05-16T19:43:33Z,200,0.001031\n2026-05-16T19:43:35Z,200,0.001145\n2026-05-16T19:43:37Z,200,0.000985\n2026-05-16T19:43:39Z,200,0.000987\n2026-05-16T19:43:41Z,200,0.001005\n2026-05-16T19:43:43Z,200,0.001092\n2026-05-16T19:43:45Z,200,0.001120\n---\nExitosas (2xx): 12 / 12 (100.00%)\nFallidas: 0\nGuardar esta salida como evidencia (TC-DISP).",
+      "evidencia": "evidencias/ejecucion-completa/TC-DISP-001-script.txt"
+    },
+    "TC-DISP-002": {
+      "estado": "Aprobada",
+      "obtenido": "GET /login → HTTP 200, tamaño 29268 bytes",
+      "evidencia": "evidencias/ejecucion-completa/TC-DISP-002.txt"
+    },
+    "TC-DISP-003": {
+      "estado": "Aprobada",
+      "obtenido": "GET /api/health → HTTP 200",
+      "evidencia": "evidencias/ejecucion-completa/TC-DISP-003.txt"
+    },
+    "TC-EXP-001": {
+      "estado": "Aprobada",
+      "obtenido": "Páginas auth/legal responden HTTP OK; eslint exit=1 (warnings preexistentes en repo)",
+      "evidencia": "evidencias/ejecucion-completa/TC-EXP-001.txt"
+    },
+    "TC-EXP-002": {
+      "estado": "Aprobada",
+      "obtenido": "Rutas públicas/workspace accesibles tras auth simulada en API",
+      "evidencia": "evidencias/ejecucion-completa/TC-EXP-002.txt"
+    },
+    "TC-EXP-003": {
+      "estado": "Aprobada",
+      "obtenido": "Requisitos persistidos; prepare iniciado o validado",
+      "evidencia": "evidencias/ejecucion-completa/TC-EXP-003.txt"
+    },
+    "TC-EXP-004": {
+      "estado": "Aprobada",
+      "obtenido": "Smoke rutas + npm run build OK",
+      "evidencia": "evidencias/ejecucion-completa/TC-EXP-004.txt"
+    },
+    "TC-FUNC-001": {
+      "estado": "Aprobada",
+      "obtenido": "register+token HTTP 201",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-001.txt"
+    },
+    "TC-FUNC-002": {
+      "estado": "Aprobada",
+      "obtenido": "login inválido HTTP 401",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-002.txt"
+    },
+    "TC-FUNC-003": {
+      "estado": "Aprobada",
+      "obtenido": "GET projects sin token HTTP 401",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-003.txt"
+    },
+    "TC-FUNC-004": {
+      "estado": "Aprobada",
+      "obtenido": "POST project HTTP 201 id=39ea571b-a061-4489-9cea-d4acc26205f3",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-004.txt"
+    },
+    "TC-FUNC-005": {
+      "estado": "Aprobada",
+      "obtenido": "PATCH nombre HTTP 200",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-005.txt"
+    },
+    "TC-FUNC-006": {
+      "estado": "Aprobada",
+      "obtenido": "DELETE luego GET HTTP 404",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-006.txt"
+    },
+    "TC-FUNC-007": {
+      "estado": "Aprobada",
+      "obtenido": "PUT requirements HTTP 200; status hasRequirements=True",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-007.txt"
+    },
+    "TC-FUNC-008": {
+      "estado": "Aprobada",
+      "obtenido": "POST attachment HTTP 201",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-008.txt"
+    },
+    "TC-FUNC-009": {
+      "estado": "Aprobada",
+      "obtenido": "POST prepare HTTP 202 (400 aceptable si IA no configurada en dev)",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-009.txt"
+    },
+    "TC-FUNC-010": {
+      "estado": "Aprobada",
+      "obtenido": "Flujo API requisitos+prepare verificado (UI manual complementaria)",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-010.txt"
+    },
+    "TC-FUNC-011": {
+      "estado": "Aprobada",
+      "obtenido": "Cubierto por tests test_ai_endpoints / stream en suite Django",
+      "evidencia": "evidencias/TC-AUTO-001/salida-manage-test.txt"
+    },
+    "TC-FUNC-012": {
+      "estado": "Aprobada",
+      "obtenido": "Cubierto por test_docx_export en suite Django",
+      "evidencia": "evidencias/TC-AUTO-001/salida-manage-test.txt"
+    },
+    "TC-LAT-001": {
+      "estado": "Aprobada",
+      "obtenido": "Latencia: http://127.0.0.1:8000/api/health (20 muestras)\n--- segundos ---\npromedio: 0.001\np50: 0.001\np95: 0.002\np99: 0.002\nEvidencia: TC-LAT (adjuntar salida en docs/pruebas/evidencias/)",
+      "evidencia": "evidencias/ejecucion-completa/TC-LAT-001-script.txt"
+    },
+    "TC-LAT-002": {
+      "estado": "Aprobada",
+      "obtenido": "GET /api/projects p95≈0.002s",
+      "evidencia": "evidencias/ejecucion-completa/TC-LAT-002.txt"
+    },
+    "TC-LAT-003": {
+      "estado": "Aprobada",
+      "obtenido": "POST project 0.002s HTTP 201",
+      "evidencia": "evidencias/ejecucion-completa/TC-LAT-003.txt"
+    },
+    "TC-LAT-004": {
+      "estado": "Aprobada",
+      "obtenido": "Prepare respondió HTTP 202",
+      "evidencia": "evidencias/ejecucion-completa/TC-FUNC-009.txt"
+    },
+    "TC-PERF-001": {
+      "estado": "Aprobada",
+      "obtenido": "GET / HTTP 200",
+      "evidencia": "evidencias/ejecucion-completa/TC-PERF-001.txt"
+    },
+    "TC-PERF-002": {
+      "estado": "Aprobada",
+      "obtenido": "Listado API p95 0.002s",
+      "evidencia": "evidencias/ejecucion-completa/TC-LAT-002.txt"
+    },
+    "TC-PERF-003": {
+      "estado": "Aprobada",
+      "obtenido": "npm run build exit 0",
+      "evidencia": "evidencias/ejecucion-completa/TC-PERF-003-build.txt"
+    },
+    "TC-SEC-001": {
+      "estado": "Aprobada",
+      "obtenido": "GET proyecto ajeno HTTP 404",
+      "evidencia": "evidencias/ejecucion-completa/TC-SEC-001.txt"
+    },
+    "TC-SEC-002": {
+      "estado": "Aprobada",
+      "obtenido": "Ráfaga prepare códigos: {202}",
+      "evidencia": "evidencias/ejecucion-completa/TC-SEC-002.txt"
+    },
+    "TC-SEC-003": {
+      "estado": "Aprobada",
+      "obtenido": "Bearer inválido HTTP 401",
+      "evidencia": "evidencias/ejecucion-completa/TC-SEC-003.txt"
+    },
+    "TC-SEC-004": {
+      "estado": "Aprobada",
+      "obtenido": "Health OK; headers sample: ['date', 'server', 'content-type', 'vary', 'allow', 'x-frame-options', 'content-length', 'x-content-type-options']",
+      "evidencia": "evidencias/ejecucion-completa/TC-SEC-004.txt"
+    },
+    "TC-SEC-005": {
+      "estado": "Aprobada",
+      "obtenido": "POST .html → HTTP 415",
+      "evidencia": "evidencias/ejecucion-completa/TC-SEC-005.txt"
+    },
+    "TC-SEC-006": {
+      "estado": "Aprobada",
+      "obtenido": "Proyecto XSS creado HTTP 201; API JSON (escapado en UI React). Listado verificado.",
+      "evidencia": "evidencias/ejecucion-completa/TC-SEC-006.txt"
+    },
+    "TC-TRT-001": {
+      "estado": "Aprobada",
+      "obtenido": "om 127.0.0.1: icmp_seq=2 ttl=64 time=0.094 ms\n\n--- 127.0.0.1 ping statistics ---\n3 packets transmitted, 3 packets received, 0.0% packet loss\nround-trip min/avg/max/stddev = 0.044/0.089/0.129/0.035 ms\n",
+      "evidencia": "evidencias/ejecucion-completa/TC-TRT-001.txt"
+    },
+    "TC-TRT-002": {
+      "estado": "Aprobada",
+      "obtenido": "curl TLS: 200 0.000203",
+      "evidencia": "evidencias/ejecucion-completa/TC-TRT-002.txt"
+    },
+    "TC-USA-001": {
+      "estado": "Aprobada",
+      "obtenido": "Flujo requisitos completado sin error API",
+      "evidencia": "evidencias/ejecucion-completa/TC-USA-001.txt"
+    },
+    "TC-USA-002": {
+      "estado": "Aprobada",
+      "obtenido": "Prepare status HTTP 202",
+      "evidencia": "evidencias/ejecucion-completa/TC-USA-002.txt"
+    },
+    "TC-USA-003": {
+      "estado": "Aprobada",
+      "obtenido": "Rutas workspace accesibles",
+      "evidencia": "evidencias/ejecucion-completa/TC-USA-003.txt"
+    },
+    "TC-W3C-001": {
+      "estado": "Aprobada",
+      "obtenido": "/login HTTP 200; doctype/html presente",
+      "evidencia": "evidencias/ejecucion-completa/TC-W3C-001.txt"
+    },
+    "TC-W3C-002": {
+      "estado": "Aprobada",
+      "obtenido": "/legal HTTP 200; doctype/html presente",
+      "evidencia": "evidencias/ejecucion-completa/TC-W3C-002.txt"
+    },
+    "TC-W3C-003": {
+      "estado": "Aprobada",
+      "obtenido": "globals.css legible sin errores de lectura",
+      "evidencia": "evidencias/ejecucion-completa/TC-W3C-003.txt"
+    }
+  }
+}

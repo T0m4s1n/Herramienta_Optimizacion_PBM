@@ -1,0 +1,105 @@
+name: Caso de Prueba ISO 29119
+description: Registrar y gestionar un caso de prueba según ISO/IEC/IEEE 29119
+title: "[TC-TIPO-##] Nombre corto del caso"
+labels: ["test-case"]
+body:
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: Tipo de prueba
+      options:
+        - Exploratoria
+        - Validación W3C
+        - Accesibilidad
+        - Disponibilidad
+        - Latencia / Tiempos de Respuesta
+        - Conectividad / traceroute
+        - Rendimiento
+        - Carga
+        - Funcional
+        - Usabilidad
+        - Compatibilidad
+        - Seguridad Básica
+        - Regresión Automatizada
+    validations:
+      required: true
+
+  - type: input
+    id: id
+    attributes:
+      label: Identificador
+      description: "Ej: TC-FUNC-001"
+      placeholder: TC-TIPO-###
+    validations:
+      required: true
+
+  - type: textarea
+    id: objetivo
+    attributes:
+      label: Objetivo
+      description: Qué comportamiento se valida en este caso.
+    validations:
+      required: true
+
+  - type: textarea
+    id: precondiciones
+    attributes:
+      label: Precondiciones
+      description: Estado del sistema antes de ejecutar la prueba.
+    validations:
+      required: true
+
+  - type: textarea
+    id: datos
+    attributes:
+      label: Datos de entrada
+      description: Valores, URLs, archivos o configuraciones usadas.
+
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos de ejecución
+      description: Secuencia numerada de acciones.
+    validations:
+      required: true
+
+  - type: textarea
+    id: resultado_esperado
+    attributes:
+      label: Resultado esperado
+      description: Comportamiento correcto esperado.
+    validations:
+      required: true
+
+  - type: textarea
+    id: resultado_obtenido
+    attributes:
+      label: Resultado obtenido
+      description: Completar tras ejecutar la prueba. Incluir HTTP codes, tiempos, salida de herramienta.
+
+  - type: dropdown
+    id: estado
+    attributes:
+      label: Estado
+      options:
+        - Pendiente
+        - En proceso
+        - Aprobada ✅
+        - Fallida ❌
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidencia
+    attributes:
+      label: Evidencia
+      description: |
+        Ruta de capturas, salida de herramienta o enlace.
+        Ej: `docs/pruebas/evidencias/TC-FUNC-001/01.png`
+        O pegar salida de curl / JMeter / ab / lighthouse directamente.
+
+  - type: textarea
+    id: notas
+    attributes:
+      label: Notas / Bug relacionado
+      description: Enlace al bug si falló; comentarios adicionales.

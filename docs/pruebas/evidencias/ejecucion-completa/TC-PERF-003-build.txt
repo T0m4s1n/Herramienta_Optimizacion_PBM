@@ -1,0 +1,52 @@
+
+> word2@0.1.0 build
+> next build
+
+▲ Next.js 16.2.4 (Turbopack)
+- Environments: .env.local
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 7.0s
+  Running TypeScript ...
+  Finished TypeScript in 3.5s ...
+  Collecting page data using 9 workers ...
+  Generating static pages using 9 workers (0/24) ...
+  Generating static pages using 9 workers (6/24) 
+  Generating static pages using 9 workers (12/24) 
+  Generating static pages using 9 workers (18/24) 
+✓ Generating static pages using 9 workers (24/24) in 411ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/projects/[id]/export/docx
+├ ○ /auth/callback
+├ ○ /auth/link/create-password
+├ ○ /cuenta
+├ ○ /cuenta/actividad
+├ ○ /cuenta/ajustes
+├ ○ /cuenta/aprendizaje
+├ ○ /cuenta/contrasena
+├ ○ /cuenta/idioma
+├ ○ /explorar
+├ ○ /forgot-password
+├ ○ /help
+├ ○ /legal
+├ ○ /login
+├ ○ /proyectos
+├ ƒ /proyectos/[id]
+├ ƒ /proyectos/[id]/editar
+├ ƒ /proyectos/[id]/preparando
+├ ƒ /proyectos/[id]/requisitos
+├ ○ /proyectos/nuevo
+├ ○ /proyectos/plantilla/nueva
+├ ○ /register
+├ ○ /reset-password
+├ ○ /sandbox-editor
+└ ○ /support
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

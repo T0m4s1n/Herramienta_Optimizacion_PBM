@@ -263,33 +263,31 @@ export default function AjustesPage() {
 
             <section className={cardClass}>
           <h2 className={cn(sectionTitleClass, 'mb-3')}>
-            <KeyRound className="h-4 w-4 text-primary" strokeWidth={1.75} />
-            Contraseña y acceso
+            <Shield className="h-4 w-4 text-primary" strokeWidth={1.75} />
+            Contraseña y seguridad
           </h2>
           <p className="mb-5 text-sm leading-relaxed text-[#605E5C]">
-            Son dos flujos distintos: <strong className="font-semibold text-[#323130]">cambiar</strong> (conoces la
-            actual) frente a <strong className="font-semibold text-[#323130]">recuperar</strong> (no la recuerdas,
-            enlace por correo simulado).
+            Cambia tu contraseña, recupera el acceso si la olvidaste y configura la autenticación de dos pasos (2FA).
           </p>
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <Link
-              href="/cuenta/contrasena"
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-[#185ABD] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#124a9c] sm:flex-none sm:justify-start"
-            >
-              <KeyRound className="h-4 w-4" />
-              Cambiar contraseña
-            </Link>
-            <Link
-              href="/forgot-password"
-              className="inline-flex flex-1 items-center justify-center rounded-md border border-[#D1D1D1] bg-white px-5 py-3 text-sm font-semibold text-[#323130] shadow-sm transition hover:border-primary/35 hover:bg-[#FAFAFA] sm:flex-none"
-            >
-              Recuperar contraseña
-            </Link>
-          </div>
-          <p className="mt-4 text-xs text-[#605E5C]">
-            Si entras en recuperación con la sesión abierta, puedes volver a la app: tu sesión no se cierra por navegar
-            a esa página.
-          </p>
+          <Link
+            href="/cuenta/seguridad"
+            className="group block rounded-lg border border-[#D1D1D1] bg-gradient-to-br from-[#F8FAFF] via-white to-[#F4FBF8] p-4 shadow-sm transition hover:border-primary/35 hover:shadow-[0_12px_28px_-16px_rgba(24,90,189,0.2)]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+                  <KeyRound className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-[#323130]">Gestionar contraseña y 2FA</p>
+                  <p className="mt-1 text-xs text-[#605E5C]">
+                    Contraseña, recuperación y verificación en dos pasos en un solo lugar.
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#8A8886] transition group-hover:translate-x-0.5 group-hover:text-primary" />
+            </div>
+          </Link>
         </section>
 
             <section className={cardClass}>

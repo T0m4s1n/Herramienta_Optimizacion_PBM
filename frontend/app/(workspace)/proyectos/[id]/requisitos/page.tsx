@@ -9,7 +9,6 @@ import {
   Sparkles,
   ArrowRight,
   ChevronRight,
-  CheckCircle2,
   Paperclip,
   FileText,
   Eye,
@@ -32,7 +31,13 @@ import {
   getGenerationPreferences,
   setGenerationPreferences,
 } from '@/lib/generationPreferences'
+import { templateHasStyledSections } from '@/lib/editor/documentTemplateStyles'
+import { preparingRoute, stylesRoute } from '@/lib/projectStylesFlow'
 import { setProjectCreationState } from '@/lib/projectCreationState'
+import {
+  ProjectCreationStepper,
+  projectCreationStepLabel,
+} from '@/components/project-creation/ProjectCreationStepper'
 
 function buildBriefBody(input: {
   contexto: string
@@ -122,6 +127,7 @@ export default function RequisitosProyectoPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [projectName, setProjectName] = useState('')
+  const [projectTemplate, setProjectTemplate] = useState('thesis')
   const [contexto, setContexto] = useState('')
   const [historias, setHistorias] = useState('')
   const [documentos, setDocumentos] = useState('')
@@ -326,6 +332,7 @@ export default function RequisitosProyectoPage() {
         return
       }
       setProjectName(p.name)
+      setProjectTemplate(p.template)
       const requirementsStatus = await getProjectRequirementsStatus(projectId).catch(() => ({
         hasRequirements: false,
         missingFields: [],
@@ -388,17 +395,31 @@ export default function RequisitosProyectoPage() {
         ),
       })
       const generationPrefs = getGenerationPreferences(projectId)
+      const currentProject = await getProject(projectId)
+      const bodyByTitle = new Map(
+        (currentProject?.sections ?? []).map((s) => [s.title.trim().toLowerCase(), s.body])
+      )
       const plannedSectionPayload = generationPrefs.plannedSections
-        .map((s) => ({ title: s.title.trim(), body: '' }))
+        .map((s) => {
+          const title = s.title.trim()
+          return {
+            title,
+            body: bodyByTitle.get(title.toLowerCase()) ?? '',
+          }
+        })
         .filter((s) => s.title.length > 0)
       // No enviamos un id fijo no-UUID para evitar 500 en backend al persistir sections.
       const sectionPayload = [
         { title: 'Brief inicial', body: sectionBody },
         ...plannedSectionPayload,
       ]
+      const needsStyles = templateHasStyledSections(currentProject?.template ?? 'blank')
       await updateProject(projectId, {
         sections: sectionPayload,
         status: 'review',
+      })
+      setGenerationPreferences(projectId, {
+        stylesConfigured: !needsStyles,
       })
       setProjectCreationState(projectId, {
         phase: 'creating',
@@ -413,7 +434,9 @@ export default function RequisitosProyectoPage() {
           'El backend no guardó requisitos (500), pero continuamos con el borrador para que no pierdas avance.'
         )
       }
-      router.replace(`/proyectos/${projectId}/preparando`)
+      router.replace(
+        needsStyles ? stylesRoute(projectId) : preparingRoute(projectId)
+      )
     } catch (error) {
       setSubmitError(
         error instanceof Error
@@ -450,21 +473,17 @@ export default function RequisitosProyectoPage() {
         className="mx-auto max-w-5xl"
       >
         <motion.div className="pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.06 }}>
-          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-semibold">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Nombre
-            </span>
-            <ChevronRight className="h-3.5 w-3.5 text-[#8A8886]" />
-            <span className="inline-flex items-center rounded-full bg-primary px-2.5 py-1 text-white">
-              Requisitos
-            </span>
-            <ChevronRight className="h-3.5 w-3.5 text-[#8A8886]" />
-            <span className="inline-flex items-center rounded-full bg-white/80 px-2.5 py-1 text-[#605E5C] ring-1 ring-[#E1DFDD]">
-              Editor
-            </span>
-          </div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#605E5C]">Paso 2 de 3 · Brief inicial</p>
+          <ProjectCreationStepper
+            current="requisitos"
+            showStylesStep={templateHasStyledSections(projectTemplate)}
+            className="mb-4"
+          />
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#605E5C]">
+            {projectCreationStepLabel(
+              'requisitos',
+              templateHasStyledSections(projectTemplate)
+            )}
+          </p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#323130] sm:text-3xl">
             Define requisitos para que la IA construya mejor el documento
           </h1>

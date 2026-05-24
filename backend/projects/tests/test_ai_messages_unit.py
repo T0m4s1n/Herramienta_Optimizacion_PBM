@@ -78,9 +78,9 @@ class RunAiMessageTestCase(TestCase):
         self.assertEqual(m.response, "OK")
         self.assertIsNone(m.error_code)
 
-    @patch("projects.ai_messages.reasoning_completion")
-    def test_run_success_with_reasoning(self, mock_reasoning):
-        mock_reasoning.return_value = AIProviderResult(text="R")
+    @patch("projects.ai_messages.chat_completion")
+    def test_run_ignores_stored_reasoning_effort(self, mock_chat):
+        mock_chat.return_value = AIProviderResult(text="R")
         m = AIMessage.objects.create(
             project=self.project,
             role=AIMessage.ROLE_USER,
@@ -93,6 +93,7 @@ class RunAiMessageTestCase(TestCase):
         m.refresh_from_db()
         self.assertEqual(m.status, AIMessage.STATUS_DONE)
         self.assertEqual(m.response, "R")
+        mock_chat.assert_called_once()
 
     @patch("projects.ai_messages.chat_completion")
     def test_run_ai_provider_error(self, mock_chat):

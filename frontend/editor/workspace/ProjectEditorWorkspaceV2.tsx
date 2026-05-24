@@ -30,6 +30,17 @@ import {
   estimateDocumentReadinessFromStats,
 } from '@/lib/editor/documentSectionReadiness'
 import {
+  extractWordyMedia,
+  patchDomImageSources,
+  preparePmJsonForSuperDoc,
+  readSuperdocMedia,
+  sanitizeMediaMap,
+  scheduleMediaHydration,
+  WORDY_MEDIA_KEY,
+} from '@/lib/editor/superdocImageMedia'
+import { inlineMediaForDocxExport } from '@/lib/editor/superdocExportMedia'
+import { createSuperdocImageUploadHandler } from '@/lib/editor/superdocImageUpload'
+import {
   isStaleEmptyEditorPm,
   isSubstantivePmJson,
   pmPlainTextLength,
@@ -37,6 +48,8 @@ import {
   sectionsHaveSubstantiveBody,
 } from '@/lib/editor-v2/documentContent'
 import { editorDebugLog } from '@/lib/editor-v2/editorDebug'
+import { applyTemplateStylesToSuperdoc } from '@/lib/editor/applySuperdocTemplateStyles'
+import { listStyledSectionTitles } from '@/lib/editor/documentTemplateStyles'
 import { splitCombinedMarkdownToSectionBodies } from '@/lib/editor-v2/sectionMarkdown'
 import type { InlineDiff } from '@/lib/editor/editorTypes'
 import type { PaperSizeId } from '@/lib/editor/paperSizes'
@@ -82,6 +95,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const [editorSessionKey, setEditorSessionKey] = useState(0)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [exportState, setExportState] = useState<'idle' | 'working' | 'error'>('idle')
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null)
   const [inlineDiffs, setInlineDiffs] = useState<InlineDiff[]>([])
   const [chatDraft, setChatDraft] = useState('')
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null)
@@ -90,12 +104,14 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const superRef = useRef<SuperDocWorkspaceHandle | null>(null)
   const superDocUiBridgeRef = useRef<((instance: InstanceType<typeof SuperDoc>) => void) | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const patchImagesTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selectedIdRef = useRef<string | null>(null)
   const activeSectionIdRef = useRef<string | null>(null)
   const selectedRangeSectionIdRef = useRef<string | null>(null)
   const selectedRangeBlockIndexRef = useRef<number | null>(null)
   const allowAutosaveRef = useRef(false)
   const bootstrapFingerprintRef = useRef('')
+  const templateStylesAppliedRef = useRef(false)
 
   const sectionBlockDrafts = useMemo(() => {
     const o: Record<string, string[]> = {}
@@ -250,6 +266,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       }
 
       setEditorSessionKey((k) => k + 1)
+      templateStylesAppliedRef.current = false
       setProject('ready')
     })()
     return () => {
@@ -316,7 +333,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
             editorSchemaVersion: 1,
           }
           if (savePm) {
-            patch.editorDocumentPm = json
+            const media = readSuperdocMedia(inst)
+            const hasMedia = Object.keys(media).length > 0
+            patch.editorDocumentPm = hasMedia ? { ...json, [WORDY_MEDIA_KEY]: media } : json
           }
           const updated = await updateProject(projectId, patch)
           if (updated) {
@@ -367,14 +386,45 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     },
   })
 
+  const patchDomImagesFromStore = useCallback(() => {
+    const inst = superRef.current?.getInstance()
+    const media = readSuperdocMedia(inst)
+    if (Object.keys(media).length === 0) return
+    const el = (inst as { element?: HTMLElement | null } | null)?.element ?? null
+    patchDomImageSources(el, media)
+    const shell = document.querySelector('.editor-superdoc-shell')
+    if (shell instanceof HTMLElement) {
+      patchDomImageSources(shell, media)
+    }
+  }, [])
+
+  const handleImageUpload = useMemo(() => {
+    const base = createSuperdocImageUploadHandler(projectId, (err) => {
+      setImageUploadError(err.message)
+      window.setTimeout(
+        () => setImageUploadError((current) => (current === err.message ? null : current)),
+        6000
+      )
+    })
+    return async (file: File) => {
+      const url = await base(file)
+      const inst = superRef.current?.getInstance()
+      const media = readSuperdocMedia(inst)
+      scheduleMediaHydration(inst, media, [0, 80, 250])
+      return url
+    }
+  }, [projectId])
+
   const handleExportWord = useCallback(async () => {
     const inst = superRef.current?.getInstance()
     if (!inst) return
     setExportState('working')
+    let restoreMedia: (() => void) | null = null
     try {
+      restoreMedia = await inlineMediaForDocxExport(inst)
       const raw = await inst.export({ triggerDownload: false })
       const blob = raw instanceof Blob ? raw : null
-      if (!blob) {
+      if (!blob || blob.size === 0) {
         setExportState('error')
         return
       }
@@ -385,6 +435,8 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     } catch {
       setExportState('error')
       window.setTimeout(() => setExportState('idle'), 2500)
+    } finally {
+      restoreMedia?.()
     }
   }, [projectId, name])
 
@@ -392,6 +444,16 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     () => resolveEditorBootstrap(sections, editorDocumentPm),
     [sections, editorDocumentPm]
   )
+
+  const persistedMedia = useMemo(
+    () => sanitizeMediaMap(extractWordyMedia(editorDocumentPm)),
+    [editorDocumentPm]
+  )
+
+  const superdocJsonOverride = useMemo(() => {
+    if (editorBootstrap.kind !== 'json') return null
+    return preparePmJsonForSuperDoc(editorBootstrap.json, persistedMedia)
+  }, [editorBootstrap, persistedMedia])
 
   useEffect(() => {
     if (project !== 'ready') return
@@ -555,7 +617,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         onExportWord={() => void handleExportWord()}
       />
 
-      <div className="relative z-[100] shrink-0 overflow-visible border-b border-[#E5E7EB] bg-[#F8FAFC] shadow-[0_2px_6px_-4px_rgba(15,23,42,0.12)]">
+      <div className="relative z-[45] shrink-0 overflow-visible border-b border-[#E5E7EB] bg-[#F8FAFC]/95 shadow-[0_2px_6px_-4px_rgba(15,23,42,0.12)] backdrop-blur">
         <EditorSuperDocRibbon />
       </div>
 
@@ -756,6 +818,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           {saveState === 'error' && (
             <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">No se pudo guardar.</p>
           )}
+          {imageUploadError && (
+            <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">{imageUploadError}</p>
+          )}
           <EditorDocumentCanvas
             templateId={template}
             wideViewport={editorViewportWide}
@@ -766,19 +831,37 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 ref={superRef}
                 editorKey={editorSessionKey}
                 className="editor-superdoc-shell min-h-0 w-full"
-                {...(editorBootstrap.kind === 'json'
-                  ? { jsonOverride: editorBootstrap.json }
-                  : { markdown: editorBootstrap.markdown })}
+                handleImageUpload={handleImageUpload}
+                initialMedia={persistedMedia}
+                {...(editorBootstrap.kind === 'json' && superdocJsonOverride
+                  ? { jsonOverride: superdocJsonOverride }
+                  : editorBootstrap.kind === 'markdown'
+                    ? { markdown: editorBootstrap.markdown }
+                    : {})}
                 contained={false}
                 hideToolbar
                 onReady={(inst) => {
                   superDocUiBridgeRef.current?.(inst)
+                  scheduleMediaHydration(inst, persistedMedia)
+                  if (
+                    listStyledSectionTitles(template).length > 0 &&
+                    !templateStylesAppliedRef.current
+                  ) {
+                    window.setTimeout(() => {
+                      const ok = applyTemplateStylesToSuperdoc(inst, template)
+                      if (ok) templateStylesAppliedRef.current = true
+                    }, 400)
+                  }
                   window.setTimeout(() => {
                     allowAutosaveRef.current = true
                   }, 1500)
                 }}
                 onEditorUpdate={() => {
                   scheduleSave()
+                  if (patchImagesTimerRef.current) clearTimeout(patchImagesTimerRef.current)
+                  patchImagesTimerRef.current = setTimeout(() => {
+                    patchDomImagesFromStore()
+                  }, 150)
                 }}
               />
             ) : (

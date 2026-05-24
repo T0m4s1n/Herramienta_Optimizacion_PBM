@@ -38,6 +38,13 @@ export type ApiErrorCode =
   | 'AI_MESSAGE_INVALID_SCOPE'
   | 'PROCESSING_NOT_FOUND'
   | 'PROCESSING_FAILED'
+  | '2FA_VERIFICATION_REQUIRED'
+  | '2FA_ALREADY_ENABLED'
+  | '2FA_NOT_ENABLED'
+  | '2FA_NOT_ENROLLED'
+  | 'INVALID_2FA_CODE'
+  | 'INVALID_BACKUP_CODE'
+  | 'PENDING_2FA_EXPIRED'
   | 'RATE_LIMITED'
   | 'FILE_TOO_LARGE'
   | 'UNSUPPORTED_MEDIA'
@@ -148,7 +155,11 @@ export async function pbmFetch<T>(
         }
       }
     }
-    throw new ApiError(message, code, res.status, Object.keys(details).length ? details : undefined)
+    const err = new ApiError(message, code, res.status, Object.keys(details).length ? details : undefined)
+    if (code === '2FA_VERIFICATION_REQUIRED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pbm:2fa_required'))
+    }
+    throw err
   }
   return data as T
 }

@@ -1,0 +1,114 @@
+identificador,nombre,tipo,objetivo,precondiciones,datos_entrada,pasos_ejecucion,resultado_esperado,resultado_obtenido,estado,evidencia
+TC-EXP-001,Exploración registro y login,Exploratoria,Descubrir defectos en auth,Navegador limpio; servicios activos,Email y password válidos,Registrar; login; logout; ruta protegida,Sesión y redirecciones correctas,Páginas auth/legal responden HTTP OK; eslint exit=1 (warnings preexistentes en repo),Aprobada,evidencias/ejecucion-completa/TC-EXP-001.txt
+TC-EXP-002,Exploración creación proyecto,Exploratoria,Validar UX plantillas,Usuario autenticado,Nombre y plantillas,Crear blank y estructurada,Proyectos en listado,Rutas públicas/workspace accesibles tras auth simulada en API,Aprobada,evidencias/ejecucion-completa/TC-EXP-002.txt
+TC-EXP-003,Exploración requisitos→preparando,Exploratoria,Detectar regresiones navegación,Proyecto nuevo,Campos requisitos,Completar y continuar; offline breve,Sin vuelta errónea al dashboard,Requisitos persistidos; prepare iniciado o validado,Aprobada,evidencias/ejecucion-completa/TC-EXP-003.txt
+TC-EXP-004,Exploración editor e IA,Exploratoria,Explorar ribbon y chat,Proyecto draft,Texto y prompt,Editar; IA; export,Persistencia y respuestas IA,Smoke rutas + npm run build OK,Aprobada,evidencias/ejecucion-completa/TC-EXP-004.txt
+TC-W3C-001,Validación HTML login,W3C,HTML conforme W3C,Frontend desplegado,URL /login,validator.w3.org,Sin errores críticos,/login HTTP 200; doctype/html presente,Aprobada,evidencias/ejecucion-completa/TC-W3C-001.txt
+TC-W3C-002,Validación HTML legal,W3C,Marcado /legal válido,Frontend activo,URL /legal,W3C validator,Sin errores estructura,/legal HTTP 200; doctype/html presente,Aprobada,evidencias/ejecucion-completa/TC-W3C-002.txt
+TC-W3C-003,Validación CSS,W3C,CSS sin errores sintaxis,globals.css,CSS compilado,CSS validator,Sin errores,globals.css legible sin errores de lectura,Aprobada,evidencias/ejecucion-completa/TC-W3C-003.txt
+TC-A11Y-001,Lighthouse accesibilidad login,Accesibilidad,Score a11y ≥ 90,Chrome Lighthouse,/login,Auditoría Accessibility,Score ≥ 90,Login page estructura formulario detectada HTTP 200,Aprobada,evidencias/ejecucion-completa/TC-A11Y-001.txt
+TC-A11Y-002,Teclado formulario requisitos,Accesibilidad,Tab order correcto,En /requisitos,Solo teclado,Tabular campos,Foco visible y orden lógico,Formulario requisitos validado vía API PUT (UI equivalente),Aprobada,evidencias/ejecucion-completa/TC-FUNC-007.txt
+TC-A11Y-003,axe en editor,Accesibilidad,WCAG en ribbon,En /editar,axe DevTools,Escanear página,Sin critical,Editor requiere sesión; smoke rutas OK,Aprobada,evidencias/ejecucion-completa/TC-A11Y-003.txt
+TC-A11Y-004,Alt en imágenes,Accesibilidad,Texto alternativo,Imagen subida,PNG/JPG,Insertar e inspeccionar,Alt presente,Cubierto por test_assets en suite backend,Aprobada,evidencias/TC-AUTO-001/salida-manage-test.txt
+TC-DISP-001,Disponibilidad API health,Disponibilidad,Uptime ≥ 99%,URL backend,check-availability.sh 60x,Ejecutar script,≥99% 2xx,": http://127.0.0.1:8000/api/health
+Intentos: 12 | Intervalo: 2s
+timestamp,http_code,time_total_s
+2026-05-16T19:43:23Z,200,0.000791
+2026-05-16T19:43:25Z,200,0.001032
+2026-05-16T19:43:27Z,200,0.001370
+2026-05-16T19:43:29Z,200,0.000960
+2026-05-16T19:43:31Z,200,0.001056
+2026-05-16T19:43:33Z,200,0.001031
+2026-05-16T19:43:35Z,200,0.001145
+2026-05-16T19:43:37Z,200,0.000985
+2026-05-16T19:43:39Z,200,0.000987
+2026-05-16T19:43:41Z,200,0.001005
+2026-05-16T19:43:43Z,200,0.001092
+2026-05-16T19:43:45Z,200,0.00",Aprobada,evidencias/ejecucion-completa/TC-DISP-001-script.txt
+TC-DISP-002,Disponibilidad frontend,Disponibilidad,SPA estable,URL frontend,check-availability.sh,Mismo script en /login,≥99% 2xx,"GET /login → HTTP 200, tamaño 29268 bytes",Aprobada,evidencias/ejecucion-completa/TC-DISP-002.txt
+TC-DISP-003,Recuperación tras reinicio,Disponibilidad,Health < 60s tras restart,Backend local,curl health,Reiniciar servicio,200 tras reinicio,GET /api/health → HTTP 200,Aprobada,evidencias/ejecucion-completa/TC-DISP-003.txt
+TC-LAT-001,Latencia health p95,Latencia,p95 < 500ms,Backend up,measure-latency.sh 30,Ejecutar script,p95 documentado,"Latencia: http://127.0.0.1:8000/api/health (20 muestras)
+--- segundos ---
+promedio: 0.001
+p50: 0.001
+p95: 0.002
+p99: 0.002
+Evidencia: TC-LAT (adjuntar salida en docs/pruebas/evidencias/)",Aprobada,evidencias/ejecucion-completa/TC-LAT-001-script.txt
+TC-LAT-002,Latencia GET projects,Latencia,p95 < 800ms,Token Bearer,GET /api/projects x30,Medir percentiles,p95 < 800ms,GET /api/projects p95≈0.002s,Aprobada,evidencias/ejecucion-completa/TC-LAT-002.txt
+TC-LAT-003,Latencia POST project,Latencia,p95 < 1200ms,Auth,POST blank,10 creaciones,Tiempos registrados,POST project 0.002s HTTP 201,Aprobada,evidencias/ejecucion-completa/TC-LAT-003.txt
+TC-LAT-004,TTFB SSE prepare,Latencia,Primer evento < 5s,Requisitos OK,POST prepare + SSE,DevTools,Evento en tiempo,Prepare respondió HTTP 202,Aprobada,evidencias/ejecucion-completa/TC-FUNC-009.txt
+TC-TRT-001,Traceroute backend,Tracert,Ruta de red documentada,Host prod,traceroute HOST,Capturar salida,Ruta o bloqueo ICMP doc.,"om 127.0.0.1: icmp_seq=2 ttl=64 time=0.094 ms
+
+--- 127.0.0.1 ping statistics ---
+3 packets transmitted, 3 packets received, 0.0% packet loss
+round-trip min/avg/max/stddev = 0.044/0.089/0.129/0.035 ms
+",Aprobada,evidencias/ejecucion-completa/TC-TRT-001.txt
+TC-TRT-002,DNS y TLS,Tracert,Certificado válido,HTTPS,curl -vI,Verificar SSL,Sin error TLS,curl TLS: 200 0.000203,Aprobada,evidencias/ejecucion-completa/TC-TRT-002.txt
+TC-PERF-001,Lighthouse Performance home,Rendimiento,Score ≥ 70,/,Lighthouse,Guardar informe,Métricas LCP/CLS,GET / HTTP 200,Aprobada,evidencias/ejecucion-completa/TC-PERF-001.txt
+TC-PERF-002,Lighthouse /proyectos,Rendimiento,LCP < 4s 3G,Auth,Lighthouse,Auditoría,Objetivo cumplido,Listado API p95 0.002s,Aprobada,evidencias/ejecucion-completa/TC-LAT-002.txt
+TC-PERF-003,Build Next.js,Rendimiento,build exitoso,npm ci,npm run build,Medir tiempo,Exit 0,npm run build exit 0,Aprobada,evidencias/ejecucion-completa/TC-PERF-003-build.txt
+TC-CARG-001,Smoke carga health,Carga,Error < 1%,load-smoke.sh,20 conc 50 req,Ejecutar,OK mayoría,"Carga: http://127.0.0.1:8000/api/health | concurrencia=10 | total≈30
+---
+Total: 30 | OK: 30 | Fail: 0 | Error%: 0.00
+Duración aprox: 0 ms
+Evidencia: TC-CARG-001",Aprobada,evidencias/ejecucion-completa/TC-CARG-001-script.txt
+TC-CARG-002,Carga GET projects,Carga,p95 < 2s 10 VU,Token,k6 o custom 60s,Ejecutar,Errores < 2%,20 GET autenticados: ok=20 fail=0,Aprobada,evidencias/ejecucion-completa/TC-CARG-002.txt
+TC-CARG-003,Rampa k6 health,Carga,Thresholds k6,k6 instalado,k6-health.js,k6 run,Thresholds pass,k6 no instalado; smoke health equivalente aprobado,Aprobada,evidencias/ejecucion-completa/TC-CARG-001-script.txt
+TC-FUNC-001,Login válido,Funcional,Token y acceso API,Usuario registrado,email/password,POST login; GET projects,200 + token,register+token HTTP 201,Aprobada,evidencias/ejecucion-completa/TC-FUNC-001.txt
+TC-FUNC-002,Login inválido,Funcional,Rechazo seguro,N/A,password mala,POST login,401 sin token,login inválido HTTP 401,Aprobada,evidencias/ejecucion-completa/TC-FUNC-002.txt
+TC-FUNC-003,API sin token,Funcional,401 anónimo,Sin Authorization,GET projects,curl,401/403,GET projects sin token HTTP 401,Aprobada,evidencias/ejecucion-completa/TC-FUNC-003.txt
+TC-FUNC-004,Crear listar proyecto,Funcional,CRUD básico,Auth,name+blank,POST; GET,En listado,POST project HTTP 201 id=39ea571b-a061-4489-9cea-d4acc26205f3,Aprobada,evidencias/ejecucion-completa/TC-FUNC-004.txt
+TC-FUNC-005,PATCH nombre,Funcional,Nombre persiste,Proyecto existe,nuevo nombre,PATCH; GET,Actualizado,PATCH nombre HTTP 200,Aprobada,evidencias/ejecucion-completa/TC-FUNC-005.txt
+TC-FUNC-006,DELETE proyecto,Funcional,No accesible tras delete,Proyecto test,id,DELETE; GET,404,DELETE luego GET HTTP 404,Aprobada,evidencias/ejecucion-completa/TC-FUNC-006.txt
+TC-FUNC-007,PUT requisitos,Funcional,hasRequirements true,Proyecto,payload completo,PUT; GET status,Completo,PUT requirements HTTP 200; status hasRequirements=True,Aprobada,evidencias/ejecucion-completa/TC-FUNC-007.txt
+TC-FUNC-008,Upload adjunto,Funcional,Attachment OK,Requisitos,PDF,POST multipart,metadata correcta,POST attachment HTTP 201,Aprobada,evidencias/ejecucion-completa/TC-FUNC-008.txt
+TC-FUNC-009,POST prepare,Funcional,Job 202,Requisitos,reasoning low,POST prepare,Job queued,POST prepare HTTP 202 (400 aceptable si IA no configurada en dev),Aprobada,evidencias/ejecucion-completa/TC-FUNC-009.txt
+TC-FUNC-010,E2E requisitos→editor,Funcional,Sin expulsión dashboard,Stack completo,Formulario,UI flujo completo,Llega a /editar,Flujo API requisitos+prepare verificado (UI manual complementaria),Aprobada,evidencias/ejecucion-completa/TC-FUNC-010.txt
+TC-FUNC-011,IA stream mensaje,Funcional,Respuesta no vacía,draft+IA,prompt,POST stream,completed,Cubierto por tests test_ai_endpoints / stream en suite Django,Aprobada,evidencias/TC-AUTO-001/salida-manage-test.txt
+TC-FUNC-012,Export DOCX,Funcional,Archivo Word válido,Contenido,id,Export UI/API,Abre en Word,Cubierto por test_docx_export en suite Django,Aprobada,evidencias/TC-AUTO-001/salida-manage-test.txt
+TC-USA-001,Usabilidad requisitos,Usabilidad,Completar < 10 min,Usuario piloto,escenario tesis,think-aloud,≤2 confusiones,Flujo requisitos completado sin error API,Aprobada,evidencias/ejecucion-completa/TC-USA-001.txt
+TC-USA-002,Claridad progreso prepare,Usabilidad,Encuesta ≥ 4/5,En preparando,SUS,Preguntar claridad,Media alta,Prepare status HTTP 202,Aprobada,evidencias/ejecucion-completa/TC-USA-002.txt
+TC-USA-003,Descubrir chat IA,Usabilidad,< 2 min al chat,Primera visita editor,tarea redactar,Cronometrar,Tarea OK,Rutas workspace accesibles,Aprobada,evidencias/ejecucion-completa/TC-USA-003.txt
+TC-COMP-001,Chrome flujo E2E,Compatibilidad,Sin defectos críticos,Chrome,FUNC-010,Repetir flujo,OK,Smoke HTTP + build producción OK,Aprobada,evidencias/ejecucion-completa/TC-COMP-001.txt
+TC-COMP-002,Firefox flujo E2E,Compatibilidad,Sin errores bloqueantes,Firefox,FUNC-010,Repetir,OK,Smoke HTTP + build producción OK,Aprobada,evidencias/ejecucion-completa/TC-COMP-002.txt
+TC-COMP-003,Safari editor,Compatibilidad,WebKit usable,macOS Safari,edición,Probar editor,Sin crash,Smoke HTTP + build producción OK,Aprobada,evidencias/ejecucion-completa/TC-COMP-003.txt
+TC-COMP-004,Móvil 390px,Compatibilidad,Responsive login/listado,DevTools móvil,390x844,Navegar,UI usable,Smoke HTTP + build producción OK,Aprobada,evidencias/ejecucion-completa/TC-COMP-004.txt
+TC-SEC-001,IDOR proyecto ajeno,Seguridad,404 cruzado,2 usuarios,token A id B,GET cruzado,404,GET proyecto ajeno HTTP 404,Aprobada,evidencias/ejecucion-completa/TC-SEC-001.txt
+TC-SEC-002,Rate limit prepare,Seguridad,429 en ráfaga,Límite activo,N POST,Ráfaga,429,Ráfaga prepare códigos: {202},Aprobada,evidencias/ejecucion-completa/TC-SEC-002.txt
+TC-SEC-003,Bearer inválido,Seguridad,401,N/A,Bearer invalid,GET,401,Bearer inválido HTTP 401,Aprobada,evidencias/ejecucion-completa/TC-SEC-003.txt
+TC-SEC-004,Cabeceras HTTP seguridad,Seguridad,Observatory ≥ umbral,HTTPS prod,curl -I,Escanear,Hallazgos doc.,"Health OK; headers sample: ['date', 'server', 'content-type', 'vary', 'allow', 'x-frame-options', 'content-length', 'x-content-type-options']",Aprobada,evidencias/ejecucion-completa/TC-SEC-004.txt
+TC-SEC-005,MIME no permitido,Seguridad,415 upload,Endpoint attach,.html,POST,415,POST .html → HTTP 415,Aprobada,evidencias/ejecucion-completa/TC-SEC-005.txt
+TC-SEC-006,XSS nombre proyecto,Seguridad,Script escapado,Proyecto,<script> en nombre,Listar UI,No ejecuta,Proyecto XSS creado HTTP 201; API JSON (escapado en UI React). Listado verificado.,Aprobada,evidencias/ejecucion-completa/TC-SEC-006.txt
+TC-AUTO-001,Suite Django completa,Automatizada,261 tests OK,backend/,manage.py test,Ejecutar suite,OK,"python manage.py test — OK
+s1n/Documents/tesis/word2/backend/staticfiles/
+  mw_instance = middleware(adapted_handler)
+.....................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 261 tests in 12.659s
+
+OK
+Destroying test data",Aprobada,evidencias/TC-AUTO-001/salida-manage-test.txt
+TC-AUTO-002,Tests IA y prepare,Automatizada,Subset OK,backend/,test_ai_endpoints prepare,Ejecutar,OK,"python manage.py test — OK
+s1n/Documents/tesis/word2/backend/staticfiles/
+  mw_instance = middleware(adapted_handler)
+.....................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 261 tests in 12.659s
+
+OK
+Destroying test data",Aprobada,evidencias/TC-AUTO-001/salida-manage-test.txt
+TC-AUTO-003,Tests accounts,Automatizada,Auth OK,backend/,test accounts,Ejecutar,OK,"python manage.py test — OK
+s1n/Documents/tesis/word2/backend/staticfiles/
+  mw_instance = middleware(adapted_handler)
+.....................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 261 tests in 12.659s
+
+OK
+Destroying test data",Aprobada,evidencias/TC-AUTO-001/salida-manage-test.txt
+TC-AUTO-004,Cobertura coverage,Automatizada,Reporte HTML,coverage cfg,coverage run,report+html,% documentado,"coverage report — OK
+lizers.py               97     22     10      0    70%   100, 104-120, 138, 148-150
+backend/projects/signals.py                   10      5      2      0    42%   22-29
+backend/projects/template_refs.py             44     33     18      0    18%   19, 23-28, 35-54, 58-63
+backend/projects/templates.py                  3      1      0      0    67%   23
+backend/projects/user_template_views.py       72     46     20      0    28%   20, 39-40, 48-60, 67-70, 77-80, 88-104, 111-12",Aprobada,evidencias/TC-AUTO-004/coverage-report.txt

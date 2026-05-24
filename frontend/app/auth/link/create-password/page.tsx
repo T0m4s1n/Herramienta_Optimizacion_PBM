@@ -9,6 +9,7 @@ import * as z from 'zod'
 import { CheckCircle2, Loader2 } from 'lucide-react'
 
 import { completeAccountLinkPassword } from '@/lib/authAccounts'
+import { storePending2FA } from '@/lib/twoFactor'
 import { useAuth } from '@/lib/AuthContext'
 import { consumeAfterLinkLoginNext } from '@/lib/oauthRedirect'
 import { cn } from '@/lib/utils'
@@ -64,6 +65,13 @@ function CreatePasswordInner() {
         return
       }
       setError('root', { message: 'No se pudo crear la contraseña. Intenta de nuevo.' })
+      return
+    }
+
+    if (result.kind === 'requires_2fa') {
+      storePending2FA({ pendingToken: result.pendingToken, expiresAt: result.expiresAt })
+      const next = consumeAfterLinkLoginNext() ?? '/proyectos/nuevo'
+      router.replace(`/login/verify?next=${encodeURIComponent(next)}`)
       return
     }
 

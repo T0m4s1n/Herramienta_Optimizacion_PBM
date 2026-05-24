@@ -233,33 +233,44 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertEqual(res.json()["message"]["status"], "done")
             self.assertEqual(res.json()["message"]["response"], "Respuesta IA")
 
-    def test_ai_messages_accepts_reasoning_effort_payload(self):
+    def test_ai_messages_ignores_reasoning_effort_payload(self):
         project = self.create_project()
         pid = project["id"]
 
-        with patch("projects.ai_messages.reasoning_completion") as reasoning:
-            reasoning.return_value = AIProviderResult(text="Respuesta IA")
+        with patch("projects.ai_messages.chat_completion") as chat:
+            chat.return_value = AIProviderResult(text="Respuesta IA")
             res = self.auth.post(
                 f"/api/projects/{pid}/ai/messages",
                 {"prompt": "Hola", "scope": {"mode": "document"}, "reasoning": {"effort": "low"}},
                 format="json",
             )
             self.assertEqual(res.status_code, status.HTTP_200_OK)
+            chat.assert_called_once()
             from projects.models import AIMessage
 
             message = AIMessage.objects.get(id=res.json()["message"]["id"])
-            self.assertEqual(message.reasoning_effort, "low")
+            self.assertEqual(message.reasoning_effort, "")
 
-    def test_ai_messages_rejects_invalid_reasoning_effort(self):
+    def test_ai_messages_stream_ignores_reasoning_effort(self):
         project = self.create_project()
         pid = project["id"]
-        res = self.auth.post(
-            f"/api/projects/{pid}/ai/messages",
-            {"prompt": "Hola", "scope": {"mode": "document"}, "reasoning": {"effort": "invalid"}},
-            format="json",
-        )
-        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(res.json()["error"]["code"], "VALIDATION_ERROR")
+
+        with patch("projects.ai_provider.reasoning_completion_stream") as reasoning_stream:
+            with patch("projects.ai_views.chat_completion_stream") as chat_stream:
+                chat_stream.return_value = iter([AIProviderStreamChunk(delta="Hola")])
+                res = self.auth.post(
+                    f"/api/projects/{pid}/ai/messages?stream=1",
+                    {"prompt": "Hola", "scope": {"mode": "document"}, "reasoning": {"effort": "high"}},
+                    format="json",
+                )
+                self.assertEqual(res.status_code, status.HTTP_200_OK)
+                list(res.streaming_content)
+                reasoning_stream.assert_not_called()
+                chat_stream.assert_called_once()
+                from projects.models import AIMessage
+
+                message = AIMessage.objects.order_by("-created_at").first()
+                self.assertEqual(message.reasoning_effort, "")
 
     def test_ai_messages_async_returns_accepted_with_message_shape(self):
         project = self.create_project()

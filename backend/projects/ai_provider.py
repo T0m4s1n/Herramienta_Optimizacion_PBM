@@ -314,6 +314,7 @@ def chat_completion_reasoning_with_tools(
     tool_choice: str | dict | None,
     model: str,
     reasoning_effort: str | None,
+    use_thinking: bool = True,
 ) -> dict:
     """
     Chat completions no streaming con tools (OpenAI-compatible: DeepSeek, etc.).
@@ -330,7 +331,7 @@ def chat_completion_reasoning_with_tools(
     }
     if tool_choice is not None:
         payload["tool_choice"] = tool_choice
-    if reasoning_effort:
+    if use_thinking and reasoning_effort:
         payload["thinking"] = {"type": "enabled"}
         payload["reasoning_effort"] = reasoning_effort
 

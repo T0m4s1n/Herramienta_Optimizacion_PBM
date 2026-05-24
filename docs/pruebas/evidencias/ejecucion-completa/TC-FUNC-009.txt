@@ -1,0 +1,1 @@
+POST prepare HTTP 202 (400 aceptable si IA no configurada en dev)

@@ -1,0 +1,5 @@
+Carga: http://127.0.0.1:8000/api/health | concurrencia=10 | total≈30
+---
+Total: 30 | OK: 30 | Fail: 0 | Error%: 0.00
+Duración aprox: 0 ms
+Evidencia: TC-CARG-001

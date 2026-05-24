@@ -301,6 +301,14 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "accounts.exceptions.api_exception_handler",
+    "DEFAULT_THROTTLE_CLASSES": [] if "test" in sys.argv else [
+        "rest_framework.throttling.ScopedRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_login": "10/min",
+        "auth_2fa_verify": "10/min",
+        "auth_2fa_recover": "5/min",
+    },
 }
 
 SPECTACULAR_SETTINGS = {

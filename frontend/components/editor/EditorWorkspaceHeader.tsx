@@ -50,7 +50,7 @@ export function EditorWorkspaceHeader({
   const paper = PAPER_SIZES[paperSize]
 
   return (
-    <header className="sticky top-0 z-40 flex h-11 shrink-0 items-center gap-1.5 border-b border-[#E5E7EB] bg-gradient-to-r from-[#FAFBFC] via-[#F5F7FA] to-[#EFF3F8] px-2 shadow-[0_1px_0_rgba(15,23,42,0.04),0_6px_20px_-18px_rgba(24,90,189,0.45)] backdrop-blur sm:h-12 sm:gap-2 sm:px-3">
+    <header className="sticky top-0 z-[45] flex h-11 shrink-0 items-center gap-1.5 border-b border-[#E5E7EB] bg-white/95 px-2 shadow-[0_1px_0_rgba(15,23,42,0.04),0_6px_20px_-18px_rgba(24,90,189,0.45)] backdrop-blur sm:h-12 sm:gap-2 sm:px-3">
       <Link
         href="/proyectos"
         className="rounded-md p-1.5 text-[#475569] transition hover:bg-white hover:text-[#0F172A]"

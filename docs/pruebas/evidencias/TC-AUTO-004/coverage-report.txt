@@ -1,0 +1,30 @@
+Name                                       Stmts   Miss Branch BrPart  Cover   Missing
+--------------------------------------------------------------------------------------
+backend/accounts/authentication.py            30     18      8      0    32%   11-30, 33, 41
+backend/accounts/exceptions.py                12     12      6      0     0%   1-26
+backend/accounts/models.py                    73     17      4      0    73%   13-22, 25-27, 30-32, 62-63
+backend/accounts/serializers.py               96     18     12      0    72%   27-32, 35, 55-60, 81-85
+backend/accounts/social_auth.py               93     74     32      0    15%   18-21, 25-45, 54-69, 78-93, 97-111, 115-143, 149-151
+backend/accounts/views.py                    390    308    138      0    16%   50, 54-58, 62-70, 74-77, 81-123, 135-151, 163-193, 205-237, 249-294, 305-383, 395-465, 476, 487-489, 501-540, 552-567, 579-599, 614-626, 638-655, 666-667, 675-680, 692-701
+backend/backend/ai_config.py                 128     28     38     14    69%   46-47, 49, 51, 58-59, 61, 63, 70, 73, 82, 83->85, 101-105, 109, 115, 125, 132, 188-195
+backend/projects/ai_messages.py               37     27      4      0    24%   13, 20-25, 29-68, 76-77
+backend/projects/ai_provider.py              258    230    100      0     8%   18-19, 29-34, 38-45, 55-66, 70-122, 126-177, 182-208, 217-231, 241-287, 291-292, 302, 322-380, 404-456
+backend/projects/ai_views.py                 606    505    232      0    12%   40-44, 48-51, 62, 77-90, 94-108, 115-116, 131, 149, 153-163, 171-198, 202-205, 209-221, 238-245, 249-265, 273-278, 287-319, 327-341, 349-378, 394-436, 444-486, 494-528, 536-559, 568-644, 648-659, 663-669, 677-682, 686-804, 813-854, 888-910, 928-1065, 1073-1139
+backend/projects/api_utils.py                 12      8      2      0    29%   7-10, 14-17
+backend/projects/asset_views.py               86     57     24      0    26%   55-57, 75-85, 100-105, 112-154, 165-176, 196-218
+backend/projects/citations_normalize.py       43     36     18      0    11%   20-73
+backend/projects/document_blocks.py           59     55     44      0     4%   10-63, 68-76
+backend/projects/models.py                   169     16      2      0    89%   57-58, 112-116, 141-144, 196-201
+backend/projects/pm_plaintext.py              18     14      8      0    15%   10-25
+backend/projects/prepare_jobs.py             270    245    122      0     6%   102-124, 128, 140, 149-177, 182-186, 198-212, 221-261, 265-276, 284-332, 337-422, 426-514, 518-519
+backend/projects/project_export_views.py      57     35     14      0    31%   34-75, 92-108
+backend/projects/rate_limit.py                12     10      2      0    14%   5-14
+backend/projects/renderers.py                  6      1      0      0    83%   9
+backend/projects/serializers.py               97     22     10      0    70%   100, 104-120, 138, 148-150
+backend/projects/signals.py                   10      5      2      0    42%   22-29
+backend/projects/template_refs.py             44     33     18      0    18%   19, 23-28, 35-54, 58-63
+backend/projects/templates.py                  3      1      0      0    67%   23
+backend/projects/user_template_views.py       72     46     20      0    28%   20, 39-40, 48-60, 67-70, 77-80, 88-104, 111-122, 126-129
+backend/projects/views.py                    155    117     62      0    18%   29-35, 46, 57-60, 71-77, 85-111, 118-121, 128-131, 139-256, 263-267
+--------------------------------------------------------------------------------------
+TOTAL                                       2836   1938    922     14    24%

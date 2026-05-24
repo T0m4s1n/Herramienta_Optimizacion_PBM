@@ -1,0 +1,244 @@
+
+> word2@0.1.0 lint
+> eslint
+
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/(workspace)/cuenta/ajustes/page.tsx
+  174:21  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element
+  217:21  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/(workspace)/cuenta/page.tsx
+   65:21  warning  Compilation Skipped: Use of incompatible library
+
+This API returns functions which cannot be memoized without leading to stale UI. To prevent this, by default React Compiler will skip memoizing this component/hook. However, you may see issues if values from this API are passed to other components/hooks that are memoized.
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/(workspace)/cuenta/page.tsx:65:21
+  63 |   })
+  64 |
+> 65 |   const nameWatch = watch('name')
+     |                     ^^^^^ React Hook Form's `useForm()` API returns a `watch()` function which cannot be memoized safely.
+  66 |
+  67 |   useEffect(() => {
+  68 |     if (!sessionReady) return  react-hooks/incompatible-library
+  180:21  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element                                                                                                                                                                                                                                                                                                                                                                                                      @next/next/no-img-element
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/(workspace)/proyectos/nuevo/page.tsx
+  100:21  warning  Compilation Skipped: Use of incompatible library
+
+This API returns functions which cannot be memoized without leading to stale UI. To prevent this, by default React Compiler will skip memoizing this component/hook. However, you may see issues if values from this API are passed to other components/hooks that are memoized.
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/(workspace)/proyectos/nuevo/page.tsx:100:21
+   98 |   })
+   99 |
+> 100 |   const nameValue = watch('name') ?? ''
+      |                     ^^^^^ React Hook Form's `useForm()` API returns a `watch()` function which cannot be memoized safely.
+  101 |
+  102 |   const nameReg = register('name')
+  103 |  react-hooks/incompatible-library
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/auth/link/create-password/page.tsx
+  47:17  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/auth/link/create-password/page.tsx:47:17
+  45 |
+  46 |   useEffect(() => {
+> 47 |     if (!token) setExpiredNotice(true)
+     |                 ^^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect
+  48 |   }, [token])
+  49 |
+  50 |   const onSubmit = async (data: PasswordValues) => {  react-hooks/set-state-in-effect
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/forgot-password/page.tsx
+  46:5  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/forgot-password/page.tsx:46:5
+  44 |
+  45 |   useEffect(() => {
+> 46 |     setDevHost(isLocalhost())
+     |     ^^^^^^^^^^ Avoid calling setState() directly within an effect
+  47 |   }, [])
+  48 |
+  49 |   const onSubmit = async (data: ForgotPasswordValues) => {  react-hooks/set-state-in-effect
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/login/page.tsx
+  53:7  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/login/page.tsx:53:7
+  51 |     const sp = new URLSearchParams(window.location.search)
+  52 |     if (sp.get('reset') === 'ok') {
+> 53 |       setResetOkBanner(true)
+     |       ^^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect
+  54 |       window.history.replaceState({}, '', '/login')
+  55 |       return
+  56 |     }  react-hooks/set-state-in-effect
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/page.tsx
+  82:3  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/app/page.tsx:82:3
+  80 |      ? 'dark'
+  81 |      : 'light'
+> 82 |   setTheme(preferred)
+     |   ^^^^^^^^ Avoid calling setState() directly within an effect
+  83 |  }, [])
+  84 |
+  85 |  useEffect(() => {  react-hooks/set-state-in-effect
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/components/Header.tsx
+  51:5  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/components/Header.tsx:51:5
+  49 |
+  50 |   useEffect(() => {
+> 51 |     setMobileMenuOpen(false)
+     |     ^^^^^^^^^^^^^^^^^ Avoid calling setState() directly within an effect
+  52 |   }, [pathname])
+  53 |
+  54 |   return (  react-hooks/set-state-in-effect
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/components/UserProfileMenu.tsx
+  148:17  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element
+  224:21  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/editor/workspace/ProjectEditorWorkspaceV2.tsx
+  108:36  warning  '_msg' is defined but never used  @typescript-eslint/no-unused-vars
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/hooks/ai/useAIChatContext.ts
+  39:43  error  Compilation Skipped: Existing memoization could not be preserved
+
+React Compiler has skipped optimizing this component because the existing manual memoization could not be preserved. The inferred dependencies did not match the manually specified dependencies, which could cause the value to change more or less frequently than expected. The inferred dependency was `opts.selectedIdRef.current`, but the source dependencies were [opts.sections, opts.documentName, opts.paperSize, opts.selectedIdRef, opts.selectedRangeSectionIdRef, opts.selectedRangeBlockIndexRef, opts.activeSectionIdRef, opts.selectedTextOverride, opts.sectionBlockDrafts, opts.conversationMessages, opts.historyLimit, opts.savedCitations, includedSectionIds]. Differences in ref.current access.
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/hooks/ai/useAIChatContext.ts:39:43
+   37 |   }, [])
+   38 |
+>  39 |   const buildContextPayload = useCallback((): AIContextPayload => {
+      |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+>  40 |    const focused =
+      | ^^^^^^^^^^^^^^^^^^
+>  41 |     opts.selectedIdRef.current ?? opts.activeSectionIdRef.current ?? opts.sections[0]?.id ?? ''
+      …
+      | ^^^^^^^^^^^^^^^^^^
+> 105 |    }
+      | ^^^^^^^^^^^^^^^^^^
+> 106 |   }, [
+      | ^^^^ Could not preserve existing manual memoization
+  107 |    opts.sections,
+  108 |    opts.documentName,
+  109 |    opts.paperSize,               react-hooks/preserve-manual-memoization
+  39:43  error  Compilation Skipped: Existing memoization could not be preserved
+
+React Compiler has skipped optimizing this component because the existing manual memoization could not be preserved. The inferred dependencies did not match the manually specified dependencies, which could cause the value to change more or less frequently than expected. The inferred dependency was `opts.selectedRangeSectionIdRef.current`, but the source dependencies were [opts.sections, opts.documentName, opts.paperSize, opts.selectedIdRef, opts.selectedRangeSectionIdRef, opts.selectedRangeBlockIndexRef, opts.activeSectionIdRef, opts.selectedTextOverride, opts.sectionBlockDrafts, opts.conversationMessages, opts.historyLimit, opts.savedCitations, includedSectionIds]. Differences in ref.current access.
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/hooks/ai/useAIChatContext.ts:39:43
+   37 |   }, [])
+   38 |
+>  39 |   const buildContextPayload = useCallback((): AIContextPayload => {
+      |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+>  40 |    const focused =
+      | ^^^^^^^^^^^^^^^^^^
+>  41 |     opts.selectedIdRef.current ?? opts.activeSectionIdRef.current ?? opts.sections[0]?.id ?? ''
+      …
+      | ^^^^^^^^^^^^^^^^^^
+> 105 |    }
+      | ^^^^^^^^^^^^^^^^^^
+> 106 |   }, [
+      | ^^^^ Could not preserve existing manual memoization
+  107 |    opts.sections,
+  108 |    opts.documentName,
+  109 |    opts.paperSize,   react-hooks/preserve-manual-memoization
+  39:43  error  Compilation Skipped: Existing memoization could not be preserved
+
+React Compiler has skipped optimizing this component because the existing manual memoization could not be preserved. The inferred dependencies did not match the manually specified dependencies, which could cause the value to change more or less frequently than expected. The inferred dependency was `opts.selectedRangeBlockIndexRef.current`, but the source dependencies were [opts.sections, opts.documentName, opts.paperSize, opts.selectedIdRef, opts.selectedRangeSectionIdRef, opts.selectedRangeBlockIndexRef, opts.activeSectionIdRef, opts.selectedTextOverride, opts.sectionBlockDrafts, opts.conversationMessages, opts.historyLimit, opts.savedCitations, includedSectionIds]. Differences in ref.current access.
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/hooks/ai/useAIChatContext.ts:39:43
+   37 |   }, [])
+   38 |
+>  39 |   const buildContextPayload = useCallback((): AIContextPayload => {
+      |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+>  40 |    const focused =
+      | ^^^^^^^^^^^^^^^^^^
+>  41 |     opts.selectedIdRef.current ?? opts.activeSectionIdRef.current ?? opts.sections[0]?.id ?? ''
+      …
+      | ^^^^^^^^^^^^^^^^^^
+> 105 |    }
+      | ^^^^^^^^^^^^^^^^^^
+> 106 |   }, [
+      | ^^^^ Could not preserve existing manual memoization
+  107 |    opts.sections,
+  108 |    opts.documentName,
+  109 |    opts.paperSize,  react-hooks/preserve-manual-memoization
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/hooks/ai/useAIChatMessages.ts
+  17:4  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/hooks/ai/useAIChatMessages.ts:17:4
+  15 |   useEffect(() => {
+  16 |    if (!projectId) return
+> 17 |    setIsHydrated(false)
+     |    ^^^^^^^^^^^^^ Avoid calling setState() directly within an effect
+  18 |    try {
+  19 |     const raw = localStorage.getItem(storageKey(projectId))
+  20 |     if (!raw) {  react-hooks/set-state-in-effect
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/hooks/useChatPanelAnimation.ts
+  15:5  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/hooks/useChatPanelAnimation.ts:15:5
+  13 |    if (!isWideViewport) {
+  14 |     /** En viewport estrecha no animamos dock: sin DOM dedicado desde este hook */
+> 15 |     setMounted(false)
+     |     ^^^^^^^^^^ Avoid calling setState() directly within an effect
+  16 |     setIsAnimatingIn(false)
+  17 |     return
+  18 |    }  react-hooks/set-state-in-effect
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/lib/documentStructure.ts
+  89:2  warning  '_projectName' is defined but never used  @typescript-eslint/no-unused-vars
+
+/Users/t0m4s1n/Documents/tesis/word2/frontend/lib/projectApi.ts
+  753:12  warning  'error' is defined but never used  @typescript-eslint/no-unused-vars
+
+✖ 20 problems (10 errors, 10 warnings)
+

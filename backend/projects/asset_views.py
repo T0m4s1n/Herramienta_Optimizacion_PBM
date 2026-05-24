@@ -7,6 +7,7 @@ Endpoints:
     GET    /api/projects/<uuid:id>/assets         lista los assets del proyecto
     DELETE /api/projects/<uuid:id>/assets/<uuid>  borra el asset (file en R2 vía signal)
     GET    /api/projects/<uuid:id>/assets/<uuid>/raw   redirige a URL firmada fresca
+           ?inline=1                                   devuelve bytes (CORS: display/export/HEAD de SuperDoc)
 
 Diseño del endpoint `/raw`:
     El frontend inserta en el HTML del editor un `<img src=".../assets/<id>/raw">`,
@@ -22,10 +23,11 @@ Diseño del endpoint `/raw`:
 
 from __future__ import annotations
 
-from django.http import HttpResponseRedirect
+from django.http import FileResponse, HttpResponseRedirect
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
+from accounts.permissions import Session2FAVerified
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -92,7 +94,7 @@ class ProjectAssetsListCreateView(APIView):
            `width`, `height`, `alt` (texto alternativo).
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
     parser_classes = [MultiPartParser, FormParser]
 
     @extend_schema(operation_id="projects_assets_list")
@@ -158,7 +160,7 @@ class ProjectAssetsListCreateView(APIView):
 
 
 class ProjectAssetDeleteView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, Session2FAVerified]
 
     @extend_schema(operation_id="projects_assets_delete")
     def delete(self, request, id, assetId):
@@ -201,6 +203,16 @@ class ProjectAssetRawView(APIView):
         )
         if not asset or not asset.file:
             return error_response("NOT_FOUND", "Asset not found", status.HTTP_404_NOT_FOUND)
+
+        # `?inline=1` sirve el binario en la misma respuesta API (con CORS del middleware).
+        # SuperDoc hace `fetch(url)` al exportar DOCX; un 302 a R2 o /media/ suele fallar
+        # por CORS desde el origen del frontend (localhost:3000).
+        if request.GET.get("inline") == "1":
+            mime = (asset.mime_type or "application/octet-stream").split(";")[0].strip()
+            try:
+                return FileResponse(asset.file.open("rb"), content_type=mime)
+            except Exception:
+                return error_response("NOT_FOUND", "Asset file unavailable", status.HTTP_404_NOT_FOUND)
 
         # `.file.url` genera la URL firmada (S3Storage) o la pública (/media/)
         # de forma transparente. 302 (temporary) porque la URL firmada cambia
