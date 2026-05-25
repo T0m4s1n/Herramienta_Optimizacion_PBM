@@ -1,23 +1,20 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
-  BrainCircuit,
   CheckCircle2,
   Circle,
-  FileSearch,
-  ListChecks,
   Loader2,
   OctagonX,
   RotateCcw,
-  Sparkles,
-  Wand2,
   XCircle,
 } from 'lucide-react'
+import { PrepareDocumentSvg } from '@/components/prepare/PrepareDocumentSvg'
+import { PreparePhaseChip } from '@/components/prepare/PreparePhaseChip'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import {
   cancelPrepareJob,
@@ -44,25 +41,11 @@ import {
   setProjectCreationState,
 } from '@/lib/projectCreationState'
 
-type Phase = {
-  id: string
-  label: string
-  icon: React.ComponentType<{ className?: string }>
-}
-
 type SectionStatus = {
   title: string
   status: 'pending' | 'running' | 'done' | 'failed'
   words: number
 }
-
-const PROCESS_PHASES: Phase[] = [
-  { id: 'receive', label: 'Recibiendo requisitos del proyecto', icon: Sparkles },
-  { id: 'docs', label: 'Leyendo documentos y anexos', icon: FileSearch },
-  { id: 'sections', label: 'Acomodando estructura y secciones', icon: ListChecks },
-  { id: 'thinking', label: 'IA razonando sobre el documento', icon: BrainCircuit },
-  { id: 'draft', label: 'Preparando base para generar contenido', icon: Wand2 },
-]
 
 const INTRO_SLIDES = [
   {
@@ -84,10 +67,11 @@ const AUTO_RETRY_DELAYS_MS = [5000, 12000, 25000]
 const CHARS_PER_FRAME = 2
 const FRAME_INTERVAL_MS = 32
 
-function ReasoningPanel({ text }: { text: string }) {
+function CollapsibleReasoningPanel({ text }: { text: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const revealedRef = useRef(0)
   const [displayedLen, setDisplayedLen] = useState(0)
+  const [open, setOpen] = useState(false)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
@@ -103,10 +87,10 @@ function ReasoningPanel({ text }: { text: string }) {
   }, [text])
 
   useEffect(() => {
-    if (containerRef.current) {
+    if (open && containerRef.current) {
       containerRef.current.scrollTo({ top: containerRef.current.scrollHeight, behavior: 'smooth' })
     }
-  }, [displayedLen])
+  }, [displayedLen, open])
 
   const visible = text.slice(0, displayedLen)
 
@@ -115,19 +99,42 @@ function ReasoningPanel({ text }: { text: string }) {
       initial={{ opacity: 0, height: 0 }}
       animate={{ opacity: 1, height: 'auto' }}
       exit={{ opacity: 0, height: 0 }}
-      transition={{ duration: 0.4, ease: 'easeOut' }}
-      className="mt-1.5 overflow-hidden"
+      transition={{ duration: 0.35, ease: 'easeOut' }}
+      className="mt-2 overflow-hidden rounded-lg border border-slate-200/70 bg-slate-50/60"
     >
-      <div
-        ref={containerRef}
-        className="max-h-[3.75rem] overflow-y-auto scroll-smooth scrollbar-none"
-        style={{ scrollbarWidth: 'none' }}
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-[11px] font-semibold text-slate-500 hover:text-slate-700"
       >
-        <p className="text-xs leading-relaxed text-slate-400/80 italic">
-          {visible}
-          <span className="ml-0.5 inline-block h-3 w-[3px] animate-pulse rounded-sm bg-slate-300/60" />
-        </p>
-      </div>
+        <span className="flex items-center gap-1.5">
+          <span className="inline-flex h-1.5 w-1.5 rounded-full bg-sky-400 animate-pulse" />
+          Razonamiento de la IA
+        </span>
+        <span className="text-slate-400">{open ? '▲' : '▼'}</span>
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.28, ease: 'easeInOut' }}
+            className="overflow-hidden"
+          >
+            <div
+              ref={containerRef}
+              className="max-h-[4.5rem] overflow-y-auto scroll-smooth px-3 pb-2"
+              style={{ scrollbarWidth: 'none' }}
+            >
+              <p className="text-xs leading-relaxed text-slate-400 italic">
+                {visible}
+                <span className="ml-0.5 inline-block h-3 w-[3px] animate-pulse rounded-sm bg-slate-300/60" />
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   )
 }
@@ -346,6 +353,7 @@ export default function PreparandoProyectoPage() {
   const [stoppingPrepare, setStoppingPrepare] = useState(false)
   const [reasoningText, setReasoningText] = useState('')
   const [currentPhase, setCurrentPhase] = useState<string>('receive')
+  const [currentSectionIndex, setCurrentSectionIndex] = useState<number | null>(null)
   const composingRef = useRef(false)
   const cancelledByErrorRef = useRef(false)
   const userCancelledPrepareRef = useRef(false)
@@ -925,6 +933,7 @@ export default function PreparandoProyectoPage() {
     // y 70..99 para la composición de secciones (la parte larga). 100 se setea al
     // terminar todo. Así evitamos que la barra salte hacia atrás entre fases.
     resetProgressBaseline()
+    setCurrentSectionIndex(null)
     setSectionStatuses([])
     setCompletedSections(0)
     setTotalSections(0)
@@ -939,8 +948,9 @@ export default function PreparandoProyectoPage() {
           applyUiProgress(((job.progress || 0) * PREPARE_RANGE) / 100, { message })
           setStatusMessage(message)
           if (job.phase) setCurrentPhase(job.phase)
-          if (job.reasoningText) {
-            setReasoningText(job.reasoningText)
+          if (job.reasoningText) setReasoningText(job.reasoningText)
+          if (typeof (job as { currentSectionIndex?: number }).currentSectionIndex === 'number') {
+            setCurrentSectionIndex((job as { currentSectionIndex?: number }).currentSectionIndex!)
           }
           if (job.status === 'done') {
             setReasoningText('')
@@ -1015,8 +1025,9 @@ export default function PreparandoProyectoPage() {
               applyUiProgress(progressRef.current, { message: payload.message })
             }
             if (payload.phase) setCurrentPhase(payload.phase)
-            if (payload.reasoningText) {
-              setReasoningText(payload.reasoningText)
+            if (payload.reasoningText) setReasoningText(payload.reasoningText)
+            if (typeof payload.currentSectionIndex === 'number') {
+              setCurrentSectionIndex(payload.currentSectionIndex)
             }
             if (payload.message) setStatusMessage(payload.message)
             if (event === 'completed') {
@@ -1080,11 +1091,6 @@ export default function PreparandoProyectoPage() {
     showIntro,
   ])
 
-  const activePhaseIndex = useMemo(() => {
-    const idx = PROCESS_PHASES.findIndex((p) => p.id === currentPhase)
-    return idx >= 0 ? idx : 0
-  }, [currentPhase])
-
   const handleManualRetry = useCallback(() => {
     if (retryTimeoutRef.current) {
       window.clearTimeout(retryTimeoutRef.current)
@@ -1098,6 +1104,7 @@ export default function PreparandoProyectoPage() {
     setRetryCountdownSec(null)
     setReasoningText('')
     setCurrentPhase('receive')
+    setCurrentSectionIndex(null)
     setSectionStatuses([])
     resetProgressBaseline()
     setAttemptNumber((prev) => prev + 1)
@@ -1233,66 +1240,43 @@ export default function PreparandoProyectoPage() {
               animate={{ opacity: 1, y: 0 }}
               className="mt-6 overflow-hidden rounded-2xl border border-[#D1D1D1] bg-white/95 p-6 shadow-[0_20px_60px_-30px_rgba(15,23,42,0.35)] backdrop-blur-sm"
             >
-              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-[11px] font-semibold text-primary">
-                <Sparkles className="h-3.5 w-3.5" />
-                Modo generación inteligente
-              </div>
-              <div className="mt-1 rounded-xl border border-[#E6E6E6] bg-gradient-to-b from-white to-[#F8FBFF] p-5">
-                <div className="flex items-center gap-4">
-                  <div className="relative h-16 w-16 shrink-0">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                {/* SVG document protagonist */}
+                <div className="flex shrink-0 flex-col items-center gap-2">
+                  <PrepareDocumentSvg
+                    progress={progress}
+                    currentSectionIndex={currentSectionIndex}
+                    totalSections={totalSections || undefined}
+                    className="h-[152px] w-[116px]"
+                  />
+                  <AnimatePresence mode="wait">
+                    <PreparePhaseChip key={currentPhase} phase={currentPhase} />
+                  </AnimatePresence>
+                </div>
+
+                {/* Status and sections */}
+                <div className="min-w-0 flex-1">
+                  <p className="text-base font-semibold tracking-tight text-slate-800">
+                    Preparando documento con IA
+                  </p>
+                  <p className="mt-0.5 text-sm text-slate-500">
+                    {sectionStatuses.length > 0
+                      ? `Secciones: ${completedSections}/${totalSections} completadas`
+                      : 'Organizando estructura…'}
+                  </p>
+
+                  {/* thin progress stripe (no %) */}
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200/80">
                     <motion.div
-                      className="absolute inset-0 rounded-full bg-gradient-to-br from-primary/20 via-[#185ABD]/20 to-primary/30 blur-[2px]"
-                      animate={{ scale: [0.95, 1.05, 0.95], opacity: [0.55, 0.95, 0.55] }}
-                      transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                      className="h-full rounded-full bg-gradient-to-r from-[#185ABD] via-[#2d6fd1] to-primary"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.max(4, progress)}%` }}
+                      transition={{ ease: 'easeOut', duration: 0.35 }}
                     />
-                    <svg viewBox="0 0 120 120" className="relative h-16 w-16 -rotate-90">
-                      <circle cx="60" cy="60" r="48" stroke="#DFE7F4" strokeWidth="10" fill="none" />
-                      <motion.circle
-                        cx="60"
-                        cy="60"
-                        r="48"
-                        stroke="url(#loadProgress)"
-                        strokeWidth="10"
-                        strokeLinecap="round"
-                        fill="none"
-                        strokeDasharray={301.6}
-                        animate={{
-                          strokeDashoffset: 301.6 - (Math.max(2, progress) / 100) * 301.6,
-                        }}
-                        transition={{ duration: 0.45, ease: 'easeOut' }}
-                      />
-                      <defs>
-                        <linearGradient id="loadProgress" x1="0" y1="0" x2="120" y2="120">
-                          <stop offset="0%" stopColor="#185ABD" />
-                          <stop offset="100%" stopColor="#42b883" />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-                    <div className="absolute inset-0 grid place-items-center text-[11px] font-bold text-slate-700">
-                      {progress}%
-                    </div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-lg font-semibold tracking-tight text-slate-800">
-                      Generando documento... {progress}%
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {sectionStatuses.length > 0
-                        ? `Secciones: ${completedSections}/${totalSections} completadas`
-                        : 'Preparando estructura…'}
-                    </p>
-                    <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-200/80">
-                      <motion.div
-                        className="h-full rounded-full bg-gradient-to-r from-[#185ABD] via-[#2d6fd1] to-primary"
-                        initial={{ width: 0 }}
-                        animate={{ width: `${Math.max(6, progress)}%` }}
-                        transition={{ ease: 'easeOut', duration: 0.35 }}
-                      />
-                    </div>
-                    <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
-                      <span className="inline-flex h-2 w-2 animate-pulse rounded-full bg-primary" />
-                      IA trabajando activamente en estructura y redacción
-                    </div>
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                    <span className="inline-flex h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+                    IA trabajando en estructura y redacción
                   </div>
                 </div>
               </div>
@@ -1327,31 +1311,12 @@ export default function PreparandoProyectoPage() {
               )}
               <AnimatePresence>
                 {!prepareFailed && reasoningText && (
-                  <ReasoningPanel key="reasoning" text={reasoningText} />
+                  <CollapsibleReasoningPanel key="reasoning" text={reasoningText} />
                 )}
               </AnimatePresence>
               {!prepareFailed && sectionStatuses.length > 0 && (
                 <SectionsPanel statuses={sectionStatuses} completed={completedSections} total={totalSections} />
               )}
-
-              <ul className="mt-5 space-y-2 rounded-xl border border-[#E8E8E8] bg-[#FCFCFC] p-3">
-                {PROCESS_PHASES.map((phase, idx) => {
-                  const Icon = phase.icon
-                  const isDone = idx < activePhaseIndex
-                  const isActive = idx === activePhaseIndex
-                  return (
-                    <li
-                      key={phase.id}
-                      className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm ${
-                        isDone ? 'text-emerald-700' : isActive ? 'text-slate-900' : 'text-slate-400'
-                      }`}
-                    >
-                      <Icon className={`h-4 w-4 ${isActive ? 'animate-pulse' : ''}`} />
-                      {phase.label}
-                    </li>
-                  )
-                })}
-              </ul>
 
             </motion.div>
           )}

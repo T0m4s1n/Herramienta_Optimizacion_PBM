@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .ai_views import (
+    FormatsView,
     ProjectAIDocumentSelectionView,
     ProjectAIInlineEditView,
     ProjectAIMessageEventsView,
@@ -12,6 +13,7 @@ from .ai_views import (
     ProjectRequirementsAttachmentContentView,
     ProjectRequirementsAttachmentDeleteView,
     ProjectRequirementsAttachmentsView,
+    ProjectCoverSuggestView,
     ProjectRequirementsAutofillView,
     ProjectRequirementsStatusView,
     ProjectRequirementsView,
@@ -45,6 +47,7 @@ urlpatterns = [
         ProjectRequirementsAttachmentContentView.as_view(),
     ),
     path("projects/<uuid:id>/requirements/autofill", ProjectRequirementsAutofillView.as_view()),
+    path("projects/<uuid:id>/cover/suggest", ProjectCoverSuggestView.as_view()),
     path("projects/<uuid:id>/prepare", ProjectPrepareView.as_view()),
     path("projects/<uuid:id>/prepare/cancel", ProjectPrepareCancelView.as_view()),
     path("projects/<uuid:id>/prepare/status", ProjectPrepareStatusView.as_view()),
@@ -54,6 +57,7 @@ urlpatterns = [
     path("projects/<uuid:id>/ai/inline-edit", ProjectAIInlineEditView.as_view()),
     path("projects/<uuid:id>/ai/messages/events", ProjectAIMessageEventsView.as_view()),
     path("templates", TemplatesView.as_view()),
+    path("formats", FormatsView.as_view()),
     path("user-templates", UserTemplatesListCreateView.as_view()),
     path("user-templates/<uuid:id>", UserTemplateDetailView.as_view()),
     path("health", HealthView.as_view()),

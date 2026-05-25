@@ -54,6 +54,67 @@ export type OAuthExchangeResult =
   | { ok: true; kind: 'requires_2fa'; pendingToken: string; expiresAt: number }
   | { ok: false; reason: 'SOCIAL_AUTH_FAILED' | 'PROVIDER_NOT_ENABLED' | 'UNKNOWN' }
 
+export type OAuthLinkProviderResult =
+  | { ok: true; user: PublicUser }
+  | {
+      ok: false
+      reason:
+        | 'SOCIAL_AUTH_FAILED'
+        | 'PROVIDER_NOT_ENABLED'
+        | 'OAUTH_EMAIL_MISMATCH'
+        | 'EMAIL_TAKEN'
+        | 'INVALID_REDIRECT'
+        | 'UNAUTHORIZED'
+        | 'UNKNOWN'
+      oauthEmail?: string
+      expectedEmail?: string
+    }
+
+export async function linkOAuthProviderToAccount(input: {
+  provider: 'google' | 'github'
+  code: string
+  redirectUri: string
+}): Promise<OAuthLinkProviderResult> {
+  try {
+    const data = await pbmFetch<{ user: PublicUser }>('/api/account/oauth/link', {
+      method: 'POST',
+      body: JSON.stringify({
+        provider: input.provider,
+        code: input.code,
+        redirectUri: input.redirectUri,
+      }),
+    })
+    return { ok: true, user: data.user }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'OAUTH_EMAIL_MISMATCH') {
+      return {
+        ok: false,
+        reason: 'OAUTH_EMAIL_MISMATCH',
+        oauthEmail:
+          typeof err.details?.oauthEmail === 'string' ? err.details.oauthEmail : undefined,
+        expectedEmail:
+          typeof err.details?.expectedEmail === 'string' ? err.details.expectedEmail : undefined,
+      }
+    }
+    if (err instanceof ApiError && err.code === 'EMAIL_TAKEN') {
+      return { ok: false, reason: 'EMAIL_TAKEN' }
+    }
+    if (err instanceof ApiError && err.code === 'INVALID_REDIRECT') {
+      return { ok: false, reason: 'INVALID_REDIRECT' }
+    }
+    if (err instanceof ApiError && err.code === 'PROVIDER_NOT_ENABLED') {
+      return { ok: false, reason: 'PROVIDER_NOT_ENABLED' }
+    }
+    if (err instanceof ApiError && err.code === 'SOCIAL_AUTH_FAILED') {
+      return { ok: false, reason: 'SOCIAL_AUTH_FAILED' }
+    }
+    if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
+      return { ok: false, reason: 'UNAUTHORIZED' }
+    }
+    return { ok: false, reason: 'UNKNOWN' }
+  }
+}
+
 export async function exchangeOAuthCode(input: {
   provider: 'google' | 'github'
   code: string

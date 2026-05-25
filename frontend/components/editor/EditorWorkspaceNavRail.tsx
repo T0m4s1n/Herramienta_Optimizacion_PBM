@@ -50,6 +50,7 @@ export function EditorWorkspaceNavRail({ sidebarTab, onTabChange, compact }: Edi
               <li key={item.tab} className="editor-navbar__item">
                 <button
                   type="button"
+                  title={item.title}
                   className={cn(
                     'editor-navbar__link',
                     isSelected && 'is-selected',

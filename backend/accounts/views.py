@@ -24,6 +24,7 @@ from .serializers import (
     AccountLinkCompleteSerializer,
     OAuthExchangeSerializer,
     OAuthLinkInitiateSerializer,
+    OAuthLinkProviderSerializer,
     PreferencesSerializer,
     ProfileUpdateSerializer,
     RegisterResponseSerializer,
@@ -90,7 +91,7 @@ def _oauth_identity_from_authorization_code(*, provider: str, code: str, redirec
 
 def new_session(user: User, two_factor_verified: bool = False) -> str:
     token = secrets.token_urlsafe(32)
-    expires_at = timezone.now() + timedelta(days=7)
+    expires_at = timezone.now() + timedelta(minutes=15)
     Session.objects.create(token=token, user=user, expires_at=expires_at, two_factor_verified=two_factor_verified)
     return token
 
@@ -119,6 +120,29 @@ def _finalize_login(user: User) -> Response:
     return Response({"user": UserPublicSerializer(user).data, "token": token}, status=status.HTTP_200_OK)
 
 
+def _apply_social_identity_to_user(user: User, identity: SocialIdentity, provider: str) -> bool:
+    """Marca proveedor vinculado y rellena perfil sin pisar datos al fusionar el segundo OAuth."""
+    updated = False
+    if identity.avatar_url and not (user.avatar_url or "").strip():
+        user.avatar_url = identity.avatar_url
+        updated = True
+    if identity.name and not (user.name or "").strip():
+        user.name = identity.name
+        updated = True
+    if provider == "google" and not user.google_linked:
+        user.google_linked = True
+        updated = True
+    if provider == "github" and not user.github_linked:
+        user.github_linked = True
+        updated = True
+    if provider == "github" and identity.github_login and user.github_login != identity.github_login:
+        user.github_login = identity.github_login
+        updated = True
+    if updated:
+        user.save()
+    return updated
+
+
 def _social_login_from_identity(identity: SocialIdentity, provider: str):
     with transaction.atomic():
         user = User.objects.filter(email=identity.email).first()
@@ -135,30 +159,7 @@ def _social_login_from_identity(identity: SocialIdentity, provider: str):
             )
             Preferences.objects.get_or_create(user=user)
         else:
-            updated = False
-            if identity.avatar_url:
-                prev = (user.avatar_url or "").strip()
-                if not prev:
-                    user.avatar_url = identity.avatar_url
-                    updated = True
-                elif provider in ("github", "google") and not prev.startswith("data:"):
-                    if prev != identity.avatar_url:
-                        user.avatar_url = identity.avatar_url
-                        updated = True
-            if identity.name and not user.name:
-                user.name = identity.name
-                updated = True
-            if provider == "google" and not user.google_linked:
-                user.google_linked = True
-                updated = True
-            if provider == "github" and not user.github_linked:
-                user.github_linked = True
-                updated = True
-            if provider == "github" and identity.github_login and user.github_login != identity.github_login:
-                user.github_login = identity.github_login
-                updated = True
-            if updated:
-                user.save()
+            _apply_social_identity_to_user(user, identity, provider)
 
     return _finalize_login(user)
 
@@ -332,6 +333,73 @@ class OAuthExchangeView(APIView):
             return error_response("SOCIAL_AUTH_FAILED", detail, status.HTTP_401_UNAUTHORIZED)
 
         return _social_login_from_identity(identity, provider=provider)
+
+
+class OAuthLinkProviderView(APIView):
+    """Vincula Google o GitHub a la sesión actual (mismo correo); no inicia sesión como otro usuario."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="account_oauth_link_provider",
+        request=OAuthLinkProviderSerializer,
+        responses={200: MeResponseSerializer},
+    )
+    def post(self, request):
+        serializer = OAuthLinkProviderSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error_response("VALIDATION_ERROR", "Invalid payload", status.HTTP_400_BAD_REQUEST)
+
+        redirect_uri = str(serializer.validated_data["redirectUri"]).strip()
+        allowed = getattr(settings, "OAUTH_REDIRECT_URIS", []) or []
+        if redirect_uri not in allowed:
+            return error_response("INVALID_REDIRECT", "Redirect URI is not allowed", status.HTTP_400_BAD_REQUEST)
+
+        provider = serializer.validated_data["provider"]
+        code = serializer.validated_data["code"]
+        user: User = request.user
+
+        try:
+            identity = _oauth_identity_from_authorization_code(
+                provider=provider, code=code, redirect_uri=redirect_uri
+            )
+        except ValueError:
+            return error_response("SOCIAL_AUTH_FAILED", "OAuth code exchange failed", status.HTTP_401_UNAUTHORIZED)
+        except Exception as err:
+            logger.exception("OAuth link provider failed for provider=%s", provider)
+            if is_network_error(err):
+                return error_response(
+                    "SOCIAL_PROVIDER_UNAVAILABLE",
+                    "Social provider is temporarily unavailable",
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            detail = f"OAuth link failed: {err}" if settings.DEBUG else "OAuth link failed"
+            return error_response("SOCIAL_AUTH_FAILED", detail, status.HTTP_401_UNAUTHORIZED)
+
+        identity_email = identity.email.lower().strip()
+        if identity_email != user.email.lower():
+            return error_response_detail(
+                "OAUTH_EMAIL_MISMATCH",
+                "OAuth account email does not match your Wordy account email.",
+                status.HTTP_400_BAD_REQUEST,
+                oauthEmail=identity_email,
+                expectedEmail=user.email,
+            )
+
+        other = User.objects.filter(email=identity_email).exclude(pk=user.pk).first()
+        if other is not None:
+            return error_response(
+                "EMAIL_TAKEN",
+                "This OAuth email is already linked to another account",
+                status.HTTP_409_CONFLICT,
+            )
+
+        with transaction.atomic():
+            locked = User.objects.select_for_update().get(pk=user.pk)
+            _apply_social_identity_to_user(locked, identity, provider)
+            locked.refresh_from_db()
+
+        return Response({"user": UserPublicSerializer(locked).data}, status=status.HTTP_200_OK)
 
 
 class OAuthLinkInitiateView(APIView):

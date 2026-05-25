@@ -1,3 +1,4 @@
+import { normalizeChangeHistoryList } from '@/lib/editor/changeHistory'
 import type { Project, ProjectTemplateRef } from '@/lib/projectTypes'
 import {
  isProjectStatus,
@@ -32,7 +33,12 @@ type UpdateProjectPatch = Partial<
  | 'editorDocumentPm'
  | 'editorSchemaVersion'
  | 'savedCitations'
- >
+ | 'thesisCover'
+ | 'documentFormat'
+ | 'documentFormatOverrides'
+ | 'editorChangeHistory'
+ | 'editorDocumentSnapshots'
+>
 > & {
   sections?: ProjectSectionPatch[]
 }
@@ -216,6 +222,21 @@ export async function updateProject(
     if (!isValidSavedCitationsList(patch.savedCitations)) return null
     payload.savedCitations = patch.savedCitations
   }
+  if (patch.thesisCover !== undefined) {
+    payload.thesisCover = patch.thesisCover
+  }
+  if (patch.documentFormat !== undefined) {
+    payload.documentFormat = patch.documentFormat
+  }
+  if (patch.documentFormatOverrides !== undefined) {
+    payload.documentFormatOverrides = patch.documentFormatOverrides
+  }
+  if (patch.editorChangeHistory !== undefined) {
+    payload.editorChangeHistory = patch.editorChangeHistory
+  }
+  if (patch.editorDocumentSnapshots !== undefined) {
+    payload.editorDocumentSnapshots = patch.editorDocumentSnapshots
+  }
 
   const localUpdate = () => {
     const local = readLocalProjects()
@@ -234,6 +255,20 @@ export async function updateProject(
         : {}),
       ...(patch.savedCitations !== undefined && isValidSavedCitationsList(patch.savedCitations)
         ? { savedCitations: patch.savedCitations }
+        : {}),
+      ...(patch.thesisCover !== undefined && typeof patch.thesisCover === 'object'
+        ? { thesisCover: patch.thesisCover as Project['thesisCover'] }
+        : {}),
+      ...(patch.documentFormat !== undefined ? { documentFormat: patch.documentFormat } : {}),
+      ...(patch.documentFormatOverrides !== undefined &&
+      typeof patch.documentFormatOverrides === 'object'
+        ? { documentFormatOverrides: patch.documentFormatOverrides }
+        : {}),
+      ...(patch.editorChangeHistory !== undefined
+        ? { editorChangeHistory: normalizeChangeHistoryList(patch.editorChangeHistory) }
+        : {}),
+      ...(patch.editorDocumentSnapshots !== undefined
+        ? { editorDocumentSnapshots: patch.editorDocumentSnapshots }
         : {}),
       name: patch.name !== undefined ? patch.name.trim() : prev.name,
       updatedAt: new Date().toISOString(),

@@ -3,6 +3,7 @@
  * SuperDoc aplica estos estilos vía Document API tras cargar el markdown inicial.
  */
 
+import type { CoverLayoutProfile } from '@/lib/thesisCoverContent'
 import type { ProjectTemplateId } from '@/lib/projectTypes'
 
 export type ParagraphStyleSpec = {
@@ -16,7 +17,9 @@ export type ParagraphStyleSpec = {
 
 export type StyledSectionProfile = {
   sectionTitle: string
-  layout?: 'thesis_cover'
+  layout?: 'thesis_cover' | 'report_cover'
+  coverLayoutId?: string
+  coverLayout?: CoverLayoutProfile
   typography?: { fontFamily?: string; fontSizePt?: number }
   paragraphStyles?: ParagraphStyleSpec[]
   aiInstructions?: string
@@ -58,6 +61,37 @@ const THESIS_COVER_PARAGRAPH_STYLES: ParagraphStyleSpec[] = [
   { alignment: 'center', textTransform: 'uppercase', spacingBeforePt: 0 },
 ]
 
+const THESIS_UCC_LAYOUT: CoverLayoutProfile = {
+  id: 'thesis_ucc',
+  label: 'Portada de tesis (UCC / académica)',
+  description: 'Estructura clásica de tesis. Los campos vacíos no muestran texto de relleno.',
+  mode: 'structured',
+  typography: { fontFamily: 'Times New Roman', fontSizePt: 12 },
+  fields: [
+    { id: 'title', label: 'Título del trabajo', transform: 'upper' },
+    { id: 'author1', label: 'Estudiante 1', transform: 'upper' },
+    { id: 'author2', label: 'Estudiante 2', transform: 'upper', optional: true },
+    { id: 'advisor', label: 'Asesor', hint: 'Prefijo «Asesor:» opcional' },
+    { id: 'university', label: 'Universidad', transform: 'upper' },
+    { id: 'faculty', label: 'Facultad', transform: 'upper' },
+    { id: 'program', label: 'Programa', transform: 'upper' },
+    { id: 'city', label: 'Ciudad', transform: 'upper' },
+    { id: 'year', label: 'Año' },
+  ],
+}
+
+const REPORT_SIMPLE_LAYOUT: CoverLayoutProfile = {
+  id: 'report_simple',
+  label: 'Portada de informe',
+  mode: 'structured',
+  typography: { fontFamily: 'Calibri', fontSizePt: 12 },
+  fields: [
+    { id: 'title', label: 'Título', transform: 'upper' },
+    { id: 'author1', label: 'Autor / equipo' },
+    { id: 'year', label: 'Fecha o año' },
+  ],
+}
+
 const TEMPLATE_STYLE_BUNDLES: Partial<Record<ProjectTemplateId, TemplateStyleBundle>> = {
   thesis: {
     documentDefaults: { fontFamily: 'Times New Roman', fontSizePt: 12 },
@@ -65,16 +99,40 @@ const TEMPLATE_STYLE_BUNDLES: Partial<Record<ProjectTemplateId, TemplateStyleBun
       {
         sectionTitle: 'PORTADA',
         layout: 'thesis_cover',
+        coverLayoutId: 'thesis_ucc',
+        coverLayout: THESIS_UCC_LAYOUT,
         typography: { fontFamily: 'Times New Roman', fontSizePt: 12 },
         paragraphStyles: THESIS_COVER_PARAGRAPH_STYLES,
         seedOnCreate: true,
-        aiInstructions:
-          'Portada de tesis (formato UCC Pasto): Times New Roman 12 pt, todo centrado. ' +
-          'Título en MAYÚSCULAS, dos líneas de autores en MAYÚSCULAS, «Asesor: …» en caso normal, ' +
-          'bloque institucional en MAYÚSCULAS y año al final.',
+        aiInstructions: THESIS_UCC_LAYOUT.aiInstructions,
       },
     ],
   },
+  report: {
+    documentDefaults: { fontFamily: 'Calibri', fontSizePt: 12 },
+    styledSections: [
+      {
+        sectionTitle: 'RESUMEN',
+        layout: 'report_cover',
+        coverLayoutId: 'report_simple',
+        coverLayout: REPORT_SIMPLE_LAYOUT,
+        typography: { fontFamily: 'Calibri', fontSizePt: 12 },
+        paragraphStyles: [
+          { alignment: 'center', textTransform: 'uppercase' },
+          { alignment: 'center', spacingBeforePt: 72 },
+          { alignment: 'center' },
+          { alignment: 'center' },
+        ],
+        seedOnCreate: true,
+      },
+    ],
+  },
+}
+
+export function getCoverSectionTitle(templateId: string): string | null {
+  const bundle = getTemplateStyleBundle(templateId)
+  const first = bundle?.styledSections?.[0]
+  return first?.sectionTitle ?? null
 }
 
 export function getTemplateStyleBundle(templateId: string): TemplateStyleBundle | null {

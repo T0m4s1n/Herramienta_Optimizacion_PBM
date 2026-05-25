@@ -5,7 +5,7 @@ const WORDY_BLOCK_HINT = `
 ---
 Formato de respuesta (obligatorio cuando propones texto para el documento):
 [EXPLICACION]
-Hasta 3 oraciones en tono natural, sin listas ni markdown.
+Hasta 3–6 oraciones en tono natural. Si resumas parámetros de formato, usa tabla markdown GFM (| col | col | + |---|---|) o viñetas cortas; evita párrafos enormes sin estructura.
 [/EXPLICACION]
 [PROPUESTA]
 Solo el texto listo para insertar o reemplazar (sin explicaciones).

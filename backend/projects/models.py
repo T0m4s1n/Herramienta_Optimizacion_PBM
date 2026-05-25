@@ -50,6 +50,21 @@ class Project(models.Model):
     editor_schema_version = models.PositiveSmallIntegerField(default=1)
     # Biblioteca citasAPA u otros guardadas por usuario o IA (lista de dicts serializados en JSON).
     saved_citations = models.JSONField(default=list, blank=True)
+    # Perfil tipográfico global elegido por la IA durante PrepareJob.
+    # Vacío = usar el bundle fijo de la plantilla (comportamiento legacy sin regresión).
+    editor_style_profile = models.JSONField(default=dict, blank=True)
+    # Campos estructurados de portada (solo tesis). Incluye dict `confidence` (0-1) por campo.
+    # confidence=1.0 → confirmado por usuario, la IA no lo sobreescribe.
+    thesis_cover = models.JSONField(default=dict, blank=True)
+    # Formato académico que rige el documento (tipografía, headings, citas).
+    # Opciones: apa7 | ieee | mla9 | chicago_author_date | vancouver
+    document_format = models.CharField(max_length=32, default="apa7")
+    # Overrides opcionales sobre la spec del formato (deep-merged en tiempo de uso).
+    document_format_overrides = models.JSONField(default=dict, blank=True)
+    # Historial de acciones en el editor (lista de {id, text, createdAt}).
+    editor_change_history = models.JSONField(default=list, blank=True)
+    # Versiones restaurables del documento (snapshots con secciones + PM).
+    editor_document_snapshots = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -264,6 +279,8 @@ class PrepareJob(models.Model):
     error_code = models.CharField(max_length=80, null=True, blank=True)
     reasoning_effort = models.CharField(max_length=20, blank=True)
     reasoning_text = models.TextField(blank=True, default="")
+    # Índice 0-based de la sección que se está escribiendo actualmente (actualizado por el loop de tools).
+    current_section_index = models.PositiveSmallIntegerField(null=True, blank=True)
 
 
 class AIMessage(models.Model):

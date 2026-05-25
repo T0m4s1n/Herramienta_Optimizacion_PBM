@@ -18,6 +18,12 @@ class ProjectSerializer(serializers.ModelSerializer):
     editorDocumentPm = serializers.JSONField(source="editor_document_pm", read_only=True)
     editorSchemaVersion = serializers.IntegerField(source="editor_schema_version", read_only=True)
     savedCitations = serializers.JSONField(source="saved_citations", read_only=True)
+    editorStyleProfile = serializers.JSONField(source="editor_style_profile", read_only=True)
+    thesisCover = serializers.JSONField(source="thesis_cover", read_only=True)
+    documentFormat = serializers.CharField(source="document_format", read_only=True)
+    documentFormatOverrides = serializers.JSONField(source="document_format_overrides", read_only=True)
+    editorChangeHistory = serializers.JSONField(source="editor_change_history", read_only=True)
+    editorDocumentSnapshots = serializers.JSONField(source="editor_document_snapshots", read_only=True)
     sections = ProjectSectionSerializer(many=True)
 
     class Meta:
@@ -32,6 +38,12 @@ class ProjectSerializer(serializers.ModelSerializer):
             "editorDocumentPm",
             "editorSchemaVersion",
             "savedCitations",
+            "editorStyleProfile",
+            "thesisCover",
+            "documentFormat",
+            "documentFormatOverrides",
+            "editorChangeHistory",
+            "editorDocumentSnapshots",
             "sections",
             "createdAt",
             "updatedAt",
@@ -82,6 +94,11 @@ class ProjectPatchSerializer(serializers.Serializer):
     editorSchemaVersion = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=32767)
     sections = ProjectSectionUpsertSerializer(many=True, required=False)
     savedCitations = serializers.JSONField(required=False, allow_null=True)
+    thesisCover = serializers.JSONField(required=False, allow_null=True)
+    documentFormat = serializers.CharField(required=False)
+    documentFormatOverrides = serializers.JSONField(required=False, allow_null=True)
+    editorChangeHistory = serializers.JSONField(required=False, allow_null=True)
+    editorDocumentSnapshots = serializers.JSONField(required=False, allow_null=True)
 
 
 class OkResponseSerializer(serializers.Serializer):

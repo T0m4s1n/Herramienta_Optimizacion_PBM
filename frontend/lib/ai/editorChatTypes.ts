@@ -5,6 +5,8 @@ export type EditorAIChatTab = 'builder' | 'chat'
 
 export type AIChatProposalStatus = 'pending' | 'accepted' | 'rejected' | 'none'
 
+export type ChatProjectPatchApprovalStatus = 'pending' | 'applied' | 'rejected'
+
 export type AIChatProposalRecord = {
   sectionId: string
   blockIndex: number
@@ -12,6 +14,17 @@ export type AIChatProposalRecord = {
   linesAdded: number
   wordsAdded: number
   status: AIChatProposalStatus
+}
+
+export type ChatToolCallStatus = 'running' | 'ok' | 'error'
+
+export type ChatToolCall = {
+  toolCallId: string
+  name: string
+  argsPreview: string
+  status: ChatToolCallStatus
+  summary?: string
+  projectPatch?: Record<string, unknown>
 }
 
 /** Mensaje enriquecido para el panel IA (persistible en localStorage). */
@@ -26,6 +39,11 @@ export type EditorAIChatMessage = {
   /** Compat UI legada (sugerencia genérica). */
   canApply?: boolean
   proposal?: AIChatProposalRecord | null
+  toolCalls?: ChatToolCall[]
+  appliedActions?: Array<{ name: string; label: string }>
+  /** Cambios del agente (tools) fusionados; requieren aprobación antes de aplicar al documento. */
+  pendingProjectPatch?: Record<string, unknown> | null
+  projectPatchStatus?: ChatProjectPatchApprovalStatus
 }
 
 export type AIContextPayload = {

@@ -379,6 +379,103 @@ class AccountsApiTestCase(TestCase):
         self.assertIn("github", providers)
         self.assertIn("google", providers)
 
+    @patch("accounts.views.fetch_github_identity")
+    @patch("accounts.views.exchange_github_access_token")
+    @patch("accounts.views.verify_google_id_token")
+    @patch("accounts.views.exchange_google_authorization_code")
+    def test_oauth_link_provider_merges_second_provider_on_authenticated_account(
+        self,
+        mock_exchange_google,
+        mock_verify_google,
+        mock_exchange_github,
+        mock_github_identity,
+    ):
+        mock_exchange_google.return_value = "id-token"
+        mock_verify_google.return_value = SocialIdentity(
+            email="merge@example.com",
+            name="Merge User",
+            avatar_url="https://example.com/google.png",
+        )
+        mock_exchange_github.return_value = "gho_token"
+        mock_github_identity.return_value = SocialIdentity(
+            email="merge@example.com",
+            name="Merge User",
+            avatar_url="https://example.com/github.png",
+            github_login="mergeuser",
+        )
+
+        redirect = "http://localhost:3000/auth/callback"
+        with self.settings(
+            GOOGLE_OAUTH_CLIENT_ID="cid.apps.googleusercontent.com",
+            GOOGLE_OAUTH_CLIENT_SECRET="secret",
+            GITHUB_OAUTH_CLIENT_ID="gh_id",
+            GITHUB_OAUTH_CLIENT_SECRET="gh_secret",
+            OAUTH_REDIRECT_URIS=[redirect],
+        ):
+            login = self.client.post(
+                "/api/auth/oauth/exchange",
+                {"provider": "google", "code": "g-code", "redirectUri": redirect},
+                format="json",
+            )
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        token = login.json()["token"]
+        self.assertEqual(login.json()["user"]["socialProviders"], ["google"])
+
+        client = self.auth_client(token)
+        with self.settings(
+            GOOGLE_OAUTH_CLIENT_ID="cid.apps.googleusercontent.com",
+            GOOGLE_OAUTH_CLIENT_SECRET="secret",
+            GITHUB_OAUTH_CLIENT_ID="gh_id",
+            GITHUB_OAUTH_CLIENT_SECRET="gh_secret",
+            OAUTH_REDIRECT_URIS=[redirect],
+        ):
+            link = client.post(
+                "/api/account/oauth/link",
+                {"provider": "github", "code": "gh-code", "redirectUri": redirect},
+                format="json",
+            )
+        self.assertEqual(link.status_code, status.HTTP_200_OK)
+        providers = link.json()["user"]["socialProviders"]
+        self.assertIn("google", providers)
+        self.assertIn("github", providers)
+        self.assertEqual(link.json()["user"]["githubLogin"], "mergeuser")
+        self.assertEqual(link.json()["user"]["email"], "merge@example.com")
+
+        user = User.objects.get(email="merge@example.com")
+        self.assertTrue(user.google_linked)
+        self.assertTrue(user.github_linked)
+        self.assertEqual(user.avatar_url, "https://example.com/google.png")
+
+    @patch("accounts.views.verify_google_id_token")
+    @patch("accounts.views.exchange_google_authorization_code")
+    def test_oauth_link_provider_rejects_email_mismatch(
+        self,
+        mock_exchange_google,
+        mock_verify_google,
+    ):
+        mock_exchange_google.return_value = "id-token"
+        mock_verify_google.return_value = SocialIdentity(
+            email="other@example.com",
+            name="Other",
+            avatar_url=None,
+        )
+        self.register(email="owner@example.com")
+        token = self.login(email="owner@example.com").json()["token"]
+        client = self.auth_client(token)
+        redirect = "http://localhost:3000/auth/callback"
+        with self.settings(
+            GOOGLE_OAUTH_CLIENT_ID="cid.apps.googleusercontent.com",
+            GOOGLE_OAUTH_CLIENT_SECRET="secret",
+            OAUTH_REDIRECT_URIS=[redirect],
+        ):
+            response = client.post(
+                "/api/account/oauth/link",
+                {"provider": "google", "code": "g-code", "redirectUri": redirect},
+                format="json",
+            )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["error"]["code"], "OAUTH_EMAIL_MISMATCH")
+
     def test_change_password_wrong_current(self):
         self.register()
         token = self.login().json()["token"]

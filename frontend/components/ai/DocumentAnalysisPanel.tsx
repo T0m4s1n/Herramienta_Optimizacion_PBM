@@ -1,5 +1,6 @@
 'use client'
 
+import { motion } from 'framer-motion'
 import { Loader2, Sparkles, X } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -149,7 +150,7 @@ export function DocumentAnalysisPanel(props: Props) {
           : 'pointer-events-none fixed inset-0 z-[130] flex justify-end sm:justify-center sm:p-6'
       }
     >
-      <div
+      <motion.div
         role={isSidebar ? 'region' : 'dialog'}
         aria-modal={isSidebar ? undefined : 'false'}
         aria-labelledby="doc-analysis-heading"
@@ -162,6 +163,13 @@ export function DocumentAnalysisPanel(props: Props) {
                 'bg-white/96 shadow-[0_28px_80px_-36px_rgba(15,23,42,0.55)] backdrop-blur-md sm:mt-24 sm:rounded-2xl'
               )
         )}
+        {...(isSidebar
+          ? {
+              initial: { opacity: 0, y: 10 },
+              animate: { opacity: 1, y: 0 },
+              transition: { duration: 0.3, delay: 0.05, ease: [0.4, 0, 0.2, 1] as const },
+            }
+          : {})}
         onMouseDown={isSidebar ? undefined : (e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b border-[#EEF2F7] bg-gradient-to-br from-[#FAFBFF] to-white px-4 py-3 sm:px-5">
@@ -475,7 +483,7 @@ export function DocumentAnalysisPanel(props: Props) {
             </button>
           </div>
         )}
-      </div>
+      </motion.div>
     </div>
   )
 }

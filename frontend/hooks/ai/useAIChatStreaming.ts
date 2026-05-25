@@ -19,6 +19,9 @@ function isRetryableAiError(error: unknown): boolean {
 export type StreamHandlers = {
   onDelta?: (fullResponse: string) => void
   onStarted?: () => void
+  onToolCallStarted?: (tc: { toolCallId: string; name: string; argsPreview: string }) => void
+  onToolCallResult?: (tc: { toolCallId: string; status: string; summary: string; projectPatch?: Record<string, unknown> }) => void
+  onAppliedActions?: (actions: Array<{ name: string; label: string }>) => void
 }
 
 export function useAIChatStreaming() {
@@ -62,6 +65,27 @@ export function useAIChatStreaming() {
           const full = typeof payload.response === 'string' ? payload.response : accumulated
           accumulated = full
           handlers.onDelta?.(full)
+         } else if (ev === 'tool_call_started') {
+          if (payload.toolCallId) {
+           handlers.onToolCallStarted?.({
+            toolCallId: payload.toolCallId,
+            name: payload.name ?? '',
+            argsPreview: payload.argsPreview ?? '',
+           })
+          }
+         } else if (ev === 'tool_call_result') {
+          if (payload.toolCallId) {
+           handlers.onToolCallResult?.({
+            toolCallId: payload.toolCallId,
+            status: payload.status ?? 'ok',
+            summary: payload.summary ?? '',
+            projectPatch: payload.projectPatch,
+           })
+          }
+         } else if (ev === 'message_completed') {
+          if (Array.isArray(payload.appliedActions) && payload.appliedActions.length > 0) {
+           handlers.onAppliedActions?.(payload.appliedActions)
+          }
          }
         },
        }

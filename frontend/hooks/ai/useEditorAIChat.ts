@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import type { MutableRefObject } from 'react'
 
 import { composeUserFacingPrompt } from '@/lib/ai/buildAiEditorPrompt'
@@ -12,6 +12,7 @@ import {
 import type { ProjectSavedCitation, ProjectSection } from '@/lib/projectTypes'
 import { wc } from '@/lib/ai/editorChatTypes'
 import { appendWordyFormatHint, countLines, splitWordyAssistantResponse } from '@/lib/ai/wordyResponseFormat'
+import { mergeChatProjectPatches } from '@/lib/editor/mergeChatProjectPatches'
 
 import { useAIChatActions } from '@/hooks/ai/useAIChatActions'
 import { useAIChatContext } from '@/hooks/ai/useAIChatContext'
@@ -43,9 +44,12 @@ type Options = {
  onRevealSection?: (sectionId: string) => void
  /** Biblioteca de citas / APA visible para contextualizar prompts. */
  savedCitations?: ProjectSavedCitation[]
+ /** Cambios del agente (tools) aplicados al proyecto y al editor. */
+ onProjectPatch?: (patch: Record<string, unknown>) => void | Promise<void>
 }
 
 export function useEditorAIChat(opts: Options) {
+  const pendingToolPatchesRef = useRef<Record<string, unknown>[]>([])
  const msgs = useAIChatMessages(opts.projectId)
  const streaming = useAIChatStreaming()
 
@@ -117,6 +121,7 @@ export function useEditorAIChat(opts: Options) {
 
    msgs.addUserMessage(value, scopeLabel)
    const assistantId = msgs.addAssistantPending()
+   pendingToolPatchesRef.current = []
 
    try {
     const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
@@ -135,15 +140,45 @@ export function useEditorAIChat(opts: Options) {
       onDelta: (full) => {
        msgs.updateAssistantContent(assistantId, full, { pending: true })
       },
+      onToolCallStarted: (tc) => {
+       msgs.appendMessageToolCall(assistantId, {
+        toolCallId: tc.toolCallId,
+        name: tc.name,
+        argsPreview: tc.argsPreview,
+        status: 'running',
+       })
+      },
+      onToolCallResult: (tc) => {
+       msgs.updateMessageToolCall(assistantId, tc.toolCallId, {
+        status: tc.status === 'ok' ? 'ok' : 'error',
+        summary: tc.summary,
+        projectPatch: tc.projectPatch,
+       })
+       if (tc.status === 'ok' && tc.projectPatch && Object.keys(tc.projectPatch).length > 0) {
+        pendingToolPatchesRef.current.push(tc.projectPatch)
+       }
+      },
+      onAppliedActions: (actions) => {
+       msgs.setMessageAppliedActions(assistantId, actions)
+      },
      }
     )
+
+    let mergedPatch: Record<string, unknown> | null = null
+    if (pendingToolPatchesRef.current.length > 0) {
+      const merged = mergeChatProjectPatches(pendingToolPatchesRef.current)
+      pendingToolPatchesRef.current = []
+      if (Object.keys(merged).length > 0) {
+        mergedPatch = merged
+      }
+    }
 
     const full = result.response.trim()
     const { explanation, proposal } = splitWordyAssistantResponse(full)
 
     let display = explanation.trim() ? explanation : full
     if (proposal?.trim()) {
-     display = `${display}\n\n─────────────────\n📋 Propuesta lista (${wc(proposal)} palabras · ${countLines(proposal)} líneas)`
+     display = `${display}\n\n---\n\n📋 **Propuesta lista** (${wc(proposal)} palabras · ${countLines(proposal)} líneas)`
     }
 
     let proposalRecord:
@@ -178,10 +213,14 @@ export function useEditorAIChat(opts: Options) {
      }
     }
 
+    if (mergedPatch) {
+      display = `${display}\n\n---\n\n📋 **Cambios pendientes de aprobación** — revisa la tarjeta debajo y pulsa «Aplicar al documento» o «Rechazar».`
+    }
+
     msgs.resolveAssistantMessage(assistantId, display, {
      proposal: proposalRecord,
-     /** Reservado por si en el futuro el panel usa canApply sin tarjeta de proposal */
      canApply: !!(proposal?.trim()) && !proposalRecord,
+     pendingProjectPatch: mergedPatch,
     })
    } catch (e) {
     const message = e instanceof Error ? e.message : 'Error al completar la solicitud.'

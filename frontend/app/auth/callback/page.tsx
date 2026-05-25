@@ -6,7 +6,13 @@ import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 
 import { useAuth } from '@/lib/AuthContext'
-import { exchangeOAuthCode, initiateOAuthLinkPassword, type OAuthExchangeResult } from '@/lib/authAccounts'
+import { getStoredToken } from '@/lib/pbmApi'
+import {
+  exchangeOAuthCode,
+  initiateOAuthLinkPassword,
+  linkOAuthProviderToAccount,
+  type OAuthExchangeResult,
+} from '@/lib/authAccounts'
 import { storePending2FA } from '@/lib/twoFactor'
 import {
   clearLinkIntentEmailFlag,
@@ -15,11 +21,16 @@ import {
   getOAuthRedirectUri,
   readOAuthSession,
   peekLinkPasswordEmail,
+  peekOAuthLinkProviderMode,
 } from '@/lib/oauthRedirect'
 
 // Prevent duplicate OAuth code exchange / link initiate in Strict Mode.
 const oauthExchangeInFlight = new Map<string, Promise<OAuthExchangeResult>>()
 const linkInitiateInFlight = new Map<string, Promise<Awaited<ReturnType<typeof initiateOAuthLinkPassword>>>>()
+const linkProviderInFlight = new Map<
+  string,
+  Promise<Awaited<ReturnType<typeof linkOAuthProviderToAccount>>>
+>()
 
 export default function AuthCallbackPage() {
   const router = useRouter()
@@ -66,6 +77,56 @@ export default function AuthCallbackPage() {
       }
 
       const redirectUri = getOAuthRedirectUri()
+      const linkProviderMode = peekOAuthLinkProviderMode()
+
+      /* ---- Vincular proveedor a cuenta autenticada (ajustes) ---- */
+      if (linkProviderMode) {
+        const linkProvKey = `linkprov:${provider}:${code}:${redirectUri}`
+        let linkProvPromise = linkProviderInFlight.get(linkProvKey)
+        if (!linkProvPromise) {
+          linkProvPromise = linkOAuthProviderToAccount({
+            provider,
+            code,
+            redirectUri,
+          }).finally(() => {
+            setTimeout(() => linkProviderInFlight.delete(linkProvKey), 60_000)
+          })
+          linkProviderInFlight.set(linkProvKey, linkProvPromise)
+        }
+        const linkProvResult = await linkProvPromise
+        clearOAuthSession()
+        window.history.replaceState({}, '', '/auth/callback')
+
+        if (!cancelled && !linkProvResult.ok) {
+          if (linkProvResult.reason === 'OAUTH_EMAIL_MISMATCH') {
+            const got = linkProvResult.oauthEmail ?? 'otra cuenta'
+            const want = linkProvResult.expectedEmail ?? 'tu correo de Wordy'
+            setMessage(
+              `El correo de ${provider === 'google' ? 'Google' : 'GitHub'} (${got}) no coincide con el de tu cuenta Wordy (${want}). Usa la misma cuenta en ambos servicios.`
+            )
+            return
+          }
+          if (linkProvResult.reason === 'UNAUTHORIZED') {
+            router.replace('/login?next=' + encodeURIComponent(nextPath || '/cuenta/ajustes'))
+            return
+          }
+          setMessage(
+            linkProvResult.reason === 'PROVIDER_NOT_ENABLED'
+              ? 'OAuth no está configurado en el servidor.'
+              : 'No se pudo vincular el proveedor. Inténtalo de nuevo.'
+          )
+          return
+        }
+
+        if (!cancelled && linkProvResult.ok) {
+          const token = getStoredToken()
+          if (token) {
+            login(linkProvResult.user, token)
+          }
+          router.replace(nextPath || '/cuenta/ajustes?linked=ok')
+        }
+        return
+      }
 
       /* ---- Vincular contraseña (flujo especial) ---- */
       if (linkEmail) {

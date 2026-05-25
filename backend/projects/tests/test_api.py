@@ -232,6 +232,81 @@ class ProjectsApiTestCase(TestCase):
         bad = self.auth.patch(f"/api/projects/{pid}", {"savedCitations": [{}]}, format="json")
         self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_patch_editor_change_history(self):
+        created = self.auth.post(
+            "/api/projects", {"name": "Hist", "template": "blank"}, format="json"
+        ).json()["project"]
+        pid = created["id"]
+        self.assertEqual(created.get("editorChangeHistory", []), [])
+
+        entry_id = str(uuid.uuid4())
+        body = [
+            {
+                "id": entry_id,
+                "text": "Documento guardado automáticamente",
+                "createdAt": "2026-05-19T12:00:00+00:00",
+            }
+        ]
+        patched = self.auth.patch(
+            f"/api/projects/{pid}", {"editorChangeHistory": body}, format="json"
+        )
+        self.assertEqual(patched.status_code, status.HTTP_200_OK)
+        hist = patched.json()["project"]["editorChangeHistory"]
+        self.assertEqual(len(hist), 1)
+        self.assertEqual(hist[0]["text"], body[0]["text"])
+
+        fetched = self.auth.get(f"/api/projects/{pid}").json()["project"]
+        self.assertEqual(len(fetched["editorChangeHistory"]), 1)
+
+    def test_patch_editor_change_history_invalid(self):
+        created = self.auth.post(
+            "/api/projects", {"name": "BadHist", "template": "blank"}, format="json"
+        ).json()["project"]
+        pid = created["id"]
+        bad = self.auth.patch(
+            f"/api/projects/{pid}", {"editorChangeHistory": "not-a-list"}, format="json"
+        )
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_patch_editor_document_snapshots(self):
+        created = self.auth.post(
+            "/api/projects", {"name": "Snaps", "template": "blank"}, format="json"
+        ).json()["project"]
+        pid = created["id"]
+        section_id = created["sections"][0]["id"]
+        body = [
+            {
+                "id": str(uuid.uuid4()),
+                "label": "Antes del chat",
+                "createdAt": "2026-05-19T12:00:00+00:00",
+                "reason": "chat_pending",
+                "data": {
+                    "name": "Snaps",
+                    "sections": [
+                        {
+                            "id": section_id,
+                            "title": created["sections"][0]["title"],
+                            "body": "Cuerpo guardado",
+                            "bodyPm": {},
+                        }
+                    ],
+                    "editorDocumentPm": {},
+                    "documentFormat": "apa7",
+                    "documentFormatOverrides": {},
+                    "savedCitations": [],
+                    "thesisCover": {},
+                    "editorStyleProfile": {},
+                },
+            }
+        ]
+        patched = self.auth.patch(
+            f"/api/projects/{pid}", {"editorDocumentSnapshots": body}, format="json"
+        )
+        self.assertEqual(patched.status_code, status.HTTP_200_OK)
+        snaps = patched.json()["project"]["editorDocumentSnapshots"]
+        self.assertEqual(len(snaps), 1)
+        self.assertEqual(snaps[0]["label"], "Antes del chat")
+
     def test_user_templates_crud_and_project_with_ref(self):
         create_tpl = self.auth.post(
             "/api/user-templates",

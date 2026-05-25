@@ -1,0 +1,28 @@
+/**
+ * Importar después de `@superdoc-dev/react/style.css`.
+ * Azul de selección vía capas de SuperDoc + ::selection cuando allow-selection está activo.
+ */
+
+.editor-superdoc-editor-host .presentation-editor--allow-selection .ProseMirror-hideselection::selection,
+.editor-superdoc-editor-host .presentation-editor--allow-selection .ProseMirror-hideselection *::selection,
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror::selection,
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror *::selection {
+  background: rgba(51, 132, 255, 0.4) !important;
+  background-color: rgba(51, 132, 255, 0.4) !important;
+  color: inherit !important;
+}
+
+.editor-superdoc-editor-host .presentation-editor--allow-selection .ProseMirror-hideselection::-moz-selection,
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror::-moz-selection,
+.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror *::-moz-selection {
+  background: rgba(51, 132, 255, 0.4) !important;
+  background-color: rgba(51, 132, 255, 0.4) !important;
+  color: inherit !important;
+}
+
+.editor-superdoc-editor-host .presentation-editor__selection-rect,
+.editor-superdoc-editor-host .presentation-editor__cell-selection-rect {
+  background-color: rgba(51, 132, 255, 0.35) !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+}

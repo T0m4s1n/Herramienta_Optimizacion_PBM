@@ -8,6 +8,8 @@ from rest_framework.views import APIView
 
 from .api_utils import error_response
 from .citations_normalize import normalize_saved_citations_from_request
+from .editor_change_history import normalize_editor_change_history
+from .editor_document_snapshots import normalize_editor_document_snapshots
 from .models import Project, ProjectSection
 from .pm_plaintext import pm_json_to_plaintext
 from .serializers import (
@@ -21,10 +23,36 @@ from .serializers import (
     TemplatesResponseSerializer,
 )
 from .template_refs import resolve_initial_section_titles, template_ref_is_allowed
+from .cover_page import (
+    build_cover_seed,
+    merge_cover_from_request,
+    render_cover_body,
+    resolve_cover_layout_id,
+)
 from .document_template_styles import get_template_style_bundle, seed_section_body
+from .document_formats import FORMAT_DEFAULTS_BY_TEMPLATE, FORMATS
 from .templates import TEMPLATES
 
 BUILTIN_TEMPLATE_IDS = frozenset(c[0] for c in Project.TEMPLATE_CHOICES)
+
+_THESIS_COVER_FIELDS = ("title", "author1", "author2", "advisor", "university", "faculty", "program", "city", "year")
+
+
+def _build_default_thesis_cover(user, project) -> dict:
+    """Portada inicial: título + año; resto vacío o inferido mínimo (sin placeholders)."""
+    layout_id = resolve_cover_layout_id(project.template, "PORTADA") or "thesis_ucc"
+    name = (getattr(user, "name", "") or "").strip()
+    org = (getattr(user, "organization", "") or "").strip()
+    return build_cover_seed(
+        layout_id,
+        project.name or "",
+        user_name=name,
+        user_org=org,
+    )
+
+
+def _merge_thesis_cover_from_request(current: dict, incoming: dict) -> dict | None:
+    return merge_cover_from_request(current if isinstance(current, dict) else {}, incoming)
 
 
 def rebuild_project_content(project: Project, sections: list[ProjectSection], *, use_pm: bool) -> str:
@@ -101,7 +129,14 @@ class ProjectsListCreateView(APIView):
             return error_response("VALIDATION_ERROR", "Invalid template", status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
-            project = Project.objects.create(owner=request.user, name=name, template=template, status=Project.STATUS_DRAFT)
+            default_format = FORMAT_DEFAULTS_BY_TEMPLATE.get(template, "apa7")
+            project = Project.objects.create(
+                owner=request.user,
+                name=name,
+                template=template,
+                status=Project.STATUS_DRAFT,
+                document_format=default_format,
+            )
             sections = []
             # `position` preserva el orden de la plantilla (p. ej. PORTADA siempre primero).
             for idx, title in enumerate(titles):
@@ -118,6 +153,20 @@ class ProjectsListCreateView(APIView):
                         position=idx,
                     )
                 )
+            cover_section = "PORTADA" if project.template == Project.TEMPLATE_THESIS else None
+            if not cover_section:
+                from .cover_page import resolve_cover_layout_id
+
+                if resolve_cover_layout_id(project.template, "RESUMEN"):
+                    cover_section = "RESUMEN"
+            if cover_section:
+                thesis_cover = _build_default_thesis_cover(request.user, project)
+                project.thesis_cover = thesis_cover
+                portada_body = render_cover_body(thesis_cover)
+                for s in sections:
+                    if s.title.strip().upper() == cover_section:
+                        s.body = portada_body
+                        s.save(update_fields=["body"])
             project.content = rebuild_project_content(project, sections, use_pm=False)
             project.save()
 
@@ -163,6 +212,15 @@ class ProjectDetailView(APIView):
         editor_schema_version = request.data.get("editorSchemaVersion", None)
         citations_payload_provided = "savedCitations" in request.data
         citations_payload = request.data.get("savedCitations", None)
+        thesis_cover_provided = "thesisCover" in request.data
+        thesis_cover_payload = request.data.get("thesisCover", None)
+        document_format_payload = request.data.get("documentFormat", None)
+        document_format_overrides_provided = "documentFormatOverrides" in request.data
+        document_format_overrides_payload = request.data.get("documentFormatOverrides", None)
+        editor_change_history_provided = "editorChangeHistory" in request.data
+        editor_change_history_payload = request.data.get("editorChangeHistory", None)
+        editor_document_snapshots_provided = "editorDocumentSnapshots" in request.data
+        editor_document_snapshots_payload = request.data.get("editorDocumentSnapshots", None)
 
         with transaction.atomic():
             if name is not None:
@@ -263,6 +321,65 @@ class ProjectDetailView(APIView):
                 if cerr:
                     return error_response("VALIDATION_ERROR", cerr, status.HTTP_400_BAD_REQUEST)
                 project.saved_citations = normed if normed is not None else []
+
+            if thesis_cover_provided:
+                if thesis_cover_payload is not None:
+                    if not isinstance(thesis_cover_payload, dict):
+                        return error_response(
+                            "VALIDATION_ERROR",
+                            "thesisCover must be an object",
+                            status.HTTP_400_BAD_REQUEST,
+                        )
+                    normed_tc = _merge_thesis_cover_from_request(
+                        project.thesis_cover if isinstance(project.thesis_cover, dict) else {},
+                        thesis_cover_payload,
+                    )
+                    if normed_tc is None:
+                        return error_response(
+                            "VALIDATION_ERROR",
+                            "Invalid thesisCover",
+                            status.HTTP_400_BAD_REQUEST,
+                        )
+                    project.thesis_cover = normed_tc
+                    if sections_payload is None:
+                        portada_body = render_cover_body(normed_tc)
+                        ProjectSection.objects.filter(project=project, title__iexact="PORTADA").update(
+                            body=portada_body
+                        )
+
+            if document_format_payload is not None:
+                fmt = str(document_format_payload).strip()
+                if fmt not in FORMATS:
+                    return error_response("VALIDATION_ERROR", "Invalid documentFormat", status.HTTP_400_BAD_REQUEST)
+                project.document_format = fmt
+
+            if document_format_overrides_provided:
+                if document_format_overrides_payload is None:
+                    project.document_format_overrides = {}
+                elif isinstance(document_format_overrides_payload, dict):
+                    project.document_format_overrides = document_format_overrides_payload
+                else:
+                    return error_response(
+                        "VALIDATION_ERROR",
+                        "documentFormatOverrides must be an object",
+                        status.HTTP_400_BAD_REQUEST,
+                    )
+
+            if editor_change_history_provided:
+                normed_hist, hist_err = normalize_editor_change_history(editor_change_history_payload)
+                if hist_err:
+                    return error_response("VALIDATION_ERROR", hist_err, status.HTTP_400_BAD_REQUEST)
+                if normed_hist is not None:
+                    project.editor_change_history = normed_hist
+
+            if editor_document_snapshots_provided:
+                normed_snaps, snap_err = normalize_editor_document_snapshots(
+                    editor_document_snapshots_payload
+                )
+                if snap_err:
+                    return error_response("VALIDATION_ERROR", snap_err, status.HTTP_400_BAD_REQUEST)
+                if normed_snaps is not None:
+                    project.editor_document_snapshots = normed_snaps
 
             project.save()
 
