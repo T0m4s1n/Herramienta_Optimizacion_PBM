@@ -32,12 +32,22 @@ export function splitCombinedMarkdownToSectionBodies(
     return out
   }
 
+  const normalize = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ')
   const bodies: string[] = []
+  const byTitle = new Map<string, string>()
+
   for (let i = 0; i < matches.length; i++) {
     const start = (matches[i].index ?? 0) + matches[i][0].length
     const end = i + 1 < matches.length ? (matches[i + 1].index ?? trimmed.length) : trimmed.length
-    bodies.push(trimmed.slice(start, end).trim())
+    const body = trimmed.slice(start, end).trim()
+    bodies.push(body)
+    const title = (matches[i][1] ?? '').trim()
+    if (title) byTitle.set(normalize(title), body)
   }
 
-  return sections.map((_, idx) => bodies[idx] ?? '')
+  return sections.map((section, idx) => {
+    const byName = byTitle.get(normalize(section.title ?? ''))
+    if (byName !== undefined) return byName
+    return bodies[idx] ?? ''
+  })
 }

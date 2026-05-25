@@ -69,6 +69,14 @@ class OAuthExchangeSerializer(serializers.Serializer):
     redirectUri = serializers.URLField()
 
 
+class OAuthLinkProviderSerializer(serializers.Serializer):
+    """Vincular Google/GitHub a la cuenta autenticada (ajustes), sin cambiar de usuario."""
+
+    provider = serializers.ChoiceField(choices=("google", "github"))
+    code = serializers.CharField()
+    redirectUri = serializers.URLField()
+
+
 class OAuthLinkInitiateSerializer(serializers.Serializer):
     email = serializers.EmailField()
     provider = serializers.ChoiceField(choices=("google", "github"))

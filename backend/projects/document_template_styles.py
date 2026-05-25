@@ -7,6 +7,7 @@ La aplicación visual en SuperDoc ocurre en el frontend vía Document API.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from datetime import datetime
 from typing import Any
@@ -69,6 +70,22 @@ SECTION_STYLE_PROFILES: dict[str, dict[str, dict[str, Any]]] = {
             "seed": True,
         },
     },
+    "report": {
+        "RESUMEN": {
+            "layout": "report_cover",
+            "typography": {"fontFamily": "Calibri", "fontSizePt": 12},
+            "paragraphStyles": [
+                {"alignment": "center", "text_transform": "uppercase", "spacing_before_pt": 0},
+                {"alignment": "center", "spacing_before_pt": 72},
+                {"alignment": "center", "text_transform": "none", "spacing_before_pt": 0},
+                {"alignment": "center", "text_transform": "none", "spacing_before_pt": 0},
+            ],
+            "aiInstructions": (
+                "Portada de informe: título centrado, autor y fecha. Solo datos del contexto; sin placeholders."
+            ),
+            "seed": True,
+        },
+    },
 }
 
 DOCUMENT_DEFAULTS: dict[str, dict[str, Any]] = {
@@ -80,24 +97,16 @@ DOCUMENT_DEFAULTS: dict[str, dict[str, Any]] = {
 
 
 def build_thesis_cover_seed(project_name: str) -> str:
-    """Cuerpo markdown inicial para PORTADA (sin el encabezado ##)."""
-    title = _upper(project_name or "Título del trabajo")
-    year = str(datetime.now().year)
-    lines = [
-        title,
-        "",
-        "NOMBRE DEL ESTUDIANTE 1",
-        "NOMBRE DEL ESTUDIANTE 2",
-        "",
-        "Asesor: Nombre del asesor",
-        "",
-        "UNIVERSIDAD COOPERATIVA DE COLOMBIA",
-        "FACULTAD DE INGENIERIA DE SOFTWARE",
-        "INGENIERIA DE SOFTWARE",
-        "PASTO",
-        year,
-    ]
-    return "\n\n".join(lines)
+    from .cover_page import build_cover_seed, render_cover_body
+
+    cover = build_cover_seed("thesis_ucc", project_name)
+    return render_cover_body(cover)
+
+
+def render_thesis_cover_body(cover: dict) -> str:
+    from .cover_page import render_cover_body
+
+    return render_cover_body(cover)
 
 
 def get_section_style_profile(template_id: str, section_title: str) -> dict[str, Any] | None:
@@ -109,8 +118,11 @@ def seed_section_body(*, template_id: str, section_title: str, project_name: str
     profile = get_section_style_profile(template_id, section_title)
     if not profile or not profile.get("seed"):
         return ""
-    if profile.get("layout") == "thesis_cover":
-        return build_thesis_cover_seed(project_name)
+    if profile.get("layout") in ("thesis_cover", "report_cover"):
+        from .cover_page import build_cover_seed, render_cover_body, resolve_cover_layout_id
+
+        layout_id = resolve_cover_layout_id(template_id, section_title) or "thesis_ucc"
+        return render_cover_body(build_cover_seed(layout_id, project_name))
     return ""
 
 
@@ -123,11 +135,17 @@ def get_template_style_bundle(template_id: str) -> dict[str, Any] | None:
 
     styled_sections: list[dict[str, Any]] = []
     if by_title:
+        from .cover_page import cover_layout_api_payload, resolve_cover_layout_id
+
         for key, profile in by_title.items():
+            layout_id = resolve_cover_layout_id(template_id, key)
+            cover_layout = cover_layout_api_payload(layout_id) if layout_id else None
             styled_sections.append(
                 {
                     "sectionTitle": key,
                     "layout": profile.get("layout"),
+                    "coverLayoutId": layout_id,
+                    "coverLayout": cover_layout,
                     "typography": profile.get("typography"),
                     "paragraphStyles": profile.get("paragraphStyles"),
                     "aiInstructions": profile.get("aiInstructions"),

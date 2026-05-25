@@ -7,6 +7,9 @@ const NEXT_KEY = 'wordy_oauth_next'
 export const WORDY_LINK_EMAIL_KEY = 'wordy_oauth_link_email'
 export const WORDY_AFTER_LINK_LOGIN_NEXT_KEY = 'wordy_after_link_login_next'
 
+/** Vincular Google/GitHub a la cuenta ya autenticada (ajustes), sin cambiar de usuario. */
+export const WORDY_LINK_PROVIDER_KEY = 'wordy_oauth_link_provider'
+
 export type OAuthProvider = 'google' | 'github'
 
 export function peekLinkPasswordEmail(): string | null {
@@ -132,4 +135,17 @@ export function clearOAuthSession(): void {
   sessionStorage.removeItem(STATE_KEY)
   sessionStorage.removeItem(PROVIDER_KEY)
   sessionStorage.removeItem(NEXT_KEY)
+  sessionStorage.removeItem(WORDY_LINK_PROVIDER_KEY)
+}
+
+export function peekOAuthLinkProviderMode(): boolean {
+  if (typeof window === 'undefined') return false
+  return sessionStorage.getItem(WORDY_LINK_PROVIDER_KEY) === '1'
+}
+
+/** OAuth autorizado: fusiona el proveedor con la sesión actual (mismo correo). */
+export function startOAuthLinkProvider(provider: OAuthProvider, nextPath?: string | null): boolean {
+  if (typeof window === 'undefined') return false
+  sessionStorage.setItem(WORDY_LINK_PROVIDER_KEY, '1')
+  return provider === 'google' ? startGoogleOAuth(nextPath) : startGithubOAuth(nextPath)
 }

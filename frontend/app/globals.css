@@ -275,6 +275,17 @@ body {
   margin-block: var(--wordy-paragraph-gap, 0.75rem);
 }
 
+/* SuperDoc: sin UI de comentarios al seleccionar (modules.comments: false + respaldo CSS). */
+.editor-superdoc-shell .comment-placeholder,
+.editor-superdoc-shell .new-comment-input-wrapper,
+.editor-superdoc-shell .floating-comments,
+.editor-superdoc-shell .floating-comment,
+.editor-superdoc-shell .superdoc__comments-layer,
+.editor-superdoc-shell .comments-layer {
+  display: none !important;
+  pointer-events: none !important;
+}
+
 /* Floating AI panels (selection toolbar + Ctrl+K composer): entry animation. */
 @keyframes wordy-toolbar-pop {
   from {
@@ -290,6 +301,44 @@ body {
   animation: wordy-toolbar-pop 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
   transform-origin: center bottom;
   will-change: transform, opacity;
+}
+
+/* Panel “Texto sugerido” en toolbar de selección: scroll suave y barra discreta. */
+.wordy-suggestion-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+.wordy-suggestion-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.wordy-suggestion-scroll::-webkit-scrollbar-track {
+  margin: 6px 0;
+  background: transparent;
+}
+.wordy-suggestion-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.38);
+}
+.wordy-suggestion-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.58);
+}
+.wordy-suggestion-scroll-fade {
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1.75rem;
+  background: linear-gradient(
+    to top,
+    rgba(15, 23, 42, 0.98) 0%,
+    rgba(15, 23, 42, 0.72) 45%,
+    transparent 100%
+  );
 }
 
 @keyframes wordy-composer-pop {
@@ -341,6 +390,13 @@ body {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  [data-editor-side-panel-animate] {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
 /* Marcas de formato estilo Word: pilcrow al final de cada bloque y · para tabs. */
 .wordy-format-marks [data-section-editor='true'] p::after,
 .wordy-format-marks [data-section-editor='true'] h1::after,
@@ -358,10 +414,19 @@ body {
 
 /* Resaltado de coincidencias del panel buscar/reemplazar. */
 mark.wordy-find-hit {
-  background-color: #fef08a;
+  background-color: rgba(250, 204, 21, 0.35);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
+}
+
+mark.wordy-find-active {
+  background-color: rgba(251, 146, 60, 0.55);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+  outline: 2px solid #ea580c;
+  outline-offset: 1px;
 }
 
 /* SuperDoc en editor v2 (ProjectEditorWorkspaceV2): un solo scroll en el lienzo.
@@ -414,30 +479,60 @@ mark.wordy-find-hit {
   min-height: 0;
 }
 
-/*
- * SuperDoc pinta selección sintética en .presentation-editor__selection-rect / __cell-selection-rect.
- * A veces ProseMirror-hideselection oscurece ::selection nativo — mantenemos overrides ligeros de ::selection por si hace falta.
- */
-.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror-hideselection ::selection,
-.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror.ProseMirror-hideselection ::selection {
-  background-color: rgb(181 213 255 / 55%) !important;
-  color: inherit !important;
+/* Numeración de página (overlay hasta API header/footer de SuperDoc). */
+.wordy-page-numbers-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  z-index: 25;
 }
 
-.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror ::selection {
-  background-color: rgb(181 213 255 / 55%) !important;
-  color: inherit !important;
+.wordy-page-number-slot {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  pointer-events: none;
 }
 
-.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror-hideselection ::-moz-selection,
-.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror.ProseMirror-hideselection ::-moz-selection {
-  background-color: rgb(181 213 255 / 55%) !important;
-  color: inherit !important;
+.wordy-page-number-overlay {
+  user-select: none;
 }
 
-.editor-superdoc-editor-host .sd-editor-scoped .ProseMirror ::-moz-selection {
-  background-color: rgb(181 213 255 / 55%) !important;
-  color: inherit !important;
+@media (prefers-reduced-motion: reduce) {
+  .editor-status-bar,
+  .editor-status-bar * {
+    transition: none !important;
+  }
+}
+
+/* Selección azul en SuperDoc: ver `lib/editor/wordySuperdocSelection.css` (carga tras el bundle). */
+
+/* Animación “escribiendo” en la hoja SVG de /preparando (estilo Claude). */
+@keyframes prepare-doc-line-shimmer {
+  0% {
+    stroke-dasharray: 4 200;
+    stroke-dashoffset: 0;
+    opacity: 0.2;
+  }
+  50% {
+    stroke-dashoffset: -24;
+    opacity: 0.55;
+  }
+  100% {
+    stroke-dashoffset: -48;
+    opacity: 0.2;
+  }
+}
+.prepare-doc-line-shimmer {
+  animation: prepare-doc-line-shimmer 1.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prepare-doc-line-shimmer {
+    animation: none !important;
+  }
 }
 
 html {

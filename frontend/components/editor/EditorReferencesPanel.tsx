@@ -1,5 +1,6 @@
 'use client'
 
+import { motion } from 'framer-motion'
 import { useCallback, useMemo, useState } from 'react'
 import {
   ArrowRightCircle,
@@ -148,7 +149,12 @@ export function EditorReferencesPanel({
   const busyPanel = busyLocal || isStreaming
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4">
+    <motion.div
+      className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, delay: 0.05, ease: [0.4, 0, 0.2, 1] }}
+    >
       <div className="shrink-0 border-b border-[#EEF2F7] pb-3">
         <div className="flex items-center gap-2 text-[#0F172A]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 text-violet-800">
@@ -342,6 +348,6 @@ export function EditorReferencesPanel({
           )}
         </section>
       </div>
-    </div>
+    </motion.div>
   )
 }

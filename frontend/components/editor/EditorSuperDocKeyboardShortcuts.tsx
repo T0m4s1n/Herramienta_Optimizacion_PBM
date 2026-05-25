@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 
+import { useEditorSearchCommands } from '@/lib/editor/EditorSearchContext'
 import type { PublicToolbarItemId } from 'superdoc/headless-toolbar'
 import { useSuperDocDocument, useSuperDocToolbar, useSuperDocUI } from 'superdoc/ui/react'
 
@@ -15,6 +16,8 @@ const KEY_CODE_LETTER: Record<string, string> = {
   KeyB: 'b',
   KeyI: 'i',
   KeyU: 'u',
+  KeyF: 'f',
+  KeyH: 'h',
 }
 
 function resolveLetter(e: KeyboardEvent): string | null {
@@ -31,13 +34,17 @@ function isSuperDocDocumentFocus(active: Element | null): boolean {
   return !!active?.closest('.superdoc-editor-container')
 }
 
+function isSearchPanelInput(active: Element | null): boolean {
+  return !!active?.closest('[data-editor-search-panel="true"]')
+}
+
 export function EditorSuperDocKeyboardShortcuts() {
   const ui = useSuperDocUI()
   const doc = useSuperDocDocument()
   const toolbar = useSuperDocToolbar()
   const toolbarRef = useRef(toolbar)
+  const searchCommands = useEditorSearchCommands()
 
-  /** Toolbar snapshot puede cambiar con la selección; el listener lee siempre la última versión. */
   useEffect(() => {
     toolbarRef.current = toolbar
   }, [toolbar])
@@ -46,7 +53,31 @@ export function EditorSuperDocKeyboardShortcuts() {
     if (!doc.ready || !ui) return
 
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (!isSuperDocDocumentFocus(document.activeElement)) return
+      const active = document.activeElement
+      const inEditor = isSuperDocDocumentFocus(active)
+      const inSearchPanel = isSearchPanelInput(active)
+
+      if (e.key === 'Escape' && !inSearchPanel && searchCommands) {
+        searchCommands.closeSearch()
+      }
+
+      if (isAccelDown(e) && !e.altKey && !e.repeat) {
+        const letter = resolveLetter(e)
+        if (letter === 'f' && inEditor) {
+          e.preventDefault()
+          e.stopPropagation()
+          searchCommands?.openSearch({ focusInput: true })
+          return
+        }
+        if (letter === 'h' && inEditor) {
+          e.preventDefault()
+          e.stopPropagation()
+          searchCommands?.openSearch({ showReplace: true, focusInput: true })
+          return
+        }
+      }
+
+      if (!inEditor) return
       if (!isAccelDown(e) || e.altKey || e.repeat) return
 
       const cmds = toolbarRef.current.commands ?? {}
@@ -94,7 +125,7 @@ export function EditorSuperDocKeyboardShortcuts() {
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [doc.ready, ui])
+  }, [doc.ready, ui, searchCommands])
 
   return null
 }

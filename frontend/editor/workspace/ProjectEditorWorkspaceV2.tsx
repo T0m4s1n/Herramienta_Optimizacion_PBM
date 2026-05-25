@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 
@@ -9,7 +9,12 @@ import { DocumentAnalysisPanel } from '@/components/ai/DocumentAnalysisPanel'
 import { EditorAIChatPanel } from '@/components/ai/EditorAIChatPanel'
 import { EditorDocumentCanvas } from '@/components/editor/EditorDocumentCanvas'
 import { EditorReferencesPanel, normalizeCitationsLoaded } from '@/components/editor/EditorReferencesPanel'
+import { EditorChangeHistoryPanel } from '@/components/editor/EditorChangeHistoryPanel'
+import { EditorSidePanelAnimate } from '@/components/editor/EditorSidePanelAnimate'
+import { EditorSearchPanel } from '@/components/editor/EditorSearchPanel'
 import { EditorSectionsPanel } from '@/components/editor/EditorSectionsPanel'
+import { EditorStatusBar } from '@/components/editor/EditorStatusBar'
+import { EditorSelectionAIToolbar } from '@/components/editor/EditorSelectionAIToolbar'
 import { EditorSuperDocKeyboardShortcuts } from '@/components/editor/EditorSuperDocKeyboardShortcuts'
 import { EditorSuperDocRibbon } from '@/components/editor/EditorSuperDocRibbon'
 import { SuperDocUIRegisterBridge } from '@/components/editor/SuperDocUIRegisterBridge'
@@ -17,12 +22,18 @@ import { EditorWorkspaceHeader } from '@/components/editor/EditorWorkspaceHeader
 import { EditorWorkspaceNavRail } from '@/components/editor/EditorWorkspaceNavRail'
 import { EditorChatPanelResizeHandle } from '@/components/editor/EditorChatPanelResizeHandle'
 import { SuperDocWorkspaceEditor, type SuperDocWorkspaceHandle } from '@/components/SuperDocWorkspaceEditor'
+import { useActiveSection } from '@/hooks/editor/useActiveSection'
+import { useEditorChangeHistory } from '@/hooks/editor/useEditorChangeHistory'
+import { useDocumentSnapshots } from '@/hooks/editor/useDocumentSnapshots'
+import { useSectionContentStats } from '@/hooks/editor/useSectionContentStats'
+import { useEditorZoom } from '@/hooks/editor/useEditorZoom'
+import { usePageInfo } from '@/hooks/editor/usePageInfo'
 import { useEditorAIChat } from '@/hooks/ai/useEditorAIChat'
 import { useProjectDocumentAnalysis } from '@/hooks/ai/useProjectDocumentAnalysis'
 import { CHAT_PANEL_ANIMATION_MS, useChatPanelAnimation } from '@/hooks/useChatPanelAnimation'
 import { useEditorViewportWide } from '@/hooks/useEditorViewportWide'
 import { AUTO_SAVE_DEBOUNCE_MS } from '@/lib/editor/constants'
-import type { SidebarTab } from '@/lib/editor/editorTypes'
+import type { ChangeHistoryEntry, SidebarTab } from '@/lib/editor/editorTypes'
 import { splitSectionMarkdownIntoBlocks } from '@/lib/editor/blockSplitter'
 import { buildDocumentSliceForAnalysis } from '@/lib/editor/buildDocumentAnalysisPayload'
 import {
@@ -48,12 +59,34 @@ import {
   sectionsHaveSubstantiveBody,
 } from '@/lib/editor-v2/documentContent'
 import { editorDebugLog } from '@/lib/editor-v2/editorDebug'
-import { applyTemplateStylesToSuperdoc } from '@/lib/editor/applySuperdocTemplateStyles'
-import { listStyledSectionTitles } from '@/lib/editor/documentTemplateStyles'
+import { applyChatProjectPatch } from '@/lib/editor/applyChatProjectPatch'
+import {
+  insertAllAssetImagesInSuperDoc,
+  insertAssetImageInSuperDoc,
+} from '@/lib/editor/insertAssetImageInSuperDoc'
+import type { ChatImageInsertPatch } from '@/lib/editor/applyChatProjectPatch'
+import { persistLiveEditorSnapshot } from '@/lib/editor/persistEditorSnapshot'
+import { applyPageNumbersToExportedBlob } from '@/lib/editor/pageNumbers'
+import {
+  extractAuthorLastName,
+  resolvePageNumbersConfig,
+} from '@/lib/editor/resolvePageNumbersConfig'
+import { reapplyEditorDocumentStyles } from '@/lib/editor/reapplyEditorDocumentStyles'
+import { normalizeChangeHistoryList } from '@/lib/editor/changeHistory'
+import {
+  applyDocumentSnapshotRestore,
+  normalizeDocumentSnapshots,
+} from '@/lib/editor/documentSnapshots'
+import { exportLiveEditorSnapshot } from '@/lib/editor/exportLiveEditorSnapshot'
+import { buildMediaMapFromSectionBodies } from '@/lib/editor/mediaFromMarkdown'
+import { EditorSearchCommandsProvider } from '@/lib/editor/EditorSearchContext'
+import { enableSuperdocNativeSelection } from '@/lib/editor/enableSuperdocNativeSelection'
+import { scrollToSection, tagSectionHeadingsInEditor } from '@/lib/editor/sectionScroll'
 import { splitCombinedMarkdownToSectionBodies } from '@/lib/editor-v2/sectionMarkdown'
 import type { InlineDiff } from '@/lib/editor/editorTypes'
 import type { PaperSizeId } from '@/lib/editor/paperSizes'
-import type { ProjectSection, ProjectSavedCitation, ProjectStatus } from '@/lib/projectTypes'
+import type { EditorStyleProfile, ProjectSection, ProjectSavedCitation, ProjectStatus } from '@/lib/projectTypes'
+import type { ThesisCoverWithConfidence } from '@/lib/thesisCoverContent'
 import { isProjectStatus } from '@/lib/projectTypes'
 import { getProject, updateProject, uploadProjectDocxExport } from '@/lib/projectsStorage'
 import { cn } from '@/lib/utils'
@@ -77,9 +110,17 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const chatDockAnimation = useChatPanelAnimation(editorViewportWide, sidebarTab === 'ai')
   /** Dock ancho sigue montado durante la animación de cierre (`mounted`). */
   const wideAiDockInLayout = editorViewportWide && chatDockAnimation.mounted
+  const [searchReplaceOpen, setSearchReplaceOpen] = useState(false)
   const sidePanelOpen =
     editorViewportWide &&
-    (sidebarTab === 'sections' || sidebarTab === 'analysis' || sidebarTab === 'references')
+    (sidebarTab === 'sections' ||
+      sidebarTab === 'analysis' ||
+      sidebarTab === 'references' ||
+      sidebarTab === 'search' ||
+      sidebarTab === 'history')
+  const [historySeed, setHistorySeed] = useState<ChangeHistoryEntry[]>([])
+  const [snapshotsSeed, setSnapshotsSeed] = useState<ReturnType<typeof normalizeDocumentSnapshots>>([])
+  const [restoringSnapshotId, setRestoringSnapshotId] = useState<string | null>(null)
   /** Evita timeouts solapados al navegar rápido en mobile. */
   const mobileDrawerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -98,13 +139,17 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const [imageUploadError, setImageUploadError] = useState<string | null>(null)
   const [inlineDiffs, setInlineDiffs] = useState<InlineDiff[]>([])
   const [chatDraft, setChatDraft] = useState('')
-  const [activeSectionId, setActiveSectionId] = useState<string | null>(null)
   const [savedCitations, setSavedCitations] = useState<ProjectSavedCitation[]>([])
+  const [thesisCover, setThesisCover] = useState<Record<string, unknown>>({})
+  const [editorStyleProfile, setEditorStyleProfile] = useState<EditorStyleProfile>({})
+  const [documentFormat, setDocumentFormat] = useState('apa7')
+  const [documentFormatOverrides, setDocumentFormatOverrides] = useState<Record<string, unknown>>({})
 
   const superRef = useRef<SuperDocWorkspaceHandle | null>(null)
   const superDocUiBridgeRef = useRef<((instance: InstanceType<typeof SuperDoc>) => void) | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const patchImagesTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingImageInsertsRef = useRef<ChatImageInsertPatch[]>([])
   const selectedIdRef = useRef<string | null>(null)
   const activeSectionIdRef = useRef<string | null>(null)
   const selectedRangeSectionIdRef = useRef<string | null>(null)
@@ -112,6 +157,45 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const allowAutosaveRef = useRef(false)
   const bootstrapFingerprintRef = useRef('')
   const templateStylesAppliedRef = useRef(false)
+  const documentFormatRef = useRef('apa7')
+  const documentFormatOverridesRef = useRef<Record<string, unknown>>({})
+  const {
+    activeSectionId,
+    setActiveSectionId: setActiveSectionIdFromDom,
+    scheduleRetag,
+    scheduleSyncFromDom,
+  } = useActiveSection({
+    superRef,
+    sections,
+    editorSessionKey,
+  })
+
+  const { currentPage, totalPages, wordCount, refreshPageInfo, scheduleTotalsRefresh } = usePageInfo({
+    superRef,
+    paperSize,
+    editorSessionKey,
+    sections,
+  })
+
+  const { sectionContentStats, scheduleSectionStatsRefresh, refreshSectionStats } =
+    useSectionContentStats({
+    superRef,
+    sections,
+    editorSessionKey,
+  })
+
+  const { zoomPercent, fitToWidth, scale, setZoom, stepZoom, toggleFit } = useEditorZoom({
+    paperSize,
+    wideViewport: editorViewportWide,
+  })
+
+  const pageNumbersConfig = useMemo(
+    () =>
+      resolvePageNumbersConfig(documentFormat, documentFormatOverrides, {
+        authorLastName: extractAuthorLastName(thesisCover),
+      }),
+    [documentFormat, documentFormatOverrides, thesisCover]
+  )
 
   const sectionBlockDrafts = useMemo(() => {
     const o: Record<string, string[]> = {}
@@ -121,7 +205,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     return o
   }, [sections])
 
-  const pushHistory = useCallback((_msg: string) => {}, [])
+  const { entries: changeHistory, pushHistory, pushAutosaveHistory, clearHistory } =
+    useEditorChangeHistory(projectId, historySeed)
+  const { snapshots, createSnapshot } = useDocumentSnapshots(projectId, snapshotsSeed)
 
   const applyInlineDiffPreview = useCallback(
     (input: {
@@ -226,6 +312,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     let cancelled = false
+    setHistorySeed([])
     ;(async () => {
       const p = await getProject(projectId)
       if (cancelled) return
@@ -238,6 +325,14 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       setStatus(p.status && isProjectStatus(p.status) ? p.status : 'draft')
       setSections(p.sections)
       setSavedCitations(normalizeCitationsLoaded(p.savedCitations))
+      setEditorStyleProfile((p.editorStyleProfile as EditorStyleProfile) ?? {})
+      setDocumentFormat(p.documentFormat ?? 'apa7')
+      setDocumentFormatOverrides(p.documentFormatOverrides ?? {})
+      setThesisCover((p.thesisCover as Record<string, unknown>) ?? {})
+      setHistorySeed(normalizeChangeHistoryList(p.editorChangeHistory))
+      setSnapshotsSeed(normalizeDocumentSnapshots(p.editorDocumentSnapshots))
+      documentFormatRef.current = p.documentFormat ?? 'apa7'
+      documentFormatOverridesRef.current = p.documentFormatOverrides ?? {}
       const pmFromApi = (p.editorDocumentPm as Record<string, unknown>) ?? {}
       const stalePm = isStaleEmptyEditorPm(pmFromApi, p.sections)
       const effectivePm = stalePm ? {} : pmFromApi
@@ -257,7 +352,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       setEditorDocumentPm(effectivePm)
       selectedIdRef.current = p.sections[0]?.id ?? null
       activeSectionIdRef.current = p.sections[0]?.id ?? null
-      setActiveSectionId(p.sections[0]?.id ?? null)
+      setActiveSectionIdFromDom(p.sections[0]?.id ?? '')
       allowAutosaveRef.current = false
       bootstrapFingerprintRef.current = p.sections.map((s) => `${s.id}:${(s.body ?? '').length}`).join('|')
 
@@ -342,6 +437,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
             setSections(updated.sections ?? nextSections)
             setEditorDocumentPm((updated.editorDocumentPm as Record<string, unknown>) ?? json)
             setSaveState('saved')
+            pushAutosaveHistory()
             window.setTimeout(() => setSaveState('idle'), 1200)
           } else setSaveState('error')
         } catch {
@@ -349,7 +445,95 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         }
       })()
     }, AUTO_SAVE_DEBOUNCE_MS)
-  }, [projectId, name, sections])
+  }, [projectId, name, sections, pushAutosaveHistory])
+
+  useEffect(() => {
+    activeSectionIdRef.current = activeSectionId
+    if (activeSectionId) selectedIdRef.current = activeSectionId
+  }, [activeSectionId])
+
+  const persistSectionsOrder = useCallback(
+    async (nextSections: ProjectSection[]) => {
+      setSections(nextSections)
+      const patch = nextSections.map((s) => ({
+        id: s.id,
+        title: s.title,
+        body: s.body,
+        bodyPm: s.bodyPm ?? {},
+      }))
+      const updated = await updateProject(projectId, { sections: patch })
+      if (updated?.sections?.length) setSections(updated.sections)
+      allowAutosaveRef.current = false
+      setEditorDocumentPm({})
+      setEditorSessionKey((k) => k + 1)
+      window.setTimeout(() => {
+        allowAutosaveRef.current = true
+      }, 1500)
+    },
+    [projectId]
+  )
+
+  const handleReorderSections = useCallback(
+    (ordered: ProjectSection[]) => {
+      pushHistory('Reordenaste los apartados del documento')
+      void persistSectionsOrder(ordered)
+    },
+    [persistSectionsOrder, pushHistory]
+  )
+
+  const handleAddSection = useCallback(
+    (afterId: string | null) => {
+      const newSection: ProjectSection = {
+        id: crypto.randomUUID(),
+        title: 'Nuevo apartado',
+        body: '',
+      }
+      let next: ProjectSection[]
+      if (!afterId) {
+        next = [...sections, newSection]
+      } else {
+        const idx = sections.findIndex((s) => s.id === afterId)
+        next = [...sections]
+        next.splice(idx < 0 ? next.length : idx + 1, 0, newSection)
+      }
+      pushHistory(`Añadiste el apartado «${newSection.title}»`)
+      void persistSectionsOrder(next)
+    },
+    [sections, persistSectionsOrder, pushHistory]
+  )
+
+  const handleDeleteSection = useCallback(
+    (id: string) => {
+      if (sections.length <= 1) return
+      const title = sections.find((s) => s.id === id)?.title ?? 'Apartado'
+      pushHistory(`Eliminaste el apartado «${title}»`)
+      void persistSectionsOrder(sections.filter((s) => s.id !== id))
+    },
+    [sections, persistSectionsOrder, pushHistory]
+  )
+
+  const handleRegenerateSection = useCallback(
+    (id: string) => {
+      const title = sections.find((s) => s.id === id)?.title ?? 'este apartado'
+      setChatDraft(`Regenera el apartado «${title}» con el tono del documento.`)
+      setSidebarTab('ai')
+      setMobileSidebar(true)
+    },
+    [sections]
+  )
+
+  const applyPageNumberOverlay = useCallback(() => {
+    const inst = superRef.current?.getInstance()
+    reapplyEditorDocumentStyles(inst ?? null, {
+      templateId: template,
+      sections,
+      editorStyleProfile,
+      documentFormat: documentFormatRef.current,
+      documentFormatOverrides: documentFormatOverridesRef.current,
+      pageNumbers: pageNumbersConfig,
+      paperSize,
+    })
+  }, [template, sections, editorStyleProfile, pageNumbersConfig, paperSize])
 
   const docAnalysis = useProjectDocumentAnalysis({ projectId, sections, activeSectionId })
 
@@ -362,6 +546,99 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const analysisLocalReadiness = useMemo(
     () => estimateDocumentReadinessFromStats(analysisSectionStats),
     [analysisSectionStats]
+  )
+
+  const applyPendingImageInserts = useCallback(
+    async (inserts: ChatImageInsertPatch[], sectionList: ProjectSection[]) => {
+      if (!inserts.length) return 0
+      const inst = superRef.current?.getInstance()
+      const inserted = insertAllAssetImagesInSuperDoc(
+        inst,
+        sectionList,
+        inserts.map((ii) => ({
+          sections: sectionList,
+          sectionId: ii.sectionId,
+          url: ii.url,
+          alt: ii.alt,
+          caption: ii.caption,
+        }))
+      )
+      if (inserted > 0) {
+        const persisted = await persistLiveEditorSnapshot(projectId, inst, sectionList, { name })
+        const next = persisted ?? sectionList
+        if (persisted) setSections(persisted)
+        window.setTimeout(() => {
+          const editor = inst ?? null
+          reapplyEditorDocumentStyles(editor, {
+            templateId: template,
+            sections: next,
+            editorStyleProfile,
+            documentFormat: documentFormatRef.current,
+            documentFormatOverrides: documentFormatOverridesRef.current,
+            pageNumbers: pageNumbersConfig,
+            paperSize,
+          })
+          if (editor) scheduleMediaHydration(editor, readSuperdocMedia(editor), [0, 80, 250, 800])
+        }, 250)
+      }
+      return inserted
+    },
+    [projectId, name, template, editorStyleProfile, pageNumbersConfig, paperSize]
+  )
+
+  const handleChatProjectPatch = useCallback(
+    async (patch: Record<string, unknown>) => {
+      const result = await applyChatProjectPatch(patch, {
+        projectId,
+        templateId: template,
+        projectName: name,
+        sections,
+        documentFormat: documentFormatRef.current,
+        documentFormatOverrides: documentFormatOverridesRef.current,
+        editorStyleProfile,
+        getSuperDocInstance: () => superRef.current?.getInstance() ?? null,
+      })
+      if (!result) return
+      documentFormatRef.current = result.documentFormat
+      documentFormatOverridesRef.current = result.documentFormatOverrides
+      setSections(result.sections)
+      setDocumentFormat(result.documentFormat)
+      setDocumentFormatOverrides(result.documentFormatOverrides)
+      if (result.projectName !== name) setName(result.projectName)
+      if (result.savedCitations) setSavedCitations(normalizeCitationsLoaded(result.savedCitations))
+
+      const inserts = result.imageInserts ?? []
+
+      if (result.remountEditor) {
+        allowAutosaveRef.current = false
+        templateStylesAppliedRef.current = false
+        pendingImageInsertsRef.current = result.applyPmImageInserts ? inserts : []
+        setEditorDocumentPm(result.remountFromMarkdown ? {} : (result.editorDocumentPm ?? {}))
+        setSections(result.sections)
+        setEditorSessionKey((k) => k + 1)
+        pushHistory('Aplicaste cambios sugeridos por IA en el proyecto')
+        return
+      }
+
+      if (result.applyPmImageInserts && inserts.length > 0) {
+        const n = await applyPendingImageInserts(inserts, result.sections)
+        if (n > 0) {
+          pushHistory(`Imagen${n > 1 ? 'es' : ''} insertada${n > 1 ? 's' : ''} en el documento`)
+          return
+        }
+      }
+
+      pushHistory('Aplicaste cambios sugeridos por IA en el proyecto')
+    },
+    [
+      projectId,
+      template,
+      name,
+      sections,
+      editorStyleProfile,
+      pushHistory,
+      applyPendingImageInserts,
+    ]
   )
 
   const aiEditorChat = useEditorAIChat({
@@ -385,6 +662,94 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       setMobileSidebar(true)
     },
   })
+
+  const captureSnapshotInput = useCallback(async () => {
+    const inst = superRef.current?.getInstance() ?? null
+    const live = await exportLiveEditorSnapshot(inst, sections)
+    return {
+      name,
+      sections: live?.sections ?? sections,
+      editorDocumentPm: live?.editorDocumentPm ?? editorDocumentPm,
+      documentFormat: documentFormatRef.current,
+      documentFormatOverrides: documentFormatOverridesRef.current,
+      savedCitations,
+      thesisCover: thesisCover as ThesisCoverWithConfidence,
+      editorStyleProfile,
+    }
+  }, [name, sections, editorDocumentPm, savedCitations, thesisCover, editorStyleProfile])
+
+  const handleAcceptChatProjectPatch = useCallback(
+    async (messageId: string) => {
+      const msg = aiEditorChat.messages.find((m) => m.id === messageId)
+      const patch = msg?.pendingProjectPatch
+      if (!patch || Object.keys(patch).length === 0) return
+      const snapInput = await captureSnapshotInput()
+      createSnapshot({
+        label: 'Antes de aplicar cambios del chat',
+        reason: 'chat_pending',
+        ...snapInput,
+      })
+      await handleChatProjectPatch(patch)
+      aiEditorChat.updateMessageProjectPatchStatus(messageId, 'applied')
+    },
+    [
+      aiEditorChat,
+      captureSnapshotInput,
+      createSnapshot,
+      handleChatProjectPatch,
+    ]
+  )
+
+  const handleRejectChatProjectPatch = useCallback(
+    (messageId: string) => {
+      aiEditorChat.updateMessageProjectPatchStatus(messageId, 'rejected')
+      pushHistory('Rechazaste cambios propuestos por IA en el chat')
+    },
+    [aiEditorChat, pushHistory]
+  )
+
+  const handleRestoreSnapshot = useCallback(
+    async (snapshotId: string) => {
+      const snap = snapshots.find((s) => s.id === snapshotId)
+      if (!snap) return
+      setRestoringSnapshotId(snapshotId)
+      try {
+        const snapInput = await captureSnapshotInput()
+        createSnapshot({
+          label: `Antes de restaurar: ${snap.label}`,
+          reason: 'restore_backup',
+          ...snapInput,
+        })
+        const result = await applyDocumentSnapshotRestore(projectId, snap)
+        if (!result) return
+        documentFormatRef.current = result.documentFormat
+        documentFormatOverridesRef.current = result.documentFormatOverrides
+        setSections(result.sections)
+        setDocumentFormat(result.documentFormat)
+        setDocumentFormatOverrides(result.documentFormatOverrides)
+        if (result.projectName !== name) setName(result.projectName)
+        setSavedCitations(normalizeCitationsLoaded(result.savedCitations))
+        setEditorStyleProfile(result.editorStyleProfile)
+        setThesisCover(result.thesisCover as Record<string, unknown>)
+        allowAutosaveRef.current = false
+        templateStylesAppliedRef.current = false
+        pendingImageInsertsRef.current = []
+        setEditorDocumentPm(result.remountFromMarkdown ? {} : result.editorDocumentPm)
+        setEditorSessionKey((k) => k + 1)
+        pushHistory(`Restauraste versión: ${snap.label}`)
+      } finally {
+        setRestoringSnapshotId(null)
+      }
+    },
+    [
+      snapshots,
+      captureSnapshotInput,
+      createSnapshot,
+      projectId,
+      name,
+      pushHistory,
+    ]
+  )
 
   const patchDomImagesFromStore = useCallback(() => {
     const inst = superRef.current?.getInstance()
@@ -423,14 +788,16 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     try {
       restoreMedia = await inlineMediaForDocxExport(inst)
       const raw = await inst.export({ triggerDownload: false })
-      const blob = raw instanceof Blob ? raw : null
+      let blob = raw instanceof Blob ? raw : null
       if (!blob || blob.size === 0) {
         setExportState('error')
         return
       }
+      blob = await applyPageNumbersToExportedBlob(blob, pageNumbersConfig)
       const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.docx`
       const { url } = await uploadProjectDocxExport(projectId, blob, safe)
       window.open(url, '_blank', 'noopener,noreferrer')
+      pushHistory('Exportaste el documento a Word (.docx)')
       setExportState('idle')
     } catch {
       setExportState('error')
@@ -438,17 +805,18 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     } finally {
       restoreMedia?.()
     }
-  }, [projectId, name])
+  }, [projectId, name, pageNumbersConfig, pushHistory])
 
   const editorBootstrap = useMemo(
     () => resolveEditorBootstrap(sections, editorDocumentPm),
     [sections, editorDocumentPm]
   )
 
-  const persistedMedia = useMemo(
-    () => sanitizeMediaMap(extractWordyMedia(editorDocumentPm)),
-    [editorDocumentPm]
-  )
+  const persistedMedia = useMemo(() => {
+    const fromPm = sanitizeMediaMap(extractWordyMedia(editorDocumentPm))
+    const fromMarkdown = buildMediaMapFromSectionBodies(sections)
+    return { ...fromMarkdown, ...fromPm }
+  }, [editorDocumentPm, sections])
 
   const superdocJsonOverride = useMemo(() => {
     if (editorBootstrap.kind !== 'json') return null
@@ -517,6 +885,34 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         return
       }
 
+      if (tab === 'search' && sidebarTab === 'search') {
+        if (editorViewportWide) {
+          setSidebarTab('home')
+        } else {
+          setMobileSidebar(false)
+          mobileDrawerTimerRef.current = setTimeout(() => {
+            mobileDrawerTimerRef.current = null
+            setSidebarTab('home')
+          }, CHAT_PANEL_ANIMATION_MS)
+        }
+        if (editorViewportWide) setMobileSidebar(false)
+        return
+      }
+
+      if (tab === 'history' && sidebarTab === 'history') {
+        if (editorViewportWide) {
+          setSidebarTab('home')
+        } else {
+          setMobileSidebar(false)
+          mobileDrawerTimerRef.current = setTimeout(() => {
+            mobileDrawerTimerRef.current = null
+            setSidebarTab('home')
+          }, CHAT_PANEL_ANIMATION_MS)
+        }
+        if (editorViewportWide) setMobileSidebar(false)
+        return
+      }
+
       if (!editorViewportWide && tab === 'home' && mobileSidebar && sidebarTab !== 'home') {
         setMobileSidebar(false)
         mobileDrawerTimerRef.current = setTimeout(() => {
@@ -556,6 +952,26 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         return
       }
 
+      if (!editorViewportWide && sidebarTab === 'search' && tab !== 'search' && tab !== 'home') {
+        setMobileSidebar(false)
+        mobileDrawerTimerRef.current = setTimeout(() => {
+          mobileDrawerTimerRef.current = null
+          setSidebarTab(tab)
+          setMobileSidebar(true)
+        }, CHAT_PANEL_ANIMATION_MS)
+        return
+      }
+
+      if (!editorViewportWide && sidebarTab === 'history' && tab !== 'history' && tab !== 'home') {
+        setMobileSidebar(false)
+        mobileDrawerTimerRef.current = setTimeout(() => {
+          mobileDrawerTimerRef.current = null
+          setSidebarTab(tab)
+          setMobileSidebar(true)
+        }, CHAT_PANEL_ANIMATION_MS)
+        return
+      }
+
       setSidebarTab(tab)
       setMobileSidebar(tab !== 'home')
     },
@@ -567,15 +983,35 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     ]
   )
 
-  const selectSection = useCallback((id: string) => {
-    selectedIdRef.current = id
-    activeSectionIdRef.current = id
-    setActiveSectionId(id)
-  }, [])
+  const selectSection = useCallback(
+    (id: string) => {
+      selectedIdRef.current = id
+      activeSectionIdRef.current = id
+      setActiveSectionIdFromDom(id)
+      scrollToSection(id, sections)
+    },
+    [sections, setActiveSectionIdFromDom]
+  )
 
   const viewAnalysisTargetInWorkspace = useCallback((sectionId: string) => {
     selectSection(sectionId)
   }, [selectSection])
+
+  const openSearchTab = useCallback(
+    (opts?: { showReplace?: boolean }) => {
+      setSearchReplaceOpen(!!opts?.showReplace)
+      if (sidebarTab !== 'search') {
+        handleNavTab('search')
+      } else if (!editorViewportWide) {
+        setMobileSidebar(true)
+      }
+    },
+    [handleNavTab, sidebarTab, editorViewportWide]
+  )
+
+  const closeSearchTab = useCallback(() => {
+    if (sidebarTab === 'search') handleNavTab('home')
+  }, [sidebarTab, handleNavTab])
 
   if (project === 'loading') {
     return (
@@ -598,17 +1034,44 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
   return (
     <SuperDocUIProvider key={editorSessionKey}>
+      <EditorSearchCommandsProvider onOpenSearch={openSearchTab} onCloseSearch={closeSearchTab}>
       <EditorSuperDocKeyboardShortcuts />
       <SuperDocUIRegisterBridge bridgeRef={superDocUiBridgeRef} />
+      <EditorSelectionAIToolbar
+        projectId={projectId}
+        documentName={name}
+        paperSize={paperSize}
+        sections={sections}
+        activeSectionId={activeSectionId}
+        getSuperDocInstance={() => superRef.current?.getInstance() ?? null}
+        pushHistory={pushHistory}
+        scheduleSyncFromDom={scheduleSyncFromDom}
+        onOpenChatWithSelection={(text) => {
+          const snippet = text.length > 280 ? `${text.slice(0, 280)}…` : text
+          setChatDraft(`Edita este fragmento del documento:\n\n"${snippet}"`)
+          setSidebarTab('ai')
+          setMobileSidebar(true)
+        }}
+      />
       <motion.div className="grid-paper-bg flex h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none font-poppins text-[#323130]">
       <EditorWorkspaceHeader
         name={name}
         onNameChange={setName}
-        onNameBlur={() => void updateProject(projectId, { name })}
+        onNameBlur={() => {
+          const trimmed = name.trim()
+          if (trimmed) pushHistory(`Renombraste el proyecto a «${trimmed}»`)
+          void updateProject(projectId, { name: trimmed || name })
+        }}
         templateId={template}
         status={status}
         onStatusChange={(next) => {
           setStatus(next)
+          const labels: Record<ProjectStatus, string> = {
+            draft: 'Borrador',
+            review: 'En revisión',
+            ready: 'Listo',
+          }
+          pushHistory(`Estado del proyecto: ${labels[next] ?? next}`)
           void updateProject(projectId, { status: next })
         }}
         paperSize={paperSize}
@@ -684,6 +1147,8 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                   acceptProposal: aiEditorChat.chatActions.acceptProposal,
                   rejectProposal: aiEditorChat.chatActions.rejectProposal,
                   viewDiff: aiEditorChat.chatActions.viewDiff,
+                  acceptProjectPatch: handleAcceptChatProjectPatch,
+                  rejectProjectPatch: handleRejectChatProjectPatch,
                 }}
                 sentInputHistory={aiEditorChat.sentInputHistory}
                 pendingDiffSectionIds={new Set(inlineDiffs.map((d) => d.sectionId))}
@@ -728,8 +1193,13 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
             {sidebarTab === 'sections' && (
               <EditorSectionsPanel
                 sections={sections}
+                sectionContentStats={sectionContentStats}
                 activeSectionId={activeSectionId}
                 onSelectSection={selectSection}
+                onReorderSections={handleReorderSections}
+                onAddSection={handleAddSection}
+                onDeleteSection={handleDeleteSection}
+                onRegenerateSection={handleRegenerateSection}
               />
             )}
             {sidebarTab === 'ai' && !editorViewportWide && (
@@ -750,61 +1220,95 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                   acceptProposal: aiEditorChat.chatActions.acceptProposal,
                   rejectProposal: aiEditorChat.chatActions.rejectProposal,
                   viewDiff: aiEditorChat.chatActions.viewDiff,
+                  acceptProjectPatch: handleAcceptChatProjectPatch,
+                  rejectProjectPatch: handleRejectChatProjectPatch,
                 }}
                 sentInputHistory={aiEditorChat.sentInputHistory}
                 pendingDiffSectionIds={new Set(inlineDiffs.map((d) => d.sectionId))}
               />
             )}
-            {sidebarTab === 'analysis' && (
-              <DocumentAnalysisPanel
-                layout="sidebar"
-                open
-                mode={docAnalysis.mode}
-                silentSaveAck
-                showAutosaveBadge={false}
-                canRunAnalysis={saveState !== 'saving' && saveState !== 'error'}
-                selectedAnalysisType={docAnalysis.selectedAnalysisType}
-                onAnalysisTypeChange={docAnalysis.setSelectedAnalysisType}
-                analysisScope={docAnalysis.analysisScope}
-                onAnalysisScopeChange={docAnalysis.setAnalysisScope}
-                sectionLabels={sections.map((s) => ({ id: s.id, title: s.title ?? '' }))}
-                selectedSectionId={activeSectionId}
-                processingMessage={docAnalysis.processingMessage}
-                analysisProgress={docAnalysis.analysisProgress}
-                analysisError={docAnalysis.analysisError}
-                result={docAnalysis.result}
-                resultTab={docAnalysis.resultTab}
-                onResultTabChange={docAnalysis.setResultTab}
-                sectionContentStats={analysisSectionStats}
-                localReadiness={{
-                  level: analysisLocalReadiness.level,
-                  summary: analysisLocalReadiness.summary,
-                }}
-                onClose={() => {
-                  docAnalysis.resetAwaitingClearAll()
-                  handleNavTab('home')
-                }}
-                onCancel={() => docAnalysis.resetAwaitingClearAll()}
-                onRun={() => void docAnalysis.runAnalysis()}
-                onViewInDocument={(id) => viewAnalysisTargetInWorkspace(id)}
-                onNavigateSections={() => handleNavTab('sections')}
-              />
-            )}
-            {sidebarTab === 'references' && (
-              <EditorReferencesPanel
-                projectId={projectId}
-                citations={savedCitations}
-                onPersistCitations={persistSavedCitations}
-                sections={sections}
-                activeSectionId={activeSectionId}
-                onAppendCitationMarkdown={(sid, md) => void appendCitationMarkdownToSection(sid, md)}
-                onOpenAiTab={() => handleNavTab('ai')}
-              />
-            )}
+            <AnimatePresence mode="wait">
+              {sidebarTab === 'search' && (
+                <EditorSidePanelAnimate panelKey="search">
+                  <EditorSearchPanel
+                    key={searchReplaceOpen ? 'search-replace' : 'search-find'}
+                    superRef={superRef}
+                    sections={sections}
+                    initialReplaceOpen={searchReplaceOpen}
+                    onClose={closeSearchTab}
+                  />
+                </EditorSidePanelAnimate>
+              )}
+              {sidebarTab === 'analysis' && (
+                <EditorSidePanelAnimate panelKey="analysis">
+                  <DocumentAnalysisPanel
+                  layout="sidebar"
+                  open
+                  mode={docAnalysis.mode}
+                  silentSaveAck
+                  showAutosaveBadge={false}
+                  canRunAnalysis={saveState !== 'saving' && saveState !== 'error'}
+                  selectedAnalysisType={docAnalysis.selectedAnalysisType}
+                  onAnalysisTypeChange={docAnalysis.setSelectedAnalysisType}
+                  analysisScope={docAnalysis.analysisScope}
+                  onAnalysisScopeChange={docAnalysis.setAnalysisScope}
+                  sectionLabels={sections.map((s) => ({ id: s.id, title: s.title ?? '' }))}
+                  selectedSectionId={activeSectionId}
+                  processingMessage={docAnalysis.processingMessage}
+                  analysisProgress={docAnalysis.analysisProgress}
+                  analysisError={docAnalysis.analysisError}
+                  result={docAnalysis.result}
+                  resultTab={docAnalysis.resultTab}
+                  onResultTabChange={docAnalysis.setResultTab}
+                  sectionContentStats={analysisSectionStats}
+                  localReadiness={{
+                    level: analysisLocalReadiness.level,
+                    summary: analysisLocalReadiness.summary,
+                  }}
+                  onClose={() => {
+                    docAnalysis.resetAwaitingClearAll()
+                    handleNavTab('home')
+                  }}
+                  onCancel={() => docAnalysis.resetAwaitingClearAll()}
+                  onRun={() => void docAnalysis.runAnalysis()}
+                  onViewInDocument={(id) => viewAnalysisTargetInWorkspace(id)}
+                  onNavigateSections={() => handleNavTab('sections')}
+                  />
+                </EditorSidePanelAnimate>
+              )}
+              {sidebarTab === 'references' && (
+                <EditorSidePanelAnimate panelKey="references">
+                  <EditorReferencesPanel
+                    projectId={projectId}
+                    citations={savedCitations}
+                    onPersistCitations={persistSavedCitations}
+                    sections={sections}
+                    activeSectionId={activeSectionId}
+                    onAppendCitationMarkdown={(sid, md) =>
+                      void appendCitationMarkdownToSection(sid, md)
+                    }
+                    onOpenAiTab={() => handleNavTab('ai')}
+                  />
+                </EditorSidePanelAnimate>
+              )}
+              {sidebarTab === 'history' && (
+                <EditorSidePanelAnimate panelKey="history">
+                  <EditorChangeHistoryPanel
+                    entries={changeHistory}
+                    snapshots={snapshots}
+                    onClearLog={clearHistory}
+                    onRestoreSnapshot={handleRestoreSnapshot}
+                    restoringSnapshotId={restoringSnapshotId}
+                  />
+                </EditorSidePanelAnimate>
+              )}
+            </AnimatePresence>
             {sidebarTab !== 'sections' &&
               sidebarTab !== 'ai' &&
               sidebarTab !== 'analysis' &&
               sidebarTab !== 'references' &&
+              sidebarTab !== 'search' &&
+              sidebarTab !== 'history' &&
               sidebarTab !== 'home' && (
               <div className="p-4 text-sm text-[#64748B]">
                 <p className="font-semibold text-[#323130]">Próximamente</p>
@@ -821,11 +1325,15 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           {imageUploadError && (
             <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">{imageUploadError}</p>
           )}
-          <EditorDocumentCanvas
-            templateId={template}
-            wideViewport={editorViewportWide}
-            paperSize={paperSize}
-          >
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <EditorDocumentCanvas wideViewport={editorViewportWide} paperSize={paperSize}>
+              <div
+                className="min-h-0 w-full origin-top"
+                style={{
+                  transform: `scale(${scale})`,
+                  width: scale < 1 ? `${100 / scale}%` : '100%',
+                }}
+              >
             {canMountEditor ? (
               <SuperDocWorkspaceEditor
                 ref={superRef}
@@ -842,22 +1350,44 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 hideToolbar
                 onReady={(inst) => {
                   superDocUiBridgeRef.current?.(inst)
-                  scheduleMediaHydration(inst, persistedMedia)
-                  if (
-                    listStyledSectionTitles(template).length > 0 &&
-                    !templateStylesAppliedRef.current
-                  ) {
-                    window.setTimeout(() => {
-                      const ok = applyTemplateStylesToSuperdoc(inst, template)
-                      if (ok) templateStylesAppliedRef.current = true
-                    }, 400)
-                  }
+                  scheduleMediaHydration(inst, persistedMedia, [0, 80, 200, 500, 1200])
                   window.setTimeout(() => {
+                    tagSectionHeadingsInEditor(sections)
+                    enableSuperdocNativeSelection()
+                    reapplyEditorDocumentStyles(inst, {
+                      templateId: template,
+                      sections,
+                      editorStyleProfile,
+                      documentFormat,
+                      documentFormatOverrides,
+                      pageNumbers: pageNumbersConfig,
+                      paperSize,
+                    })
+                    templateStylesAppliedRef.current = true
+                    applyPageNumberOverlay()
+                    scheduleMediaHydration(inst, persistedMedia, [0, 400, 1000])
+                  }, 500)
+                  window.setTimeout(() => {
+                    const pending = pendingImageInsertsRef.current
+                    if (pending.length > 0) {
+                      pendingImageInsertsRef.current = []
+                      void applyPendingImageInserts(pending, sections)
+                    }
                     allowAutosaveRef.current = true
-                  }, 1500)
+                    refreshPageInfo()
+                    void refreshSectionStats()
+                  }, 1600)
+                  window.setTimeout(() => {
+                    refreshPageInfo()
+                    void refreshSectionStats()
+                  }, 400)
                 }}
                 onEditorUpdate={() => {
                   scheduleSave()
+                  scheduleSyncFromDom()
+                  scheduleTotalsRefresh()
+                  scheduleRetag()
+                  scheduleSectionStatsRefresh()
                   if (patchImagesTimerRef.current) clearTimeout(patchImagesTimerRef.current)
                   patchImagesTimerRef.current = setTimeout(() => {
                     patchDomImagesFromStore()
@@ -870,10 +1400,28 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 Cargando contenido del documento…
               </div>
             )}
-          </EditorDocumentCanvas>
+              </div>
+            </EditorDocumentCanvas>
+          </div>
         </motion.div>
       </div>
+
+      <EditorStatusBar
+        sections={sections}
+        activeSectionId={activeSectionId}
+        currentPage={currentPage}
+        totalPages={totalPages}
+        wordCount={wordCount}
+        zoomPercent={zoomPercent}
+        fitToWidth={fitToWidth}
+        onJumpToSection={selectSection}
+        onZoomChange={setZoom}
+        onZoomStep={stepZoom}
+        onToggleFit={toggleFit}
+        compact={!editorViewportWide}
+      />
     </motion.div>
+      </EditorSearchCommandsProvider>
     </SuperDocUIProvider>
   )
 }

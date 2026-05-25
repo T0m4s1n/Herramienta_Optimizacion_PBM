@@ -421,6 +421,36 @@ class ProjectAIEndpointsTestCase(TestCase):
             # CRÍTICO: el endpoint nuevo NO persiste AIMessage en DB.
             self.assertEqual(AIMessage.objects.count(), messages_before)
 
+    def test_ai_inline_edit_stream_ignores_thinking_chunks(self):
+        """No debe filtrar reasoning_content al cliente (pensamientos en inglés)."""
+        project = self.create_project()
+        pid = project["id"]
+
+        with patch("projects.ai_views.chat_completion_stream") as stream:
+            stream.return_value = iter(
+                [
+                    AIProviderStreamChunk(
+                        delta="We need to output only the replacement text.",
+                        kind="thinking",
+                    ),
+                    AIProviderStreamChunk(delta="Texto ", kind="content"),
+                    AIProviderStreamChunk(delta="mejorado.", kind="content"),
+                ]
+            )
+            res = self.auth.post(
+                f"/api/projects/{pid}/ai/inline-edit",
+                {
+                    "selectedText": "texto original",
+                    "action": "improve",
+                    "context": {"sectionTitle": "Intro", "documentName": "Tesis"},
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            payload = "".join(c.decode("utf-8") for c in res.streaming_content)
+            self.assertIn('"text":"Texto mejorado."', payload)
+            self.assertNotIn("We need to output", payload)
+
     def test_ai_inline_edit_stream_validation(self):
         project = self.create_project()
         pid = project["id"]

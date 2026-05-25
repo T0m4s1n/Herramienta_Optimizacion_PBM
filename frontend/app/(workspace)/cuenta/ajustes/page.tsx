@@ -10,7 +10,7 @@ import { FloatingWorkspacePageHeading } from '@/components/FloatingWorkspacePage
 import { cn } from '@/lib/utils'
 import { deleteStoredAccount } from '@/lib/authAccounts'
 import { pbmFetch } from '@/lib/pbmApi'
-import { startGithubOAuth, startGoogleOAuth } from '@/lib/oauthRedirect'
+import { startOAuthLinkProvider } from '@/lib/oauthRedirect'
 
 type Prefs = {
   weeklyDigest: boolean
@@ -23,13 +23,23 @@ export default function AjustesPage() {
   const [confirmText, setConfirmText] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const [deletedMsg, setDeletedMsg] = useState<string | null>(null)
+  const [linkBanner, setLinkBanner] = useState<string | null>(null)
 
   const connectProvider = (provider: 'google' | 'github') => {
-    const ok = provider === 'google' ? startGoogleOAuth('/cuenta/ajustes') : startGithubOAuth('/cuenta/ajustes')
+    const ok = startOAuthLinkProvider(provider, '/cuenta/ajustes?linked=ok')
     if (!ok) {
       alert(`Falta configurar ${provider === 'google' ? 'Google' : 'GitHub'} OAuth en el frontend.`)
     }
   }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const sp = new URLSearchParams(window.location.search)
+    if (sp.get('linked') === 'ok') {
+      setLinkBanner('Proveedor vinculado correctamente. Ya puedes iniciar sesión con Google y GitHub.')
+      window.history.replaceState({}, '', '/cuenta/ajustes')
+    }
+  }, [])
 
   useEffect(() => {
     if (!sessionReady) return
@@ -162,9 +172,14 @@ export default function AjustesPage() {
             <Shield className="h-4 w-4 text-primary" strokeWidth={1.75} />
             Redes sociales vinculadas
           </h2>
+          {linkBanner ? (
+            <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              {linkBanner}
+            </p>
+          ) : null}
           <p className="mb-5 text-sm leading-relaxed text-[#605E5C]">
-            Cada red muestra con qué identidad quedó vinculada tu cuenta Wordy (correo unificado del perfil; GitHub
-            también guarda tu usuario si iniciaste o vinculaste después de la actualización).
+            Puedes tener Google y GitHub vinculados a la vez. El correo del proveedor debe ser el mismo que el de tu
+            cuenta Wordy ({user.email}).
           </p>
           <div className="space-y-4">
             <div className="rounded-lg border border-[#ECECEC] bg-[#FAFAFA]/90 p-4">

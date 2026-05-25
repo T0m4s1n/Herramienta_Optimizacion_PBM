@@ -1,3 +1,7 @@
+import type { ChangeHistoryEntry } from '@/lib/editor/editorTypes'
+import type { DocumentSnapshot } from '@/lib/editor/documentSnapshots'
+import type { ThesisCoverWithConfidence } from './thesisCoverContent'
+
 export const PROJECT_TEMPLATE_IDS = [
  'blank',
  'report',
@@ -47,11 +51,37 @@ export interface ProjectSavedCitation {
   savedAt: string
 }
 
+/** Spec de estilo tipográfico por bloque o sección (producido por la IA durante PrepareJob). */
+export interface BlockStyleSpec {
+  fontFamily?: string
+  fontSizePt?: number
+  alignment?: 'left' | 'center' | 'right' | 'justify'
+  bold?: boolean
+  italic?: boolean
+  spacingBeforePt?: number
+}
+
+/** Metadatos de estilo almacenados en ProjectSection.bodyPm (version: 1). */
+export interface SectionStyleData {
+  version: 1
+  section_style?: BlockStyleSpec
+  block_styles?: (BlockStyleSpec | null)[]
+}
+
+/** Perfil tipográfico global elegido por la IA durante PrepareJob. */
+export interface EditorStyleProfile {
+  baseFontFamily?: string
+  baseFontSizePt?: number
+  baseLineHeight?: number
+  headingFontFamily?: string
+  paragraphSpacingPt?: number
+}
+
 export interface ProjectSection {
   id: string
   title: string
   body: string
-  /** JSON ProseMirror/SuperDoc por sección (opcional; el documento unificado suele ir en `editorDocumentPm`). */
+  /** Metadatos de estilo por sección (SectionStyleData con version:1) o JSON PM futuro. */
   bodyPm?: Record<string, unknown>
 }
 
@@ -73,6 +103,18 @@ export interface Project {
   sections?: ProjectSection[]
   /** Biblioteca APA / referencias persistente. */
   savedCitations?: ProjectSavedCitation[]
+  /** Perfil tipográfico global elegido por la IA durante PrepareJob. */
+  editorStyleProfile?: EditorStyleProfile
+  /** Campos estructurados de portada (thesis). confidence[field]=1.0 → confirmado por usuario. */
+  thesisCover?: ThesisCoverWithConfidence
+  /** Formato académico que rige el documento: apa7 | ieee | mla9 | chicago_author_date | vancouver */
+  documentFormat?: string
+  /** Overrides opcionales deep-merged sobre la spec del formato. */
+  documentFormatOverrides?: Record<string, unknown>
+  /** Historial de acciones en el editor ({id, text, createdAt}). */
+  editorChangeHistory?: ChangeHistoryEntry[]
+  /** Versiones restaurables del documento (snapshots con secciones + PM). */
+  editorDocumentSnapshots?: DocumentSnapshot[]
 }
 
 export function isProjectTemplateId(v: string): v is ProjectTemplateId {

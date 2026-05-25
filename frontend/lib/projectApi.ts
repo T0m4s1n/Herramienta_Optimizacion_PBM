@@ -157,6 +157,19 @@ export async function putProjectRequirements(projectId: string, payload: Project
   return data.requirements
 }
 
+export type CoverSuggestResponse = {
+  thesisCover: Record<string, unknown>
+  coverBody: string
+  layoutId: string
+}
+
+export async function suggestProjectCover(projectId: string): Promise<CoverSuggestResponse> {
+  return pbmFetch<CoverSuggestResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/cover/suggest`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
 export async function getProjectRequirementsStatus(projectId: string) {
   try {
     return await pbmFetch<RequirementsStatus>(
@@ -634,7 +647,13 @@ export async function waitForAiMessageOutcomes(
   )
 }
 
-type AiMessageStreamEvent = 'message_started' | 'message_delta' | 'message_completed' | 'message_failed'
+type AiMessageStreamEvent =
+  | 'message_started'
+  | 'message_delta'
+  | 'message_completed'
+  | 'message_failed'
+  | 'tool_call_started'
+  | 'tool_call_result'
 
 type AiMessageStreamPayload = {
   id?: string
@@ -642,6 +661,14 @@ type AiMessageStreamPayload = {
   delta?: string
   errorCode?: string
   message?: string
+  // Agent tool call events
+  toolCallId?: string
+  name?: string
+  argsPreview?: string
+  status?: string
+  summary?: string
+  projectPatch?: Record<string, unknown>
+  appliedActions?: Array<{ name: string; label: string }>
 }
 
 export async function sendAiEditMessageStream(
@@ -724,7 +751,9 @@ export async function sendAiEditMessageStream(
       processBuffer()
     }
 
-    if (!lastPayload.response?.trim()) {
+    const hasText = !!(lastPayload.response?.trim())
+    const hasActions = !!(lastPayload.appliedActions?.length)
+    if (!hasText && !hasActions) {
       throw new ApiError('El stream de IA finalizó sin contenido.', 'UNKNOWN', 502)
     }
 
@@ -761,6 +790,7 @@ type PrepareEventPayload = {
   message?: string
   errorCode?: string
   reasoningText?: string
+  currentSectionIndex?: number
 }
 
 type PrepareEventsHandlers = {

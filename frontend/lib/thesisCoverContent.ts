@@ -24,11 +24,14 @@ export const DEFAULT_THESIS_INSTITUTION = {
 export function defaultThesisCoverFields(projectName: string): ThesisCoverFields {
   const year = String(new Date().getFullYear())
   return {
-    title: (projectName || 'Título del trabajo').trim().toUpperCase(),
+    title: (projectName || '').trim().toUpperCase(),
     author1: '',
     author2: '',
     advisor: '',
-    ...DEFAULT_THESIS_INSTITUTION,
+    university: '',
+    faculty: '',
+    program: '',
+    city: '',
     year,
   }
 }
@@ -37,36 +40,87 @@ function normalizeLine(line: string): string {
   return line.replace(/\s+/g, ' ').trim()
 }
 
-/** Serializa campos a markdown de cuerpo de sección (sin ## PORTADA). */
-export function buildThesisCoverMarkdown(fields: ThesisCoverFields): string {
+export type CoverLayoutProfile = {
+  id: string
+  label: string
+  description?: string
+  mode?: 'structured' | 'freeform'
+  typography?: { fontFamily?: string; fontSizePt?: number }
+  fields?: Array<{
+    id: keyof ThesisCoverFields | string
+    label: string
+    transform?: 'upper' | 'none'
+    hint?: string
+    optional?: boolean
+    group?: string
+  }>
+  aiInstructions?: string
+}
+
+function formatAdvisorLine(advisor: string): string {
+  let line = normalizeLine(advisor)
+  if (line && !/^asesor\s*:/i.test(line)) {
+    line = `Asesor: ${line}`
+  }
+  return line
+}
+
+/** Serializa campos a markdown; solo incluye líneas con contenido (sin placeholders). */
+export function buildThesisCoverMarkdown(
+  fields: ThesisCoverFields,
+  layoutId: string = 'thesis_ucc'
+): string {
   const title = normalizeLine(fields.title).toUpperCase()
   const author1 = normalizeLine(fields.author1).toUpperCase()
   const author2 = normalizeLine(fields.author2).toUpperCase()
-  let advisor = normalizeLine(fields.advisor)
-  if (advisor && !/^asesor\s*:/i.test(advisor)) {
-    advisor = `Asesor: ${advisor}`
-  }
+  const advisor = formatAdvisorLine(fields.advisor)
   const university = normalizeLine(fields.university).toUpperCase()
   const faculty = normalizeLine(fields.faculty).toUpperCase()
   const program = normalizeLine(fields.program).toUpperCase()
   const city = normalizeLine(fields.city).toUpperCase()
   const year = normalizeLine(fields.year)
 
-  const lines = [
-    title || 'TÍTULO DEL TRABAJO',
-    '',
-    author1 || 'NOMBRE DEL ESTUDIANTE 1',
-    author2 || 'NOMBRE DEL ESTUDIANTE 2',
-    '',
-    advisor || 'Asesor: Nombre del asesor',
-    '',
-    university || DEFAULT_THESIS_INSTITUTION.university,
-    faculty || DEFAULT_THESIS_INSTITUTION.faculty,
-    program || DEFAULT_THESIS_INSTITUTION.program,
-    city || DEFAULT_THESIS_INSTITUTION.city,
-    year || String(new Date().getFullYear()),
-  ]
-  return lines.join('\n\n')
+  if (layoutId === 'report_simple') {
+    const parts: string[] = []
+    if (title) parts.push(title)
+    if (author1 || author2) {
+      if (parts.length) parts.push('')
+      if (author1) parts.push(author1)
+      if (author2) parts.push(author2)
+    }
+    if (year) {
+      if (parts.length) parts.push('')
+      parts.push(year)
+    }
+    return parts.join('\n\n')
+  }
+
+  const blocks: string[] = []
+  const push = (line: string) => {
+    const t = line.trim()
+    if (!t) return
+    if (blocks.length) blocks.push('')
+    blocks.push(t)
+  }
+
+  if (title) push(title)
+  if (author1) push(author1)
+  if (author2) push(author2)
+  if (advisor) push(advisor)
+  if (university) push(university)
+  if (faculty) push(faculty)
+  if (program) push(program)
+  if (city) push(city)
+  if (year) push(year)
+
+  return blocks.join('\n\n')
+}
+
+export function buildCoverMarkdownFromRecord(cover: ThesisCoverWithConfidence): string {
+  const md = (cover.bodyMarkdown ?? '').trim()
+  if (md) return md
+  const layoutId = cover.layoutId ?? 'thesis_ucc'
+  return buildThesisCoverMarkdown(fieldsFromCoverWithConfidence(cover), layoutId)
 }
 
 /** Intenta reconstruir campos desde el markdown de PORTADA existente. */
@@ -135,6 +189,29 @@ export function parseThesisCoverMarkdown(body: string, projectName: string): The
   }
 
   return fields
+}
+
+export type ThesisCoverConfidence = Partial<Record<keyof ThesisCoverFields, number>>
+
+export type ThesisCoverWithConfidence = ThesisCoverFields & {
+  confidence?: ThesisCoverConfidence
+  layoutId?: string
+  bodyMarkdown?: string
+}
+
+export function isFieldSuggested(
+  field: keyof ThesisCoverFields,
+  confidence?: ThesisCoverConfidence
+): boolean {
+  if (!confidence) return false
+  const c = confidence[field]
+  return c !== undefined && c < 0.5
+}
+
+export function fieldsFromCoverWithConfidence(cover: ThesisCoverWithConfidence): ThesisCoverFields {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { confidence: _c, layoutId: _l, bodyMarkdown: _b, ...fields } = cover
+  return fields as ThesisCoverFields
 }
 
 export function mergeThesisCoverFields(

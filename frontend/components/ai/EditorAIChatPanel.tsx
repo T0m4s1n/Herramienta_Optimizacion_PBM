@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Loader2, MoreHorizontal, Send, Settings, Trash2, X, Hash } from 'lucide-react'
+import { CheckCircle2, Loader2, Send, X, XCircle } from 'lucide-react'
 
-import type { EditorAIChatTab, EditorAIChatMessage } from '@/lib/ai/editorChatTypes'
+import type { ChatToolCall, EditorAIChatMessage } from '@/lib/ai/editorChatTypes'
+import { summarizeChatProjectPatch } from '@/lib/ai/summarizeChatPatch'
+import { ChatAssistantMarkdown } from '@/components/ai/ChatAssistantMarkdown'
 import { cn } from '@/lib/utils'
 import type { ProjectSection } from '@/lib/projectTypes'
 
@@ -16,14 +18,6 @@ const SLASH_COMMANDS: Array<{ id: string; label: string; prefix: string; hint: s
  { id: 'analiza', label: '/analiza', prefix: '/analiza ', hint: 'Análisis del fragmento/documento' },
  { id: 'genera', label: '/genera', prefix: '/genera ', hint: 'Genera nueva sección' },
  { id: 'traduce', label: '/traduce', prefix: '/traduce ', hint: 'Traducción manteniendo estilo' },
-]
-
-const BUILDER_ACTIONS = [
- 'Mejorar apartado activo',
- 'Revisar coherencia del documento',
- 'Generar párrafo de transición',
- 'Resumir en viñetas',
- 'Propón título más académico',
 ]
 
 function dayLabel(iso: string): string {
@@ -62,6 +56,8 @@ export type EditorAIChatPanelProps = {
   acceptProposal: (messageId: string, diffId: string) => void
   rejectProposal: (messageId: string, diffId: string) => void
   viewDiff: (diffId: string, sectionId?: string) => void
+  acceptProjectPatch: (messageId: string) => void | Promise<void>
+  rejectProjectPatch: (messageId: string) => void
  }
 
  sentInputHistory: string[]
@@ -72,30 +68,12 @@ export type EditorAIChatPanelProps = {
 }
 
 export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
- const [mainTab, setMainTab] = useState<EditorAIChatTab>('chat')
  const [slugOpen, setSlugOpen] = useState(false)
  const [slugFilter, setSlugFilter] = useState('')
  const [sentNav, setSentNav] = useState(0)
 
  const listRef = useRef<HTMLDivElement>(null)
  const textareaRef = useRef<HTMLTextAreaElement>(null)
- const panelRootRef = useRef<HTMLDivElement>(null)
- const [headerMenuOpen, setHeaderMenuOpen] = useState(false)
- const [showContextPeek, setShowContextPeek] = useState(false)
- const [extrasOpen, setExtrasOpen] = useState(false)
-
- useEffect(() => {
-  const onDoc = (e: MouseEvent) => {
-   const root = panelRootRef.current
-   if (!root || !(e.target instanceof Node) || !root.contains(e.target)) {
-    setHeaderMenuOpen(false)
-    setExtrasOpen(false)
-    setShowContextPeek(false)
-   }
-  }
-  document.addEventListener('mousedown', onDoc)
-  return () => document.removeEventListener('mousedown', onDoc)
- }, [])
 
  const grouped = useMemo(() => {
   const buckets: Record<string, EditorAIChatMessage[]> = {}
@@ -117,7 +95,7 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
 
  useEffect(() => {
   scrollBottom()
- }, [scrollBottom, props.messages, props.isStreaming, mainTab])
+ }, [scrollBottom, props.messages, props.isStreaming])
 
  /** Input + slash UX */
  const onDraftKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -176,13 +154,6 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
   textareaRef.current?.focus()
  }
 
- const runBuilderChip = async (preset: string) => {
-  setMainTab('chat')
-  props.setDraft('')
-  await props.onSendMessage(preset)
-  scrollBottom()
- }
-
  const filteredSlug = slugFilter
   ? SLASH_COMMANDS.filter((s) => s.id.startsWith(slugFilter) || s.label.startsWith(`/${slugFilter}`))
   : SLASH_COMMANDS
@@ -191,212 +162,34 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
 
  return (
   <div
-   ref={panelRootRef}
    className={cn(
     'flex h-full min-h-0 flex-col overflow-hidden bg-[#F9FAFB]',
     docked ? 'rounded-none border-0' : 'rounded-2xl border border-[#E2E8F0]'
    )}
   >
    <header className="chat-panel-header relative shrink-0 border-b border-[#E5E8ED] px-4 pb-2.5 pt-3.5">
-    <div className="relative flex items-center gap-2">
-     <nav className="chat-tabs flex flex-wrap gap-1">
-      <button
-       type="button"
-       title="Organizar el documento y acciones"
-       aria-pressed={mainTab === 'builder'}
-       aria-label="Tab Builder"
-       onClick={() => setMainTab('builder')}
-       className={cn(
-        'rounded-[6px] px-3 py-[5px] text-[13px] font-medium transition-colors',
-        mainTab === 'builder'
-         ? 'bg-[#185ABD] font-semibold text-white shadow-sm'
-         : 'text-[#64748B] hover:bg-[#EFF4FF]'
-       )}
-      >
-       Builder
-      </button>
-      <button
-       type="button"
-       aria-pressed={mainTab === 'chat'}
-       aria-label="Tab Chat"
-       onClick={() => setMainTab('chat')}
-       className={cn(
-        'rounded-[6px] px-3.5 py-[5px] text-[13px] transition-colors',
-        mainTab === 'chat'
-         ? 'bg-[#0d9488] font-semibold text-white shadow-sm'
-         : 'text-[#64748B] hover:bg-[#EFF4FF]'
-       )}
-      >
-       Chat
-      </button>
-     </nav>
-     <span className="flex-1" aria-hidden />
-     <div className="relative">
-      <button
-       type="button"
-       aria-label="Más opciones"
-       aria-expanded={headerMenuOpen}
-       onMouseDown={(e) => {
-        e.preventDefault()
-        setHeaderMenuOpen((v) => !v)
-       }}
-       className="rounded-md p-2 text-[#64748B] hover:bg-[#F1F5F9]"
-      >
-       <MoreHorizontal className="h-5 w-5" aria-hidden />
-      </button>
-      {headerMenuOpen ? (
-       <div className="absolute right-0 top-[calc(100%+4px)] z-40 min-w-[15rem] rounded-lg border border-[#E2E8F0] bg-white py-1 shadow-lg">
-        <button
-         type="button"
-         disabled={!props.isHydrated}
-         onClick={() => {
-          props.onClearHistory()
-          setHeaderMenuOpen(false)
-         }}
-         className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-[#334155] hover:bg-[#F8FAFC] disabled:opacity-50"
-        >
-         <Trash2 className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden /> Limpiar historial local
-        </button>
-        <button
-         type="button"
-         className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-[#334155] hover:bg-[#F8FAFC]"
-         onClick={() => {
-          setHeaderMenuOpen(false)
-          window.alert(
-           'La elección de modelo estará aquí próximamente. Actualmente se usa el modelo configurado en el servidor Wordy.'
-          )
-         }}
-        >
-         <Settings className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden /> Configurar modelo
-        </button>
-        <button
-         type="button"
-         className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-[#334155] hover:bg-[#F8FAFC]"
-         onMouseDown={(e) => e.preventDefault()}
-         onClick={() => {
-          setShowContextPeek((v) => !v)
-          setHeaderMenuOpen(false)
-         }}
-        >
-         <Hash className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden /> Ver contexto activo
-        </button>
-        {!props.isHydrated ? (
-         <div className="flex items-center gap-2 px-3 py-2 text-[11px] text-[#94A3B8]">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Cargando historial…
-         </div>
-        ) : null}
-       </div>
-      ) : null}
+    <div className="flex items-center gap-2">
+     <div className="min-w-0 flex-1">
+      <p className="text-[12px] font-bold uppercase leading-tight tracking-[0.07em] text-[#1F2937]">
+       Wordy · Chat
+      </p>
+      <p className="chat-panel-subtitle truncate text-[11px] leading-[1.4] text-[#64748B]">
+       {props.contextSummary}
+      </p>
      </div>
      <button
       type="button"
       aria-label="Cerrar panel"
       onClick={props.onClosePanel}
       disabled={!props.onClosePanel}
-      className="rounded-md p-1.5 text-[#64748B] hover:bg-white disabled:opacity-30"
+      className="shrink-0 rounded-md p-1.5 text-[#64748B] hover:bg-white disabled:opacity-30"
      >
       <X className="h-5 w-5" aria-hidden />
      </button>
     </div>
-    {mainTab === 'chat' ? (
-     <div className="mt-2.5 flex flex-col gap-0.5 pb-px">
-      <p className="text-[12px] font-bold uppercase leading-tight tracking-[0.07em] text-[#1F2937]">
-       Wordy · Builder Mode
-      </p>
-      <p className="chat-panel-subtitle text-[11px] leading-[1.4] text-[#64748B]">
-       Streaming en vivo · contexto activo
-      </p>
-     </div>
-    ) : null}
-    {showContextPeek ? (
-     <div className="absolute left-4 right-4 top-[calc(100%+4px)] z-30 mt-1 rounded-[10px] border border-[#E2E8F0] bg-white p-3 text-[13px] leading-snug text-[#475569] shadow-[0_8px_24px_-12px_rgba(15,23,42,0.18)]">
-      <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#64748B]">Contexto activo (resumen)</p>
-      <p className="mt-1">{props.contextSummary}</p>
-      <button
-       type="button"
-       className="mt-2 text-[11px] font-semibold text-[#185ABD] hover:underline"
-       onClick={() => setShowContextPeek(false)}
-      >
-       Cerrar
-      </button>
-     </div>
-    ) : null}
    </header>
 
-   {mainTab === 'builder' && (
-    <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-     <div className="mb-4 flex items-start justify-between gap-2">
-      <div>
-       <p className="text-[13px] font-bold uppercase tracking-wide text-[#64748B]">Documento · esquema</p>
-       <p className="mt-1 text-xs leading-snug text-[#475569]">Estado rápido y acciones dirigidas.</p>
-      </div>
-      {props.onOpenAnalysisTab && (
-       <button
-        type="button"
-        aria-label={`Abrir pestaña ${props.analysisShortcutLabel ?? 'Análisis'}`}
-        onClick={props.onOpenAnalysisTab}
-        className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 hover:bg-emerald-100"
-       >
-        {props.analysisShortcutLabel ?? 'Análisis HU041'} →
-       </button>
-      )}
-     </div>
-     <div className="max-h-[42vh] space-y-1 overflow-y-auto rounded-[10px] border border-[#E2E8F0] bg-white p-2">
-      {props.sections.map((s, idx) => {
-       const flagged = props.pendingDiffSectionIds.has(s.id)
-       return (
-        <button
-         key={s.id}
-         type="button"
-         onClick={() => props.toggleSectionContext(s.id)}
-         className={cn(
-          'flex w-full items-start justify-between gap-2 rounded-lg px-2 py-2.5 text-left text-[13px] transition hover:bg-[#F8FAFC]',
-          flagged && 'border border-amber-200 bg-amber-50'
-         )}
-        >
-         <span className="min-w-0 flex-1">
-          <span className="block font-semibold text-[#0F172A]">
-           {idx + 1}. {s.title || 'Sin título'}
-          </span>
-          <span className="truncate text-xs text-[#64748B]">
-           {flagged ? 'Diff pendiente · ' : ''}
-           {s.body?.trim() ? `${s.body.trim().split(/\s+/).filter(Boolean).length} palabras` : 'Vacío'}
-          </span>
-         </span>
-         <Hash className="h-4 w-4 shrink-0 text-[#94A3B8]" aria-hidden />
-        </button>
-       )
-      })}
-     </div>
-
-     <p className="mt-5 text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Acciones rápidas</p>
-     <div className="mt-2 flex flex-wrap gap-2">
-      {BUILDER_ACTIONS.map((label) => (
-       <button
-        key={label}
-        type="button"
-        onClick={() => void runBuilderChip(label)}
-        className="rounded-full border border-[#CFE0FF] bg-[#EFF6FF] px-3 py-2 text-[13px] font-semibold text-[#1e3a5f] transition hover:bg-white"
-       >
-        {label}
-       </button>
-      ))}
-      {props.onOpenAnalysisTab && (
-       <button
-        type="button"
-        aria-label={`Abrir pestaña ${props.analysisShortcutLabel ?? 'Análisis'}`}
-        onClick={props.onOpenAnalysisTab}
-        className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] font-semibold text-emerald-950"
-       >
-        {props.analysisShortcutLabel ?? 'Análisis profesional'}…
-       </button>
-      )}
-     </div>
-    </div>
-   )}
-
-   {mainTab === 'chat' && (
-    <>
+   <>
      <div
       ref={listRef}
       className="editor-ai-chat-list flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4"
@@ -421,43 +214,7 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
      </div>
 
      <footer className="shrink-0 border-t border-[#E5E8ED] bg-white">
-      <div className="chat-keyboard-hints flex flex-wrap gap-3 px-4 pb-2 pt-3 text-[11px] text-[#64748B]">
-       <span className="hint-key inline-flex items-center gap-2">
-        <kbd className="rounded border border-[#E2E8F0] bg-[#F9FAFB] px-1.5 py-0.5 font-mono text-[10px]">↑↓</kbd>
-        historial prompt (navegador)
-       </span>
-       <span className="hint-key inline-flex items-center gap-2">
-        <kbd className="rounded border border-[#E2E8F0] bg-[#F9FAFB] px-1.5 py-0.5 font-mono text-[10px]">⇧↵</kbd>
-        nueva línea
-       </span>
-      </div>
-       <div className="relative px-4 pb-2">
-       {extrasOpen ? (
-        <div
-         role="dialog"
-         aria-label="Contexto adicional por sección"
-         className="absolute bottom-full z-[12] mb-2 w-[calc(100%-2rem)] max-h-52 overflow-hidden rounded-[10px] border border-[#E2E8F0] bg-white py-2 shadow-xl"
-        >
-         <p className="border-b border-[#F1F5F9] px-3 pb-2 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-          # Contexto por sección
-         </p>
-         <div className="max-h-40 space-y-1 overflow-y-auto px-2 pb-2 pt-1">
-          {props.sections.map((s) => (
-           <label
-            key={s.id}
-            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-[#F1F5F9]"
-           >
-            <input
-             type="checkbox"
-             checked={props.includedSectionIds.includes(s.id)}
-             onChange={() => props.toggleSectionContext(s.id)}
-            />
-            <span className="truncate text-[13px] text-[#334155]">{s.title}</span>
-           </label>
-          ))}
-         </div>
-        </div>
-       ) : null}
+       <div className="relative px-4 py-3">
        {slugOpen && (
         <div
          role="listbox"
@@ -528,36 +285,36 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
          </div>
         )}
        </div>
-       <div className="chat-input-toolbar relative mt-2 flex flex-wrap items-center gap-2 px-1 text-[12px] text-[#64748B]">
-        <button
-         type="button"
-         aria-expanded={extrasOpen}
-         className={cn(
-          'chat-toolbar-btn rounded-md border px-2 py-1 text-[12px] font-medium',
-          extrasOpen ? 'border-[#185ABD] bg-[#EFF6FF] text-[#1e40af]' : 'border-[#E2E8F0] bg-transparent text-[#475569]'
-         )}
-         onMouseDown={(e) => {
-          e.preventDefault()
-          setExtrasOpen((v) => !v)
-         }}
-        >
-         #Contexto
-        </button>
-        <span className="text-[12px] text-[#94A3B8] opacity-80" title="Próximo: adjuntar referencias visuales">
-         🖼 Imagen · próximamente
-        </span>
-        <span className="chat-model-selector ml-auto inline-flex items-center gap-1.5 text-[12px] font-medium text-[#475569]">
-         <span className="model-status-dot inline-block size-1.5 rounded-full bg-[#3fb950]" aria-hidden /> Auto (↑)
-        </span>
-       </div>
-      </div>
-      <div className="chat-panel-footer border-t border-[#E5E8ED] px-4 py-2 text-center text-[11px] text-[#94A3B8]">
-       Modelo: servidor configurado (↑)
       </div>
      </footer>
-    </>
-   )}
+   </>
   </div>
+ )
+}
+
+function ToolCallChip({ tc }: { tc: ChatToolCall }) {
+ const label = tc.summary || tc.argsPreview || tc.name
+ if (tc.status === 'running') {
+  return (
+   <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-800">
+    <Loader2 className="h-3 w-3 animate-spin shrink-0" aria-hidden />
+    {label}
+   </span>
+  )
+ }
+ if (tc.status === 'error') {
+  return (
+   <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+    <XCircle className="h-3 w-3 shrink-0" aria-hidden />
+    {label}
+   </span>
+  )
+ }
+ return (
+  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+   <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden />
+   {label}
+  </span>
  )
 }
 
@@ -598,6 +355,13 @@ function MessageBubble({
      <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#0d9488]">✦ Wordy</span>
      {!message.pending ? tsShort : null}
     </div>
+    {message.toolCalls && message.toolCalls.length > 0 && (
+     <div className="mb-2.5 flex flex-wrap gap-1.5">
+      {message.toolCalls.map((tc) => (
+       <ToolCallChip key={tc.toolCallId} tc={tc} />
+      ))}
+     </div>
+    )}
     {message.error ? (
      <>
       <p className="text-sm font-medium text-red-700">{message.error}</p>
@@ -605,9 +369,12 @@ function MessageBubble({
      </>
     ) : (
      <>
-      <p className={cn('whitespace-pre-wrap text-[#334155]', message.pending && 'opacity-95')}>
-       {message.content || (message.pending ? '···' : '')}
-      </p>
+      {(message.content || message.pending) && (
+       <ChatAssistantMarkdown
+        content={message.content}
+        pending={message.pending}
+       />
+      )}
       {message.pending && (
        <span className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800">
         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -616,6 +383,42 @@ function MessageBubble({
       )}
       {!message.pending ? ts : null}
      </>
+    )}
+
+    {message.pendingProjectPatch &&
+     message.projectPatchStatus === 'pending' &&
+     Object.keys(message.pendingProjectPatch).length > 0 && (
+     <div className="proposal-card mt-3 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[13px]">
+      <p className="font-semibold text-[#92400E]">Cambios al documento (pendientes)</p>
+      <ul className="mt-2 list-inside list-disc space-y-0.5 text-[12px] text-[#78350F]">
+       {summarizeChatProjectPatch(message.pendingProjectPatch).map((line) => (
+        <li key={line}>{line}</li>
+       ))}
+      </ul>
+      <div className="proposal-card-actions mt-2 flex flex-wrap justify-end gap-2">
+       <button
+        type="button"
+        className="btn-accept-diff rounded-md border border-transparent bg-[#238636] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#1f7a30]"
+        onClick={() => void chatActions.acceptProjectPatch(message.id)}
+       >
+        ✓ Aplicar al documento
+       </button>
+       <button
+        type="button"
+        className="btn-reject-diff rounded px-2 py-1 text-xs font-medium text-[#64748B] hover:bg-white/80"
+        onClick={() => chatActions.rejectProjectPatch(message.id)}
+       >
+        Rechazar
+       </button>
+      </div>
+     </div>
+    )}
+
+    {message.projectPatchStatus === 'applied' && (
+     <p className="mt-2 text-[11px] font-medium text-emerald-700">✓ Cambios aplicados al documento</p>
+    )}
+    {message.projectPatchStatus === 'rejected' && (
+     <p className="mt-2 text-[11px] font-medium text-[#64748B]">Cambios rechazados</p>
     )}
 
     {message.proposal && message.proposal.status === 'pending' && (

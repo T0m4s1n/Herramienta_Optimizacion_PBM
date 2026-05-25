@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import SuperDocEditor from '@superdoc-dev/react'
 import '@superdoc-dev/react/style.css'
+import '@/lib/editor/wordySuperdocSelection.css'
 import { BlankDOCX, getFileObject, SuperDoc } from 'superdoc'
 
 import { isSubstantivePmJson, pmPlainTextLength } from '@/lib/editor-v2/documentContent'
@@ -13,6 +14,8 @@ import {
   startImageSrcObserver,
   type SuperdocMediaMap,
 } from '@/lib/editor/superdocImageMedia'
+import { enableSuperdocNativeSelection } from '@/lib/editor/enableSuperdocNativeSelection'
+import { WORDY_SUPERDOC_MODULES } from '@/lib/editor/wordySuperdocConfig'
 
 export type SuperDocWorkspaceEditorProps = {
   editorKey: number
@@ -27,6 +30,8 @@ export type SuperDocWorkspaceEditorProps = {
   handleImageUpload?: (file: File) => Promise<string>
   /** Mapa `word/media/...` → URL del proxy; debe aplicarse antes del primer render. */
   initialMedia?: SuperdocMediaMap
+  /** Módulos SuperDoc; por defecto desactiva comentarios nativos. */
+  modules?: typeof WORDY_SUPERDOC_MODULES
   onReady?: (sd: InstanceType<typeof SuperDoc>) => void
   onEditorUpdate?: () => void
 }
@@ -50,6 +55,7 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
       className,
       handleImageUpload,
       initialMedia,
+      modules = WORDY_SUPERDOC_MODULES,
       onReady,
       onEditorUpdate,
     },
@@ -129,6 +135,7 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
         {...(needsBlankFile && blankFile ? { document: blankFile } : {})}
         contained={contained}
         hideToolbar={hideToolbar}
+        modules={modules}
         {...(handleImageUpload ? { handleImageUpload } : {})}
         {...(useJson && jsonOverride ? { jsonOverride } : {})}
         {...(useMarkdown ? { markdown } : {})}
@@ -153,6 +160,7 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
             hasActiveEditor: !!ed,
           })
           hydrateSuperdocMedia(inst, initialMediaRef.current ?? {})
+          window.setTimeout(() => enableSuperdocNativeSelection(), 500)
           onReady?.(inst)
         }}
         onContentError={(ev) => {

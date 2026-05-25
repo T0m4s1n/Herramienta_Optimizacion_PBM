@@ -4,6 +4,88 @@ from __future__ import annotations
 
 from typing import Any
 
+_ALLOWED_FONTS: frozenset[str] = frozenset([
+    "Times New Roman", "Arial", "Calibri", "Cambria",
+    "Georgia", "Verdana", "Helvetica", "Courier New",
+])
+_ALLOWED_ALIGN: frozenset[str] = frozenset(["left", "center", "right", "justify"])
+
+
+def normalize_block_style(raw: Any) -> dict[str, Any] | None:
+    """Valida y normaliza un dict de estilo tipográfico por bloque o sección.
+
+    Descarta valores fuera de whitelist/rango. Devuelve None si el resultado es vacío.
+    Las claves de salida usan camelCase para que el serializer JSON del frontend no necesite transformación.
+    """
+    if not isinstance(raw, dict) or not raw:
+        return None
+    out: dict[str, Any] = {}
+
+    font = raw.get("font_family")
+    if isinstance(font, str) and font.strip() in _ALLOWED_FONTS:
+        out["fontFamily"] = font.strip()
+
+    size = raw.get("font_size_pt")
+    try:
+        s = float(size)  # type: ignore[arg-type]
+        if 8.0 <= s <= 36.0:
+            out["fontSizePt"] = s
+    except (TypeError, ValueError):
+        pass
+
+    align = raw.get("alignment")
+    if isinstance(align, str) and align.strip() in _ALLOWED_ALIGN:
+        out["alignment"] = align.strip()
+
+    bold = raw.get("bold")
+    if isinstance(bold, bool):
+        out["bold"] = bold
+
+    italic = raw.get("italic")
+    if isinstance(italic, bool):
+        out["italic"] = italic
+
+    spacing = raw.get("spacing_before_pt")
+    try:
+        sp = float(spacing)  # type: ignore[arg-type]
+        if 0.0 <= sp <= 144.0:
+            out["spacingBeforePt"] = sp
+    except (TypeError, ValueError):
+        pass
+
+    return out if out else None
+
+
+def extract_section_style_data(item: dict[str, Any]) -> dict[str, Any]:
+    """Extrae metadatos de estilo del payload de set_document_sections para persistir en body_pm.
+
+    Solo escribe datos de estilo (no markdown). Devuelve {} si no hay estilos.
+    """
+    result: dict[str, Any] = {"version": 1}
+
+    section_style = normalize_block_style(item.get("section_style") or {})
+    if section_style:
+        result["section_style"] = section_style
+
+    blocks = item.get("content_blocks")
+    if isinstance(blocks, list) and blocks:
+        block_styles: list[dict[str, Any] | None] = []
+        has_any = False
+        for block in blocks:
+            if not isinstance(block, dict):
+                block_styles.append(None)
+                continue
+            style = normalize_block_style(block.get("style") or {})
+            block_styles.append(style)
+            if style:
+                has_any = True
+        if has_any:
+            result["block_styles"] = block_styles
+
+    if len(result) == 1:  # solo version, nada útil
+        return {}
+    return result
+
 
 def blocks_to_markdown(blocks: list[Any]) -> str:
     """Serializa bloques del tool `set_document_sections` a markdown legible."""
@@ -55,6 +137,15 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
         if kind == "blockquote":
             if text:
                 parts.append("> " + text.replace("\n", "\n> "))
+            continue
+
+        if kind in ("image", "diagram"):
+            url = str(block.get("url") or "").strip()
+            alt = str(block.get("alt") or block.get("text") or "imagen").strip()
+            caption = str(block.get("caption") or "").strip()
+            if url:
+                img_md = f"![{alt}]({url})"
+                parts.append(f"{img_md}\n*{caption}*" if caption else img_md)
             continue
 
         if text:

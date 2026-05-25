@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import type { EditorAIChatMessage, SerializedEditorAIChatStore } from '@/lib/ai/editorChatTypes'
+import type { ChatToolCall, EditorAIChatMessage, SerializedEditorAIChatStore } from '@/lib/ai/editorChatTypes'
 
 function storageKey(projectId: string) {
   return `wordy-editor-ai-chat:v2:${projectId}`
@@ -88,6 +88,7 @@ export function useAIChatMessages(projectId: string) {
     opts?: {
      proposal?: EditorAIChatMessage['proposal'] | null
      canApply?: boolean
+     pendingProjectPatch?: Record<string, unknown> | null
     }
    ) => {
     setMessages((prev) =>
@@ -100,6 +101,28 @@ export function useAIChatMessages(projectId: string) {
           error: undefined,
           canApply: opts?.canApply,
           proposal: opts?.proposal ?? m.proposal ?? null,
+          pendingProjectPatch: opts?.pendingProjectPatch ?? m.pendingProjectPatch ?? null,
+          projectPatchStatus:
+           opts?.pendingProjectPatch && Object.keys(opts.pendingProjectPatch).length > 0
+            ? ('pending' as const)
+            : m.projectPatchStatus,
+         }
+       : m
+     )
+    )
+   },
+   []
+  )
+
+  const updateMessageProjectPatchStatus = useCallback(
+   (messageId: string, status: 'applied' | 'rejected') => {
+    setMessages((prev) =>
+     prev.map((m) =>
+      m.id === messageId
+       ? {
+          ...m,
+          projectPatchStatus: status,
+          pendingProjectPatch: status === 'rejected' ? null : m.pendingProjectPatch,
          }
        : m
      )
@@ -115,6 +138,39 @@ export function useAIChatMessages(projectId: string) {
     )
    )
   }, [])
+
+  const appendMessageToolCall = useCallback((messageId: string, toolCall: ChatToolCall) => {
+   setMessages((prev) =>
+    prev.map((m) => {
+     if (m.id !== messageId) return m
+     const existing = m.toolCalls ?? []
+     return { ...m, toolCalls: [...existing, toolCall] }
+    })
+   )
+  }, [])
+
+  const updateMessageToolCall = useCallback((messageId: string, toolCallId: string, updates: Partial<ChatToolCall>) => {
+   setMessages((prev) =>
+    prev.map((m) => {
+     if (m.id !== messageId || !m.toolCalls) return m
+     return {
+      ...m,
+      toolCalls: m.toolCalls.map((tc) =>
+       tc.toolCallId === toolCallId ? { ...tc, ...updates } : tc
+      ),
+     }
+    })
+   )
+  }, [])
+
+  const setMessageAppliedActions = useCallback(
+   (messageId: string, actions: Array<{ name: string; label: string }>) => {
+    setMessages((prev) =>
+     prev.map((m) => (m.id === messageId ? { ...m, appliedActions: actions } : m))
+    )
+   },
+   []
+  )
 
   const updateMessageProposalStatus = useCallback((messageId: string, diffId: string, status: 'accepted' | 'rejected') => {
    setMessages((prev) =>
@@ -145,6 +201,10 @@ export function useAIChatMessages(projectId: string) {
    resolveAssistantMessage,
    failAssistantMessage,
    updateMessageProposalStatus,
+   updateMessageProjectPatchStatus,
+   appendMessageToolCall,
+   updateMessageToolCall,
+   setMessageAppliedActions,
    clearHistory,
    sentInputHistory,
   }

@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from datetime import UTC, datetime
 
@@ -9,13 +10,14 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
 from accounts.permissions import Session2FAVerified
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from backend.ai_config import get_ai_config
 
-from .ai_messages import _system_prompt_for_chat, _user_prompt_for_message, enqueue_ai_message, run_ai_message
+from .ai_messages import _user_prompt_for_message, enqueue_ai_message, run_ai_message
+from .ai_chat_agent import run_agent_chat_stream
 from .api_utils import error_response, get_project_for_user
 from .models import (
     AIMessage,
@@ -26,8 +28,18 @@ from .models import (
 from .prepare_jobs import enqueue_prepare_job
 from .ai_provider import (
     AIProviderError,
+    AIProviderStreamChunk,
+    chat_completion,
     chat_completion_stream,
     fim_completion_stream,
+)
+from .cover_page import (
+    build_cover_suggest_prompt,
+    cover_section_title_for_template,
+    merge_cover_from_ai,
+    parse_cover_suggest_json,
+    render_cover_body,
+    resolve_cover_layout_id,
 )
 from .rate_limit import check_rate_limit
 from .renderers import EventStreamRenderer
@@ -386,6 +398,88 @@ class ProjectRequirementsAttachmentContentView(APIView):
         )
 
 
+class ProjectCoverSuggestView(APIView):
+    permission_classes = [IsAuthenticated, Session2FAVerified]
+
+    @extend_schema(operation_id="projects_cover_suggest_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        cover_section = cover_section_title_for_template(project.template)
+        if not cover_section:
+            return error_response(
+                "VALIDATION_ERROR",
+                "Esta plantilla no tiene portada configurable.",
+                status.HTTP_400_BAD_REQUEST,
+            )
+        layout_id = resolve_cover_layout_id(project.template, cover_section)
+        if not layout_id:
+            return error_response(
+                "VALIDATION_ERROR",
+                "Esta plantilla no tiene portada configurable.",
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        req = ProjectRequirements.objects.filter(project=project).first()
+        req_parts = []
+        if req:
+            for attr in ("contexto", "historias", "documentos", "ideas", "objetivo", "audiencia", "tono"):
+                val = (getattr(req, attr, "") or "").strip()
+                if val:
+                    req_parts.append(f"{attr}: {val}")
+        requirements_text = "\n".join(req_parts)
+
+        user_name = (getattr(request.user, "name", "") or "").strip()
+        user_org = (getattr(request.user, "organization", "") or "").strip()
+        current = project.thesis_cover if isinstance(project.thesis_cover, dict) else {}
+
+        system, user_msg = build_cover_suggest_prompt(
+            layout_id=layout_id,
+            project_name=project.name or "",
+            template_id=project.template,
+            requirements_text=requirements_text,
+            user_name=user_name,
+            user_org=user_org,
+            current_cover=current,
+        )
+
+        cfg = get_ai_config()
+        ok = check_rate_limit(key=f"{request.user.id}:cover-suggest", limit_per_minute=cfg.rate_limit_per_min)
+        if not ok:
+            return error_response("RATE_LIMITED", "Rate limit exceeded", status.HTTP_429_TOO_MANY_REQUESTS)
+
+        try:
+            result = chat_completion(system=system, user=user_msg)
+            raw = (result.content or "").strip()
+        except AIProviderError as exc:
+            return error_response(exc.code, exc.message, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        parsed = parse_cover_suggest_json(raw)
+        if not parsed:
+            return error_response(
+                "AI_PARSE_ERROR",
+                "No se pudo interpretar la sugerencia de portada.",
+                status.HTTP_502_BAD_GATEWAY,
+            )
+
+        merged, _changed = merge_cover_from_ai(
+            current, parsed, layout_id=parsed.get("layoutId") or layout_id
+        )
+        body = render_cover_body(merged)
+
+        from .models import ProjectSection
+
+        Project.objects.filter(id=project.id).update(thesis_cover=merged)
+        ProjectSection.objects.filter(project=project, title__iexact=cover_section).update(body=body)
+
+        return Response(
+            {"thesisCover": merged, "coverBody": body, "layoutId": merged.get("layoutId", layout_id)},
+            status=status.HTTP_200_OK,
+        )
+
+
 class ProjectRequirementsAutofillView(APIView):
     permission_classes = [IsAuthenticated, Session2FAVerified]
 
@@ -656,6 +750,8 @@ def _event_job_payload(job: PrepareJob) -> dict:
         payload["errorCode"] = job.error_code
     if job.reasoning_text:
         payload["reasoningText"] = job.reasoning_text
+    if job.current_section_index is not None:
+        payload["currentSectionIndex"] = job.current_section_index
     return payload
 
 
@@ -727,46 +823,8 @@ class ProjectAIMessageListCreateView(APIView):
                 )
 
             def stream():
-                AIMessage.objects.filter(id=message.id).update(status=AIMessage.STATUS_RUNNING, updated_at=timezone.now())
-                yield _sse("message_started", {"messageId": str(message.id)})
-
-                full_response = ""
                 try:
-                    chunks = chat_completion_stream(
-                        system=_system_prompt_for_chat(),
-                        user=_user_prompt_for_message(message),
-                    )
-
-                    for chunk in chunks:
-                        if chunk.kind == "thinking":
-                            continue
-                        full_response += chunk.delta
-                        yield _sse(
-                            "message_delta",
-                            {
-                                "messageId": str(message.id),
-                                "delta": chunk.delta,
-                                "response": full_response,
-                            },
-                        )
-
-                    AIMessage.objects.filter(id=message.id).update(
-                        status=AIMessage.STATUS_DONE,
-                        response=full_response,
-                        error_code=None,
-                        updated_at=timezone.now(),
-                    )
-                    yield _sse(
-                        "message_completed",
-                        {"messageId": str(message.id), "response": full_response},
-                    )
-                except AIProviderError as e:
-                    AIMessage.objects.filter(id=message.id).update(
-                        status=AIMessage.STATUS_FAILED,
-                        error_code=e.code,
-                        updated_at=timezone.now(),
-                    )
-                    yield _sse("message_failed", {"messageId": str(message.id), "errorCode": e.code})
+                    yield from run_agent_chat_stream(project, message)
                 except Exception:
                     AIMessage.objects.filter(id=message.id).update(
                         status=AIMessage.STATUS_FAILED,
@@ -864,6 +922,88 @@ _INLINE_EDIT_ACTION_INSTRUCTIONS = {
 }
 
 
+_INLINE_META_MARKERS = (
+    "we are asked",
+    "we need to output",
+    "the original selected text",
+    "original selected text is",
+    "respond with only",
+    "output only the replacement",
+    "without explanations",
+    "quotes, or tags",
+    "acción:",
+    "instrucción:",
+)
+
+_INLINE_META_LINE_RE = re.compile(
+    r"^\s*(we are asked|we need to|the original selected|output only|respond with only|"
+    r"without explanations|instruction:|action:|acción:|instrucción:)",
+    re.IGNORECASE,
+)
+
+
+def _inline_edit_stream_delta(chunk: AIProviderStreamChunk) -> str:
+    """Solo texto visible; excluye reasoning/thinking del proveedor (DeepSeek, etc.)."""
+    if chunk.kind == "thinking":
+        return ""
+    return chunk.delta if isinstance(chunk.delta, str) else ""
+
+
+def _sanitize_inline_edit_response(text: str, selected_text: str) -> str:
+    """Elimina meta-razonamiento en inglés que algunos modelos devuelven en lugar del reemplazo."""
+    cleaned = text.strip()
+    if cleaned.startswith("```") and cleaned.endswith("```"):
+        cleaned = re.sub(r"^```\w*\n?", "", cleaned)
+        cleaned = re.sub(r"\n?```$", "", cleaned).strip()
+
+    # Cortar todo lo anterior a delimitadores de eco del prompt.
+    for pattern in (
+        r"(?is)^.*?(?:the original selected text is:|texto seleccionado:)\s*",
+        r"(?is)^.*?(?:we need to output only[^.]*\.\s*)+",
+        r"(?is)^.*?(?:we are asked[^.]*\.\s*)+",
+    ):
+        trimmed = re.sub(pattern, "", cleaned, count=1).strip()
+        if trimmed and trimmed != cleaned:
+            cleaned = trimmed
+            break
+
+    lines = []
+    for line in cleaned.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if _INLINE_META_LINE_RE.match(stripped):
+            continue
+        low = stripped.lower()
+        if any(m in low for m in _INLINE_META_MARKERS) and len(stripped) < 220:
+            continue
+        lines.append(line)
+    cleaned = "\n".join(lines).strip()
+
+    low = cleaned.lower()
+    if any(m in low for m in _INLINE_META_MARKERS):
+        parts = [p.strip() for p in re.split(r"\n\s*\n", cleaned) if p.strip()]
+        for part in reversed(parts):
+            pl = part.lower()
+            if any(m in pl for m in _INLINE_META_MARKERS):
+                continue
+            if len(part) >= max(12, len(selected_text) // 5):
+                cleaned = part
+                break
+
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in "\"'`":
+        cleaned = cleaned[1:-1].strip()
+
+    if any(m in cleaned.lower() for m in _INLINE_META_MARKERS):
+        return ""
+
+    sel = selected_text.strip()
+    if sel and cleaned == sel:
+        return ""
+
+    return cleaned.strip()
+
+
 def _build_inline_edit_user_prompt(
     *,
     action: str,
@@ -871,29 +1011,11 @@ def _build_inline_edit_user_prompt(
     selected_text: str,
     context: dict,
 ) -> str:
+    """Prompt mínimo → menos tokens y menos eco de instrucciones en la salida."""
     target_lang = (context.get("targetLanguage") or "").strip()
-    section_title = (context.get("sectionTitle") or "").strip()
-    before = _clip(str(context.get("before") or ""), 240)
-    after = _clip(str(context.get("after") or ""), 240)
-    document_name = (context.get("documentName") or "").strip()
-
-    parts = [
-        f"Acción: {action}",
-        f"Instrucción: {instruction}",
-    ]
     if action == "translate" and target_lang:
-        parts.append(f"Idioma objetivo: {target_lang}")
-    if document_name:
-        parts.append(f"Documento: {document_name}")
-    if section_title:
-        parts.append(f"Sección: {section_title}")
-    if before:
-        parts.append(f"Contexto antes:\n{before}")
-    parts.append(f"Texto seleccionado:\n{selected_text}")
-    if after:
-        parts.append(f"Contexto después:\n{after}")
-    parts.append("Responde con el reemplazo final, en una sola entrega, sin comentarios.")
-    return "\n\n".join(parts)
+        return f"{instruction} (idioma: {target_lang})\n\n{selected_text}"
+    return f"{instruction}\n\n{selected_text}"
 
 
 class ProjectAIInlineEditView(APIView):
@@ -945,10 +1067,9 @@ class ProjectAIInlineEditView(APIView):
             custom_instruction if action == "custom" else _INLINE_EDIT_ACTION_INSTRUCTIONS[action]
         )
         system_prompt = (
-            "Eres un editor de texto integrado en un procesador de documentos. "
-            "Devuelves SOLO el texto resultante para reemplazar la selección, sin explicaciones, "
-            "sin comillas envolventes, sin encabezados ni etiquetas. Conserva el idioma original "
-            "salvo que la acción sea 'translate'."
+            "Editor de documentos. Responde ÚNICAMENTE con el texto que reemplaza la selección. "
+            "Mismo idioma que el fragmento. Prohibido: explicar, meta-texto en inglés, repetir "
+            "instrucciones, comillas envolventes, encabezados o etiquetas."
         )
         user_prompt = _build_inline_edit_user_prompt(
             action=action,
@@ -1004,25 +1125,37 @@ class ProjectAIInlineEditView(APIView):
                             for chunk in chat_completion_stream(
                                 system=system_prompt, user=user_prompt
                             ):
-                                if not chunk.delta:
+                                delta = _inline_edit_stream_delta(chunk)
+                                if not delta:
                                     continue
-                                full_response += chunk.delta
+                                full_response += delta
+                                cleaned_so_far = _sanitize_inline_edit_response(
+                                    full_response, selected_text
+                                )
+                                if not cleaned_so_far:
+                                    continue
                                 yield _sse(
                                     "delta",
-                                    {"delta": chunk.delta, "text": full_response},
+                                    {"delta": delta, "text": cleaned_so_far},
                                 )
                         else:
                             raise
                 else:
                     for chunk in chat_completion_stream(system=system_prompt, user=user_prompt):
-                        if not chunk.delta:
+                        delta = _inline_edit_stream_delta(chunk)
+                        if not delta:
                             continue
-                        full_response += chunk.delta
+                        full_response += delta
+                        cleaned_so_far = _sanitize_inline_edit_response(
+                            full_response, selected_text
+                        )
+                        if not cleaned_so_far:
+                            continue
                         yield _sse(
                             "delta",
-                            {"delta": chunk.delta, "text": full_response},
+                            {"delta": delta, "text": cleaned_so_far},
                         )
-                cleaned = full_response.strip()
+                cleaned = _sanitize_inline_edit_response(full_response, selected_text)
                 if not cleaned:
                     yield _sse(
                         "failed",
@@ -1129,3 +1262,23 @@ class ProjectAIDocumentSelectionView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class FormatsView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(operation_id="formats_list")
+    def get(self, request):
+        from .document_formats import FORMATS
+        items = [
+            {
+                "id": spec["id"],
+                "label": spec["label"],
+                "body": spec.get("body", {}),
+                "headings": spec.get("headings", []),
+                "citations": spec.get("citations", {}),
+                "page": spec.get("page", {}),
+            }
+            for spec in FORMATS.values()
+        ]
+        return Response({"items": items}, status=status.HTTP_200_OK)
