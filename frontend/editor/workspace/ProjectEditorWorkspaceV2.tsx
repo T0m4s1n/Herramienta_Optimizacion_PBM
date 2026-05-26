@@ -35,6 +35,7 @@ import { useEditorViewportWide } from '@/hooks/useEditorViewportWide'
 import { AUTO_SAVE_DEBOUNCE_MS } from '@/lib/editor/constants'
 import type { ChangeHistoryEntry, SidebarTab } from '@/lib/editor/editorTypes'
 import { splitSectionMarkdownIntoBlocks } from '@/lib/editor/blockSplitter'
+import { isBriefSection } from '@/lib/projectBrief'
 import { buildDocumentSliceForAnalysis } from '@/lib/editor/buildDocumentAnalysisPayload'
 import {
   computeSectionContentStats,
@@ -47,8 +48,10 @@ import {
   readSuperdocMedia,
   sanitizeMediaMap,
   scheduleMediaHydration,
+  seedMediaOnEditor,
   WORDY_MEDIA_KEY,
 } from '@/lib/editor/superdocImageMedia'
+import { mediaKeyForAssetUrl } from '@/lib/editor/mediaFromMarkdown'
 import { inlineMediaForDocxExport } from '@/lib/editor/superdocExportMedia'
 import { createSuperdocImageUploadHandler } from '@/lib/editor/superdocImageUpload'
 import {
@@ -88,6 +91,7 @@ import type { PaperSizeId } from '@/lib/editor/paperSizes'
 import type { EditorStyleProfile, ProjectSection, ProjectSavedCitation, ProjectStatus } from '@/lib/projectTypes'
 import type { ThesisCoverWithConfidence } from '@/lib/thesisCoverContent'
 import { isProjectStatus } from '@/lib/projectTypes'
+import { ApiError } from '@/lib/pbmApi'
 import { getProject, updateProject, uploadProjectDocxExport } from '@/lib/projectsStorage'
 import { cn } from '@/lib/utils'
 import type { SuperDoc } from 'superdoc'
@@ -134,7 +138,10 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   useEffect(() => () => clearMobileDrawerTimer(), [clearMobileDrawerTimer])
   const [editorDocumentPm, setEditorDocumentPm] = useState<Record<string, unknown>>({})
   const [editorSessionKey, setEditorSessionKey] = useState(0)
+  /** Oculta el canvas hasta aplicar estilos guardados (evita flash sin formato). */
+  const [editorVisualReady, setEditorVisualReady] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null)
   const [exportState, setExportState] = useState<'idle' | 'working' | 'error'>('idle')
   const [imageUploadError, setImageUploadError] = useState<string | null>(null)
   const [inlineDiffs, setInlineDiffs] = useState<InlineDiff[]>([])
@@ -200,6 +207,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const sectionBlockDrafts = useMemo(() => {
     const o: Record<string, string[]> = {}
     for (const s of sections) {
+      if (isBriefSection(s)) continue
       o[s.id] = splitSectionMarkdownIntoBlocks(s.body)
     }
     return o
@@ -276,6 +284,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       pushHistory('Aceptaste un cambio inline de IA.')
       /** Sin esto, SuperDoc sigue montando `jsonOverride` antiguo y ignora los bodies actualizados. */
       setEditorDocumentPm({})
+      setEditorVisualReady(false)
       setEditorSessionKey((k) => k + 1)
     },
     [inlineDiffs, sections, sectionBlockDrafts, pushHistory]
@@ -361,6 +370,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       }
 
       setEditorSessionKey((k) => k + 1)
+      setEditorVisualReady(false)
       templateStylesAppliedRef.current = false
       setProject('ready')
     })()
@@ -383,6 +393,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           | undefined
         if (!ed) return
         setSaveState('saving')
+        setSaveErrorMessage(null)
         try {
           const json = typeof ed.getJSON === 'function' ? ed.getJSON() : {}
           let md = ''
@@ -439,9 +450,19 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
             setSaveState('saved')
             pushAutosaveHistory()
             window.setTimeout(() => setSaveState('idle'), 1200)
-          } else setSaveState('error')
-        } catch {
+          } else {
+            setSaveState('error')
+            setSaveErrorMessage('No se pudo sincronizar con el servidor.')
+          }
+        } catch (err) {
           setSaveState('error')
+          setSaveErrorMessage(
+            err instanceof ApiError
+              ? err.message
+              : err instanceof Error
+                ? err.message
+                : 'Error inesperado al guardar.'
+          )
         }
       })()
     }, AUTO_SAVE_DEBOUNCE_MS)
@@ -612,6 +633,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       if (result.remountEditor) {
         allowAutosaveRef.current = false
         templateStylesAppliedRef.current = false
+        setEditorVisualReady(false)
         pendingImageInsertsRef.current = result.applyPmImageInserts ? inserts : []
         setEditorDocumentPm(result.remountFromMarkdown ? {} : (result.editorDocumentPm ?? {}))
         setSections(result.sections)
@@ -733,6 +755,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         setThesisCover(result.thesisCover as Record<string, unknown>)
         allowAutosaveRef.current = false
         templateStylesAppliedRef.current = false
+        setEditorVisualReady(false)
         pendingImageInsertsRef.current = []
         setEditorDocumentPm(result.remountFromMarkdown ? {} : result.editorDocumentPm)
         setEditorSessionKey((k) => k + 1)
@@ -773,10 +796,15 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     })
     return async (file: File) => {
       const url = await base(file)
+      const key = mediaKeyForAssetUrl(url)
       const inst = superRef.current?.getInstance()
-      const media = readSuperdocMedia(inst)
-      scheduleMediaHydration(inst, media, [0, 80, 250])
-      return url
+      const merged = sanitizeMediaMap({
+        ...readSuperdocMedia(inst),
+        [key]: url,
+      })
+      seedMediaOnEditor(inst?.activeEditor ?? null, merged)
+      scheduleMediaHydration(inst, merged, [0, 80, 250, 600])
+      return key
     }
   }, [projectId])
 
@@ -807,16 +835,124 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     }
   }, [projectId, name, pageNumbersConfig, pushHistory])
 
-  const editorBootstrap = useMemo(
-    () => resolveEditorBootstrap(sections, editorDocumentPm),
-    [sections, editorDocumentPm]
-  )
+  const handleExportWordLocal = useCallback(async () => {
+    const inst = superRef.current?.getInstance()
+    if (!inst) return
+    let restoreMedia: (() => void) | null = null
+    try {
+      restoreMedia = await inlineMediaForDocxExport(inst)
+      const raw = await inst.export({ triggerDownload: false })
+      let blob = raw instanceof Blob ? raw : null
+      if (!blob || blob.size === 0) return
+      blob = await applyPageNumbersToExportedBlob(blob, pageNumbersConfig)
+      const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.docx`
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = safe
+      a.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      restoreMedia?.()
+    }
+  }, [name, pageNumbersConfig])
+
+  const handleExportMarkdown = useCallback(async () => {
+    const inst = superRef.current?.getInstance()
+    const ed = inst?.activeEditor as { getMarkdown?: () => Promise<string> } | undefined
+    if (!ed?.getMarkdown) return
+    try {
+      const md = await ed.getMarkdown()
+      const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.md`
+      const blob = new Blob([md], { type: 'text/markdown; charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = safe
+      a.click()
+      URL.revokeObjectURL(url)
+      pushHistory('Exportaste el documento a Markdown (.md)')
+    } catch {
+      // silent — export is best-effort
+    }
+  }, [name, pushHistory])
+
+  const handleExportHtml = useCallback(async () => {
+    const inst = superRef.current?.getInstance()
+    const ed = inst?.activeEditor as { getMarkdown?: () => Promise<string> } | undefined
+    if (!ed?.getMarkdown) return
+    try {
+      const md = await ed.getMarkdown()
+      const title = name || 'Documento'
+      const escaped = title.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c] ?? c)
+      // Basic markdown → HTML: headings, bold, italic, paragraphs
+      const body = md
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+        .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+        .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.+?)\*/g, '<em>$1</em>')
+        .replace(/\n\n+/g, '</p>\n<p>')
+        .replace(/^(?!<[hH])/, '<p>')
+        .replace(/(?<!>)$/, '</p>')
+      const html = `<!DOCTYPE html>\n<html lang="es">\n<head>\n  <meta charset="utf-8">\n  <title>${escaped}</title>\n  <style>body{font-family:Georgia,serif;max-width:800px;margin:2rem auto;padding:0 1rem;line-height:1.7}h1,h2,h3{font-family:system-ui,sans-serif}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`
+      const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.html`
+      const blob = new Blob([html], { type: 'text/html; charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = safe
+      a.click()
+      URL.revokeObjectURL(url)
+      pushHistory('Exportaste el documento a HTML (.html)')
+    } catch {
+      // silent
+    }
+  }, [name, pushHistory])
+
+  const handleSave = useCallback(() => {
+    if (!allowAutosaveRef.current) allowAutosaveRef.current = true
+    scheduleSave()
+  }, [scheduleSave])
+
+  const handleRetrySave = useCallback(() => {
+    setSaveState('idle')
+    setSaveErrorMessage(null)
+    allowAutosaveRef.current = true
+    scheduleSave()
+  }, [scheduleSave])
 
   const persistedMedia = useMemo(() => {
     const fromPm = sanitizeMediaMap(extractWordyMedia(editorDocumentPm))
     const fromMarkdown = buildMediaMapFromSectionBodies(sections)
     return { ...fromMarkdown, ...fromPm }
   }, [editorDocumentPm, sections])
+
+  const editorBootstrap = useMemo(() => {
+    const raw = resolveEditorBootstrap(sections, editorDocumentPm)
+    // En la ruta markdown, los cuerpos de sección pueden contener URLs HTTP directas
+    // (p.ej. http://backend/api/projects/.../assets/.../raw) de imágenes/diagramas generados
+    // por IA. SuperDoc hace un HEAD CORS a esas URLs; si el 302 a R2 no tiene CORS,
+    // la imagen no se registra. Normalizamos las URLs a claves word/media/... y
+    // resolvemos vía el media store (mismo mecanismo que la ruta JSON).
+    if (raw.kind !== 'markdown') return raw
+    const urlToKey: Record<string, string> = {}
+    for (const [key, url] of Object.entries(persistedMedia)) {
+      if (key.startsWith('word/media/') && url) urlToKey[url] = key
+    }
+    if (Object.keys(urlToKey).length === 0) return raw
+    const normalizedMarkdown = raw.markdown.replace(
+      /!\[([^\]]*)\]\(([^)]+)\)/g,
+      (match, alt: string, url: string) => {
+        const key = urlToKey[url.trim()]
+        return key ? `![${alt}](${key})` : match
+      }
+    )
+    return { kind: 'markdown' as const, markdown: normalizedMarkdown }
+  }, [sections, editorDocumentPm, persistedMedia])
 
   const superdocJsonOverride = useMemo(() => {
     if (editorBootstrap.kind !== 'json') return null
@@ -1035,7 +1171,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   return (
     <SuperDocUIProvider key={editorSessionKey}>
       <EditorSearchCommandsProvider onOpenSearch={openSearchTab} onCloseSearch={closeSearchTab}>
-      <EditorSuperDocKeyboardShortcuts />
+      <EditorSuperDocKeyboardShortcuts onSave={handleSave} onExportWord={() => void handleExportWord()} />
       <SuperDocUIRegisterBridge bridgeRef={superDocUiBridgeRef} />
       <EditorSelectionAIToolbar
         projectId={projectId}
@@ -1054,34 +1190,43 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         }}
       />
       <motion.div className="grid-paper-bg flex h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none font-poppins text-[#323130]">
-      <EditorWorkspaceHeader
-        name={name}
-        onNameChange={setName}
-        onNameBlur={() => {
-          const trimmed = name.trim()
-          if (trimmed) pushHistory(`Renombraste el proyecto a «${trimmed}»`)
-          void updateProject(projectId, { name: trimmed || name })
-        }}
-        templateId={template}
-        status={status}
-        onStatusChange={(next) => {
-          setStatus(next)
-          const labels: Record<ProjectStatus, string> = {
-            draft: 'Borrador',
-            review: 'En revisión',
-            ready: 'Listo',
-          }
-          pushHistory(`Estado del proyecto: ${labels[next] ?? next}`)
-          void updateProject(projectId, { status: next })
-        }}
-        paperSize={paperSize}
-        saveState={saveState}
-        exportState={exportState}
-        onExportWord={() => void handleExportWord()}
-      />
+      <div className="editor-workspace-chrome sticky top-0 z-[45] shrink-0 overflow-visible border-b border-[#E5E7EB] bg-white shadow-[0_1px_0_rgba(15,23,42,0.06)]">
+        <EditorWorkspaceHeader
+          embeddedInChrome
+          name={name}
+          onNameChange={setName}
+          onNameBlur={() => {
+            const trimmed = name.trim()
+            if (trimmed) pushHistory(`Renombraste el proyecto a «${trimmed}»`)
+            void updateProject(projectId, { name: trimmed || name })
+          }}
+          templateId={template}
+          status={status}
+          onStatusChange={(next) => {
+            setStatus(next)
+            const labels: Record<ProjectStatus, string> = {
+              draft: 'Borrador',
+              review: 'En revisión',
+              ready: 'Listo',
+            }
+            pushHistory(`Estado del proyecto: ${labels[next] ?? next}`)
+            void updateProject(projectId, { status: next })
+          }}
+          paperSize={paperSize}
+          saveState={saveState}
+          saveErrorMessage={saveErrorMessage}
+          exportState={exportState}
+          onSave={handleSave}
+          onRetrySave={handleRetrySave}
+          onExportWord={() => void handleExportWord()}
+          onExportWordLocal={() => void handleExportWordLocal()}
+          onExportMarkdown={() => void handleExportMarkdown()}
+          onExportHtml={() => void handleExportHtml()}
+        />
 
-      <div className="relative z-[45] shrink-0 overflow-visible border-b border-[#E5E7EB] bg-[#F8FAFC]/95 shadow-[0_2px_6px_-4px_rgba(15,23,42,0.12)] backdrop-blur">
-        <EditorSuperDocRibbon />
+        <div className="border-t border-[#E8ECF0] bg-white">
+          <EditorSuperDocRibbon />
+        </div>
       </div>
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -1320,7 +1465,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
         <motion.div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {saveState === 'error' && (
-            <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">No se pudo guardar.</p>
+            <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">
+              {saveErrorMessage ?? 'No se pudo guardar.'}
+            </p>
           )}
           {imageUploadError && (
             <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">{imageUploadError}</p>
@@ -1338,7 +1485,10 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
               <SuperDocWorkspaceEditor
                 ref={superRef}
                 editorKey={editorSessionKey}
-                className="editor-superdoc-shell min-h-0 w-full"
+                className={cn(
+                  'editor-superdoc-shell min-h-0 w-full transition-none',
+                  !editorVisualReady && 'invisible pointer-events-none'
+                )}
                 handleImageUpload={handleImageUpload}
                 initialMedia={persistedMedia}
                 {...(editorBootstrap.kind === 'json' && superdocJsonOverride
@@ -1350,23 +1500,26 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 hideToolbar
                 onReady={(inst) => {
                   superDocUiBridgeRef.current?.(inst)
-                  scheduleMediaHydration(inst, persistedMedia, [0, 80, 200, 500, 1200])
-                  window.setTimeout(() => {
-                    tagSectionHeadingsInEditor(sections)
-                    enableSuperdocNativeSelection()
-                    reapplyEditorDocumentStyles(inst, {
-                      templateId: template,
-                      sections,
-                      editorStyleProfile,
-                      documentFormat,
-                      documentFormatOverrides,
-                      pageNumbers: pageNumbersConfig,
-                      paperSize,
+                  scheduleMediaHydration(inst, persistedMedia, [0, 80, 200, 500])
+                  tagSectionHeadingsInEditor(sections)
+                  enableSuperdocNativeSelection()
+                  reapplyEditorDocumentStyles(inst, {
+                    templateId: template,
+                    sections,
+                    editorStyleProfile,
+                    documentFormat,
+                    documentFormatOverrides,
+                    pageNumbers: pageNumbersConfig,
+                    paperSize,
+                  })
+                  templateStylesAppliedRef.current = true
+                  applyPageNumberOverlay()
+                  scheduleMediaHydration(inst, persistedMedia, [400, 1000])
+                  window.requestAnimationFrame(() => {
+                    window.requestAnimationFrame(() => {
+                      setEditorVisualReady(true)
                     })
-                    templateStylesAppliedRef.current = true
-                    applyPageNumberOverlay()
-                    scheduleMediaHydration(inst, persistedMedia, [0, 400, 1000])
-                  }, 500)
+                  })
                   window.setTimeout(() => {
                     const pending = pendingImageInsertsRef.current
                     if (pending.length > 0) {
@@ -1376,11 +1529,14 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                     allowAutosaveRef.current = true
                     refreshPageInfo()
                     void refreshSectionStats()
-                  }, 1600)
+                  }, 300)
                   window.setTimeout(() => {
                     refreshPageInfo()
                     void refreshSectionStats()
                   }, 400)
+                  window.setTimeout(() => applyPageNumberOverlay(), 600)
+                  window.setTimeout(() => applyPageNumberOverlay(), 1500)
+                  window.setTimeout(() => applyPageNumberOverlay(), 3000)
                 }}
                 onEditorUpdate={() => {
                   scheduleSave()

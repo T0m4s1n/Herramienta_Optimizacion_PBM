@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 from backend.ai_config import get_ai_config
 
 from .ai_messages import _user_prompt_for_message, enqueue_ai_message, run_ai_message
-from .ai_chat_agent import run_agent_chat_stream
+from .ai_chat_agent import run_agent_chat_stream, run_compose_section_stream
 from .api_utils import error_response, get_project_for_user
 from .models import (
     AIMessage,
@@ -730,7 +730,7 @@ class ProjectPrepareEventsView(APIView):
                     last_ping = now_ts
                     yield _sse("ping", {"ts": _iso(timezone.now())})
 
-                time.sleep(0.5)
+                time.sleep(0.25)
 
         resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
         resp["Cache-Control"] = "no-cache"
@@ -814,6 +814,8 @@ class ProjectAIMessageListCreateView(APIView):
         async_mode = (request.query_params.get("async") or "").lower() in ("1", "true", "yes")
         stream_mode = (request.query_params.get("stream") or "").lower() in ("1", "true", "yes")
 
+        compose_mode = (request.query_params.get("compose") or "").lower() in ("1", "true", "yes")
+
         if stream_mode:
             if async_mode:
                 return error_response(
@@ -822,9 +824,11 @@ class ProjectAIMessageListCreateView(APIView):
                     status.HTTP_400_BAD_REQUEST,
                 )
 
+            stream_handler = run_compose_section_stream if compose_mode else run_agent_chat_stream
+
             def stream():
                 try:
-                    yield from run_agent_chat_stream(project, message)
+                    yield from stream_handler(project, message)
                 except Exception:
                     AIMessage.objects.filter(id=message.id).update(
                         status=AIMessage.STATUS_FAILED,

@@ -34,7 +34,17 @@ import {
   projectCreationStepLabel,
 } from '@/components/project-creation/ProjectCreationStepper'
 import { ApiError } from '@/lib/pbmApi'
-import { PROJECT_BRIEF_SENTINEL, projectHasRequiredBrief } from '@/lib/projectBrief'
+import { countSectionWords, projectHasRequiredBrief, sectionsNeedingGeneration } from '@/lib/projectBrief'
+import {
+  buildParallelSectionPrompt,
+  buildTableOfContentsBody,
+  extractSectionBodyFromAi,
+  isBibliographySection,
+  isTableOfContentsSection,
+  mergeCitations,
+  parseBibliographyToCitations,
+  sectionsForParallelGeneration,
+} from '@/lib/prepareComposeSections'
 import {
   clearProjectCreationState,
   getProjectCreationState,
@@ -530,17 +540,12 @@ export default function PreparandoProyectoPage() {
       : 'La IA no respondió correctamente. Intenta nuevamente.'
   }, [])
 
-  const extractMarkdown = useCallback((raw: string) => {
-    const fenced = raw.match(/```(?:markdown|md)?\s*([\s\S]*?)```/i)
-    return (fenced?.[1] ?? raw).trim()
-  }, [])
-
   const composeDocumentBySections = useCallback(async () => {
     if (cancelledByErrorRef.current) return false
 
     let project = await getProject(projectId)
-    for (let syncAttempt = 0; syncAttempt < 10 && (!project?.sections?.length); syncAttempt += 1) {
-      await new Promise((r) => setTimeout(r, 400))
+    for (let syncAttempt = 0; syncAttempt < 6 && (!project?.sections?.length); syncAttempt += 1) {
+      await new Promise((r) => setTimeout(r, 200))
       project = await getProject(projectId)
     }
     if (!project?.sections?.length) return true
@@ -558,42 +563,36 @@ export default function PreparandoProyectoPage() {
       .filter(Boolean)
       .join('\n')
 
+    const generationPrefs = getGenerationPreferences(projectId)
+    const extensiveMode = !!generationPrefs.extensiveMode
+
     const sections = project.sections.map((s) => ({ ...s }))
-    let sectionsForGeneration = sections.filter((s) => {
-      const body = s.body.trim()
-      if (!body) return true
-      if (s.title.trim().toLowerCase() === 'brief inicial') return false
-      return !body.includes(PROJECT_BRIEF_SENTINEL)
-    })
+    const minWords = extensiveMode ? 22 : 16
+    // Must use `sections` (copies) so section.body = body in runOneSection mutates the same
+    // objects that updateProject reads at the end. Using project.sections here would cause empty bodies.
+    const sectionsForGeneration = sectionsNeedingGeneration({ ...project, sections }, minWords)
     if (sectionsForGeneration.length === 0) {
-      sectionsForGeneration = [
-        {
-          id:
-            typeof crypto !== 'undefined' && 'randomUUID' in crypto
-              ? crypto.randomUUID()
-              : `sec_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-          title: 'Contenido principal',
-          body: '',
-        },
-      ]
+      applyUiProgress(99, { message: 'Sin secciones pendientes. Guardando…' })
+      await updateProject(projectId, { status: 'draft' }).catch(() => null)
+      return true
     }
-    const initialBodies = sections.map((s) => ({
-      id: s.id,
-      title: s.title,
-      body: s.body.trim(),
-    }))
+
+    for (const s of sections) {
+      if (isTableOfContentsSection(s.title)) {
+        s.body = buildTableOfContentsBody(sections)
+      }
+    }
 
     setTotalSections(sectionsForGeneration.length)
     setCompletedSections(0)
     setSectionStatuses(
       sectionsForGeneration.map((s) => ({ title: s.title, status: 'pending' as const, words: 0 }))
     )
-    const outline = sectionsForGeneration.map((s, i) => `${i + 1}. ${s.title}`).join('\n')
+    const outline = sectionsForParallelGeneration(project)
+      .map((s, i) => `${i + 1}. ${s.title}`)
+      .join('\n')
 
-    const generationPrefs = getGenerationPreferences(projectId)
-    const extensiveMode = !!generationPrefs.extensiveMode
-    const sectionReasoningEffort: ReasoningEffort = extensiveMode ? 'high' : 'medium'
-    const sectionRequestTimeoutMs = extensiveMode ? 240000 : 120000
+    const sectionRequestTimeoutMs = extensiveMode ? 360_000 : 210_000
 
     const updateSection = (idx: number, patch: Partial<SectionStatus>) => {
       setSectionStatuses((prev) =>
@@ -608,54 +607,6 @@ export default function PreparandoProyectoPage() {
         .split(/\s+/)
         .filter(Boolean).length
 
-    const cleanSectionHeading = (text: string, title: string) => {
-      const normalized = (text || '').trim()
-      const headingRegex = new RegExp(`^#{1,3}\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'i')
-      return normalized.replace(headingRegex, '').trim()
-    }
-
-    const stripModelMeta = (s: string) =>
-      s
-        .replace(/<think>[\s\S]*?<\/think>/gi, '')
-        .replace(/\[(?:[^\[\]]|[\r\n]){40,}\]/g, '')
-        .replace(/I'll respond with that\.?/gi, '')
-        .replace(/\[the markdown text\]/gi, '')
-        .trim()
-
-    const extractAiSectionPayload = (raw: string, fallbackTitle: string) => {
-      const text = stripModelMeta(extractMarkdown(raw || ''))
-      const titleMatch = text.match(/(?:^|\n)Titulo(?:\s+sugerido)?\s*:\s*(.+)/i)
-      const contentMatch = text.match(/(?:^|\n)Contenido\s*:\s*([\s\S]*)$/i)
-      const nextTitle = (titleMatch?.[1] ?? fallbackTitle).trim().replace(/^#{1,6}\s*/, '') || fallbackTitle
-      const contentSource = (contentMatch?.[1] ?? text).trim()
-      const cleaned = cleanSectionHeading(contentSource, nextTitle)
-      return { title: nextTitle, body: cleaned || contentSource }
-    }
-
-    const docContextForSection = (sectionIndex: number, selfWorking: string) =>
-      initialBodies
-        .map((snap, j) => {
-          const body = j === sectionIndex ? selfWorking : snap.body
-          return `## ${snap.title}\n${body || '(vacío)'}`
-        })
-        .join('\n\n')
-
-    const buildFallbackChain = (preferred: ReasoningEffort): ReasoningEffort[] => {
-      const chain: ReasoningEffort[] = []
-      for (const effort of [preferred, 'medium', 'low', 'minimal', 'none'] as ReasoningEffort[]) {
-        if (!chain.includes(effort)) chain.push(effort)
-      }
-      return chain
-    }
-
-    /** Genera una sección consumiendo el SSE de `?stream=1` directo desde el provider:
-     * - sin POST async + polling (evita 100 KB cada 1.1 s)
-     * - sin idle-cut de CloudFront porque los chunks fluyen continuos
-     * - cada delta repinta palabras/etiqueta en vivo en la UI
-     * Mantiene la fallback chain de reasoning effort original. */
-    // Composición ocupa el tramo 70..99 de la UI (deja 100 para el cierre final).
-    // Usamos los contadores reales `sectionsCompletedCounter` (no `i`) porque las
-    // secciones se generan en paralelo y `i` puede saltar fuera de orden.
     const COMPOSE_BASE = 70
     const COMPOSE_RANGE = 29
     let sectionsCompletedCounter = 0
@@ -681,40 +632,26 @@ export default function PreparandoProyectoPage() {
       const sectionPref = generationPrefs.plannedSections.find(
         (pref) => pref.title.trim().toLowerCase() === section.title.trim().toLowerCase()
       )
-      const minParagraphs = sectionPref?.minParagraphs ?? (extensiveMode ? 7 : 3)
-      const prompt = [
-        'Eres un redactor experto.',
-        'Redacta la versión final y completa de esta sección en markdown.',
-        'Requisito de salida (obligatorio): el bloque bajo "Contenido:" debe tener como mínimo 8 renglones de texto corrido (8 líneas sustantivas con ideas; no cuentes líneas vacías ni encabezados). Si hace falta, amplía con detalle hasta cumplirlo.',
-        `Además: mínimo ${minParagraphs} párrafos sustantivos, con buena coherencia, desarrollo y transiciones.`,
-        'No incluyas explicaciones ni prefacios, solo markdown final de la sección.',
-        'Devuelve formato: "Titulo sugerido: ...\\nContenido:\\n..."',
-        '',
-        `Sección objetivo: ${section.title}`,
-        '',
-        'Estructura completa del documento:',
+      const minParagraphs = sectionPref?.minParagraphs ?? (extensiveMode ? 6 : 3)
+      const prompt = buildParallelSectionPrompt({
+        projectName: project.name,
+        sectionTitle: section.title,
         outline,
-        '',
-        context ? `Contexto del proyecto:\n${context}` : '',
-        `Estado del documento (todas las secciones; la tuya se actualiza en esta tarea):\n${docContextForSection(i, existing)}`,
-        existing ? `Versión actual de esta sección:\n${existing}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
+        contextBlock: context,
+        minParagraphs,
+        extensiveMode,
+        existingBody: existing || undefined,
+      })
 
-      const fallbackChain = buildFallbackChain(sectionReasoningEffort)
       let lastError: unknown = null
 
-      for (let attempt = 0; attempt < fallbackChain.length; attempt += 1) {
+      for (let attempt = 0; attempt < (extensiveMode ? 2 : 1); attempt += 1) {
         if (cancelledByErrorRef.current) return
-        const effort = fallbackChain[attempt]
         try {
           if (attempt > 0) {
-            setStatusMessage(
-              `Reintentando "${section.title}" con modo ${effort} (${attempt + 1}/${fallbackChain.length})…`
-            )
+            setStatusMessage(`Reintentando "${section.title}"…`)
           } else {
-            setStatusMessage(`Streaming "${section.title}" (${effort})…`)
+            setStatusMessage(`Generando "${section.title}"…`)
           }
 
           const result = await sendAiEditMessageStream(
@@ -722,6 +659,7 @@ export default function PreparandoProyectoPage() {
               projectId,
               prompt,
               timeoutMs: sectionRequestTimeoutMs,
+              compose: true,
             },
             {
               onEvent: () => {
@@ -734,10 +672,9 @@ export default function PreparandoProyectoPage() {
           if (!text) {
             throw new ApiError('La IA devolvió texto vacío en el stream.', 'UNKNOWN', 502)
           }
-          const generated = extractAiSectionPayload(text, section.title)
-          if (generated.body) {
-            section.title = generated.title
-            section.body = generated.body
+          const body = extractSectionBodyFromAi(text, section.title)
+          if (body) {
+            section.body = body
             setCompletedSections((prev) => prev + 1)
           }
           updateSection(i, { status: 'done', title: section.title, words: countWords(section.body) })
@@ -750,17 +687,11 @@ export default function PreparandoProyectoPage() {
         } catch (error) {
           lastError = error
           const rateLimited = error instanceof ApiError && error.status === 429
-          if (rateLimited && attempt < fallbackChain.length - 1) {
-            await new Promise((r) => setTimeout(r, 900 * (attempt + 1)))
-            // re-intentar mismo effort no aporta valor; dejamos que avance al siguiente del chain.
+          if (rateLimited && attempt === 0) {
+            await new Promise((r) => setTimeout(r, 1200))
+            continue
           }
-          const retryable =
-            error instanceof ApiError &&
-            (['TIMEOUT', 'AI_PROVIDER_TIMEOUT', 'AI_PROVIDER_ERROR', 'NETWORK', 'UNKNOWN'].includes(
-              error.code
-            ) ||
-              error.status === 429)
-          if (!retryable || attempt === fallbackChain.length - 1) break
+          break
         }
       }
       updateSection(i, { status: 'failed', words: 0 })
@@ -769,29 +700,67 @@ export default function PreparandoProyectoPage() {
         new ApiError(`No se pudo generar la sección "${section.title}".`, 'UNKNOWN', 502)
     }
 
-    const sectionAiConcurrency = extensiveMode ? 2 : 3
+    const targets = sectionsForGeneration
+    const sectionAiConcurrency = extensiveMode ? 3 : 5
     setStatusMessage(
-      `Generando ${sectionsForGeneration.length} secciones (${sectionAiConcurrency} en paralelo)…`
+      `Completando ${targets.length} sección${targets.length === 1 ? '' : 'es'} (${sectionAiConcurrency} en paralelo)…`
     )
 
-    await runPool(sectionsForGeneration, sectionAiConcurrency, (_, i) => runOneSection(i))
+    await runPool(targets, sectionAiConcurrency, (section) => {
+      const i = sectionsForGeneration.findIndex((s) => s.id === section.id)
+      return runOneSection(i >= 0 ? i : 0)
+    })
 
     if (cancelledByErrorRef.current) return false
+
+    const bibSection = sections.find((s) => isBibliographySection(s.title))
+    let savedCitations = project.savedCitations ?? []
+    if (bibSection) {
+      setStatusMessage('Generando bibliografía y referencias…')
+      applyUiProgress(96, { message: 'Bibliografía y panel de referencias…' })
+      const bibPrompt = [
+        'Redacta ÚNICAMENTE entradas bibliográficas en APA 7 (español).',
+        'Una referencia por párrafo, sin encabezados ni explicaciones.',
+        'Usa obras reales y verificables sobre el tema; sin placeholders entre corchetes.',
+        '',
+        `Proyecto: ${project.name}`,
+        context ? `Contexto:\n${context}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+      try {
+        const bibResult = await sendAiEditMessageStream(
+          { projectId, prompt: bibPrompt, timeoutMs: sectionRequestTimeoutMs, compose: true },
+          { onEvent: () => {} }
+        )
+        const bibBody = extractSectionBodyFromAi(bibResult.response ?? '', bibSection.title)
+        if (bibBody) {
+          bibSection.body = bibBody
+          savedCitations = mergeCitations(
+            savedCitations,
+            parseBibliographyToCitations(bibBody)
+          )
+        }
+      } catch {
+        /* bibliografía opcional; el editor puede completarla después */
+      }
+    }
 
     setCompletedSections(sectionsForGeneration.length)
     applyUiProgress(99, { message: 'Guardando borrador en el servidor…' })
     await updateProject(projectId, {
-      sections: sectionsForGeneration.map((s) => ({ id: s.id, title: s.title, body: s.body })),
+      sections: sections.map((s) => ({ id: s.id, title: s.title, body: s.body })),
+      savedCitations,
     })
 
     return true
-  }, [applyUiProgress, extractMarkdown, projectId])
+  }, [applyUiProgress, projectId])
 
   const finalizeDraftAndOpenEditor = useCallback(async () => {
     if (composingRef.current || cancelledByErrorRef.current) return
     composingRef.current = true
     try {
-      setStatusMessage('Generando borrador final por secciones…')
+      setStatusMessage('Finalizando borrador…')
       const ok = await composeDocumentBySections()
       if (!ok) {
         cancelProcess('No se pudo generar el borrador por secciones.')
@@ -990,10 +959,10 @@ export default function PreparandoProyectoPage() {
         applyUiProgress(4, { message: startMsg })
         await updateProject(projectId, { status: 'review' }).catch(() => null)
         const generationPrefs = getGenerationPreferences(projectId)
-        const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'low'
+        const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'none'
         const createdJob = await createPrepareJob(projectId, {
           reasoning: { effort: prepareReasoningEffort },
-          timeoutMs: 90_000,
+          timeoutMs: 60_000,
         })
         const createdMsg = createdJob.message || 'Preparando...'
         setStatusMessage(createdMsg)

@@ -89,6 +89,8 @@ def extract_section_style_data(item: dict[str, Any]) -> dict[str, Any]:
 
 def blocks_to_markdown(blocks: list[Any]) -> str:
     """Serializa bloques del tool `set_document_sections` a markdown legible."""
+    from .ai_output_sanitize import sanitize_section_markdown
+
     if not isinstance(blocks, list) or not blocks:
         return ""
 
@@ -97,7 +99,7 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
         if not isinstance(block, dict):
             continue
         kind = str(block.get("type") or "paragraph").strip().lower()
-        text = str(block.get("text") or "").strip()
+        text = sanitize_section_markdown(str(block.get("text") or ""))
 
         if kind == "heading":
             level = block.get("level")
@@ -118,7 +120,7 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
             items = block.get("items")
             if isinstance(items, list):
                 for item in items:
-                    line = str(item).strip()
+                    line = sanitize_section_markdown(str(item))
                     if line:
                         parts.append(f"- {line}")
             elif text:
@@ -129,7 +131,7 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
             items = block.get("items")
             if isinstance(items, list):
                 for i, item in enumerate(items, start=1):
-                    line = str(item).strip()
+                    line = sanitize_section_markdown(str(item))
                     if line:
                         parts.append(f"{i}. {line}")
             continue
@@ -148,6 +150,26 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
                 parts.append(f"{img_md}\n*{caption}*" if caption else img_md)
             continue
 
+        if kind == "table":
+            headers = block.get("headers") or []
+            rows = block.get("rows") or []
+            col_count = max(
+                len(headers) if isinstance(headers, list) else 0,
+                max((len(r) for r in rows if isinstance(r, list)), default=0),
+            )
+            if col_count > 0:
+                def _cell(v: Any) -> str:
+                    return str(v or "").replace("|", "\\|").strip()
+                h_cells = [_cell(headers[i]) if i < len(headers) else "" for i in range(col_count)]
+                parts.append("| " + " | ".join(h_cells) + " |")
+                parts.append("| " + " | ".join("---" for _ in range(col_count)) + " |")
+                for row in rows:
+                    if not isinstance(row, list):
+                        continue
+                    r_cells = [_cell(row[i]) if i < len(row) else "" for i in range(col_count)]
+                    parts.append("| " + " | ".join(r_cells) + " |")
+            continue
+
         if text:
             parts.append(text)
 
@@ -156,12 +178,14 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
 
 def section_payload_to_body(item: dict[str, Any]) -> str:
     """Acepta `content_blocks` (preferido) o `body_markdown` (legacy)."""
+    from .ai_output_sanitize import sanitize_section_markdown
+
     blocks = item.get("content_blocks")
     if isinstance(blocks, list) and blocks:
         md = blocks_to_markdown(blocks)
         if md.strip():
-            return md
+            return sanitize_section_markdown(md)
     raw = item.get("body_markdown")
     if isinstance(raw, str):
-        return raw.strip()
+        return sanitize_section_markdown(raw.strip())
     return ""

@@ -356,10 +356,13 @@ export default function ProyectosPage() {
   }, [activeItems])
 
   const filteredListItems = useMemo(() => {
-    if (!latestFourItems) return null
+    if (!activeItems) return null
+    const sorted = [...activeItems].sort(
+      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+    )
     const q = listSearch.trim().toLowerCase()
-    if (!q) return latestFourItems
-    return latestFourItems.filter((p) => {
+    if (!q) return sorted
+    return sorted.filter((p) => {
       const status = getProjectDashboardState(p)
       const tplLabel = templateRowLabel(p.template, userTemplateNameById)
       return (
@@ -368,7 +371,7 @@ export default function ProyectosPage() {
         STATUS_LABEL[status].toLowerCase().includes(q)
       )
     })
-  }, [latestFourItems, listSearch, userTemplateNameById])
+  }, [activeItems, listSearch, userTemplateNameById])
 
   return (
     <div className="grid-paper-bg min-h-full">

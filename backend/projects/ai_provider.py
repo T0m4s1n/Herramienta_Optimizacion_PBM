@@ -122,6 +122,66 @@ def chat_completion(*, system: str, user: str) -> AIProviderResult:
     return AIProviderResult(text=content.strip())
 
 
+# Tope para prepare: suficiente para un borrador completo sin alargar la latencia del proveedor.
+_PREPARE_MAX_TOKENS_CAP = 10_240
+
+
+def prepare_chat_completion(*, system: str, user: str) -> AIProviderResult:
+    """Una sola petición (sin stream) con el modelo de prepare — más rápido que multi-turn tools."""
+    cfg = get_ai_config()
+    endpoint = _endpoint_for_chat_completions(cfg.api_url)
+    max_tokens = min(int(cfg.max_tokens or 4096), _PREPARE_MAX_TOKENS_CAP)
+    payload = {
+        "model": cfg.prepare_model_name,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "max_tokens": max_tokens,
+        "temperature": cfg.temperature,
+    }
+
+    body = json.dumps(payload).encode("utf-8")
+    req = Request(
+        endpoint,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {cfg.api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        with urlopen(req, timeout=cfg.timeout_ms / 1000.0) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except HTTPError as e:
+        raise AIProviderError("AI_PROVIDER_ERROR", "AI provider error") from e
+    except SystemExit as e:
+        raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider aborted by worker timeout") from e
+    except (URLError, socket.timeout, TimeoutError) as e:
+        raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider timeout") from e
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return AIProviderResult(text=raw.strip())
+
+    content = None
+    if isinstance(data, dict):
+        choices = data.get("choices")
+        if isinstance(choices, list) and choices:
+            message = (choices[0] or {}).get("message") if isinstance(choices[0], dict) else None
+            if isinstance(message, dict):
+                content = message.get("content")
+        if content is None:
+            content = data.get("output_text") or data.get("text")
+
+    if not isinstance(content, str):
+        content = raw.strip()
+    return AIProviderResult(text=content.strip())
+
+
 def reasoning_completion(*, system: str, user: str, model: str, reasoning_effort: str) -> AIProviderResult:
     cfg = get_ai_config()
     endpoint = _endpoint_for_chat_completions(cfg.api_url)
@@ -247,6 +307,8 @@ def _stream_chat_completion(
             {"role": "user", "content": user},
         ],
         "stream": True,
+        "max_tokens": cfg.max_tokens,
+        "temperature": cfg.temperature,
     }
     if reasoning_effort:
         payload["thinking"] = {"type": "enabled"}
@@ -290,6 +352,13 @@ def _stream_chat_completion(
 def chat_completion_stream(*, system: str, user: str) -> Iterator[AIProviderStreamChunk]:
     cfg = get_ai_config()
     yield from _stream_chat_completion(system=system, user=user, model=cfg.model_name, reasoning_effort=None)
+
+
+def document_completion_stream(
+    *, system: str, user: str, model: str
+) -> Iterator[AIProviderStreamChunk]:
+    """Stream sin thinking/reasoning: solo texto que va al documento (prepare fallback)."""
+    yield from _stream_chat_completion(system=system, user=user, model=model, reasoning_effort=None)
 
 
 def reasoning_completion_stream(

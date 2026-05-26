@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
 import { motion } from 'framer-motion'
 import { ArrowRight, Eye, EyeOff, Loader2, Rocket, Sparkles } from 'lucide-react'
+import ReCAPTCHA from 'react-google-recaptcha'
 
 // Custom GitHub Icon since it might not be exported as 'Github' in some versions
 const GithubIcon = ({ className }: { className?: string }) => (
@@ -38,9 +39,12 @@ type LoginValues = z.infer<typeof loginSchema>
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
+  const recaptchaRef = useRef<ReCAPTCHA>(null)
   const [resetOkBanner, setResetOkBanner] = useState(false)
   const [deletedOkBanner, setDeletedOkBanner] = useState(false)
   const [linkAlreadyBanner, setLinkAlreadyBanner] = useState(false)
+  const [sessionExpiredBanner, setSessionExpiredBanner] = useState(false)
   const [oauthCollision, setOauthCollision] = useState<{ email: string; providers: Array<'google' | 'github'> } | null>(
     null
   )
@@ -63,6 +67,12 @@ export default function LoginPage() {
       setLinkAlreadyBanner(true)
       window.history.replaceState({}, '', '/login')
     }
+    if (sp.get('reason') === 'session_expired') {
+      setSessionExpiredBanner(true)
+      const next = sp.get('next')
+      const qs = next ? `?next=${encodeURIComponent(next)}` : ''
+      window.history.replaceState({}, '', `/login${qs}`)
+    }
   }, [])
 
   const {
@@ -77,10 +87,16 @@ export default function LoginPage() {
 
   const onSubmit = async (data: LoginValues) => {
     clearErrors('root')
+    if (!captchaToken) {
+      setError('root', { message: 'Completa el captcha antes de continuar.' })
+      return
+    }
     setIsLoading(true)
     const result = await loginWithPassword({ email: data.email, password: data.password })
     if (!result.ok) {
       setIsLoading(false)
+      recaptchaRef.current?.reset()
+      setCaptchaToken(null)
       if (result.reason === 'ACCOUNT_EXISTS_WITH_OAUTH') {
         if (!result.providers?.length) {
           setError('root', { message: 'No se pudo determinar cómo iniciaste sesión. Usa Google o GitHub desde arriba.' })
@@ -157,11 +173,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-white font-poppins">
+    <div className="flex h-screen overflow-hidden bg-white font-poppins">
       {/* Left Column - 30% */}
-      <div className="w-full lg:w-[35%] xl:w-[30%] bg-white p-8 lg:p-12 flex flex-col relative z-10 shadow-xl lg:shadow-none">
+      <div className="w-full lg:w-[35%] xl:w-[30%] bg-white px-8 py-6 lg:px-12 lg:py-8 flex flex-col relative z-10 shadow-xl lg:shadow-none overflow-y-auto">
         {/* Logo */}
-        <Link href="/" className="flex items-center gap-2 mb-16">
+        <Link href="/" className="flex items-center gap-2 mb-6">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
             <Rocket className="h-6 w-6 text-primary-foreground" />
           </div>
@@ -223,19 +239,19 @@ export default function LoginPage() {
             </div>
           )}
 
-          <h1 className="text-4xl font-bold text-primary mb-2">
+          <h1 className="text-3xl font-bold text-primary mb-1">
             Bienvenido
           </h1>
-          <p className="text-sm text-slate-500 mb-8 font-medium">
+          <p className="text-sm text-slate-500 mb-5 font-medium">
             ¿No tienes cuenta? <Link href="/register" className="text-primary font-bold hover:underline">Regístrate</Link>
           </p>
 
-          <div className="space-y-4 mb-8">
+          <div className="space-y-3 mb-5">
             <button
               type="button"
               onClick={() => runSocialLogin('google')}
               title="Iniciar sesión con Google"
-              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
               <svg className="h-5 w-5" viewBox="0 0 24 24">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
@@ -249,20 +265,20 @@ export default function LoginPage() {
               type="button"
               onClick={() => runSocialLogin('github')}
               title="Iniciar sesión con GitHub"
-              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-3 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-400 bg-white py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
             >
               <GithubIcon className="h-5 w-5" />
               GitHub
             </button>
           </div>
 
-          <div className="relative flex items-center mb-8">
+          <div className="relative flex items-center mb-5">
             <div className="flex-grow border-t border-slate-400"></div>
             <span className="mx-4 shrink text-[10px] uppercase font-bold text-slate-400">O con correo y contraseña</span>
             <div className="flex-grow border-t border-slate-400"></div>
           </div>
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {resetOkBanner && (
               <p className="rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-center text-xs font-bold text-primary">
                 Contraseña actualizada. Inicia sesión con tu nueva contraseña.
@@ -278,6 +294,11 @@ export default function LoginPage() {
                 Ya tienes una contraseña configurada. Inicia sesión normalmente con correo y contraseña.
               </p>
             )}
+            {sessionExpiredBanner && (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-800">
+                Tu sesión expiró por inactividad. Vuelve a iniciar sesión para continuar.
+              </p>
+            )}
             {errors.root && (
               <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-center text-xs font-semibold text-red-700">
                 {errors.root.message}
@@ -289,7 +310,7 @@ export default function LoginPage() {
                 <input
                   {...register('email')}
                   className={cn(
-                    "w-full rounded-lg border border-slate-400 bg-white px-4 py-3 text-sm transition-all focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/5 placeholder:text-slate-400",
+                    "w-full rounded-lg border border-slate-400 bg-white px-4 py-2.5 text-sm transition-all focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/5 placeholder:text-slate-400",
                     errors.email && "border-red-500"
                   )}
                   placeholder="ejemplo@correo.com"
@@ -306,7 +327,7 @@ export default function LoginPage() {
                   type={showPassword ? 'text' : 'password'}
                   {...register('password')}
                   className={cn(
-                    "w-full rounded-lg border border-slate-400 px-4 py-3 text-sm transition-all focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/5 placeholder:text-slate-500",
+                    "w-full rounded-lg border border-slate-400 px-4 py-2.5 text-sm transition-all focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/5 placeholder:text-slate-500",
                     errors.password && "border-red-500"
                   )}
                   placeholder="••••••••"
@@ -327,11 +348,21 @@ export default function LoginPage() {
               {errors.password && <p className="text-[10px] text-red-500 font-medium">{errors.password.message}</p>}
             </div>
 
-            <div className="pt-2">
+            <div className="flex justify-start">
+              <ReCAPTCHA
+                ref={recaptchaRef}
+                sitekey={process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY ?? ''}
+                onChange={(token) => setCaptchaToken(token)}
+                onExpired={() => setCaptchaToken(null)}
+                hl="es"
+              />
+            </div>
+
+            <div>
               <button
                 type="submit"
-                disabled={isLoading}
-                className="inline-flex items-center justify-center rounded-xl bg-slate-100 px-8 py-3 text-sm font-bold text-slate-900 transition-all hover:bg-slate-200 disabled:opacity-50"
+                disabled={isLoading || !captchaToken}
+                className="inline-flex items-center justify-center rounded-xl bg-slate-100 px-8 py-2.5 text-sm font-bold text-slate-900 transition-all hover:bg-slate-200 disabled:opacity-50"
               >
                 {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Iniciar sesión'}
               </button>
@@ -340,7 +371,7 @@ export default function LoginPage() {
         </div>
 
         {/* Mobile Footer */}
-        <div className="mt-auto pt-8 text-center lg:hidden">
+        <div className="mt-auto pt-4 text-center lg:hidden">
           <p className="text-[10px] text-slate-400 font-medium">© 2026 Word2. Todos los derechos reservados.</p>
         </div>
       </div>

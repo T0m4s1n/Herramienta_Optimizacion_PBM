@@ -296,7 +296,10 @@ export function EditorSuperDocRibbon() {
   )
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 px-2 py-2" data-superdoc-ribbon="true">
+    <div
+      className="flex min-w-0 flex-col gap-1.5 rounded-none bg-transparent px-2 py-1.5 sm:px-3"
+      data-superdoc-ribbon="true"
+    >
       {row(
         <>
           <IconBtn

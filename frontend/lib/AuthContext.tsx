@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { pbmFetch, setStoredToken, getStoredToken } from '@/lib/pbmApi'
+import { pbmFetch, setStoredToken, getStoredToken, resetSessionExpiredGuard } from '@/lib/pbmApi'
 
 export interface User {
   email: string
@@ -77,6 +77,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [router, pathname])
 
   useEffect(() => {
+    const handleSessionExpired = () => {
+      setStoredToken(null)
+      setUser(null)
+      setSessionReady(true)
+      if (pathname?.startsWith('/login')) return
+      const nextPath = pathname || '/proyectos'
+      router.replace(`/login?reason=session_expired&next=${encodeURIComponent(nextPath)}`)
+    }
+    window.addEventListener('pbm:session_expired', handleSessionExpired)
+    return () => window.removeEventListener('pbm:session_expired', handleSessionExpired)
+  }, [router, pathname])
+
+  useEffect(() => {
     const bootstrap = async () => {
       const token = getStoredToken()
       if (!token) {
@@ -100,6 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = (inputUser: User, token: string) => {
     const newUser = normalizeUser(inputUser)
     if (!newUser) return
+    resetSessionExpiredGuard()
     setUser(newUser)
     setStoredToken(token)
   }

@@ -15,6 +15,8 @@ from projects.ai_provider import AIProviderError, AIProviderStreamChunk
 from projects.models import PrepareJob, Project, ProjectRequirements, ProjectSection, RequirementAttachment
 from projects.prepare_jobs import (
     _apply_draft_to_project,
+    _draft_is_substantive,
+    _effective_prepare_reasoning_effort,
     _set_job_state,
     _user_prompt_for_prepare,
     enqueue_prepare_job,
@@ -66,6 +68,23 @@ class SetJobStateTestCase(TestCase):
         _set_job_state(job_id=self.job.id)
         self.job.refresh_from_db()
         self.assertEqual(self.job.message, old_msg)
+
+
+class EffectivePrepareReasoningEffortTestCase(TestCase):
+    def test_low_effort_upgraded_to_medium(self):
+        cfg = MagicMock(prepare_reasoning_effort="high")
+        self.assertEqual(_effective_prepare_reasoning_effort("low", cfg), "medium")
+        self.assertEqual(_effective_prepare_reasoning_effort("minimal", cfg), "medium")
+        self.assertEqual(_effective_prepare_reasoning_effort("high", cfg), "high")
+
+
+class DraftSubstantiveTestCase(TestCase):
+    def test_short_plain_text_not_substantive(self):
+        self.assertFalse(_draft_is_substantive("Hola", 3))
+
+    def test_markdown_sections_substantive(self):
+        body = "## Intro\n\n" + ("párrafo largo. " * 40)
+        self.assertTrue(_draft_is_substantive(body, 2))
 
 
 class UserPromptForPrepareTestCase(TestCase):
@@ -138,7 +157,7 @@ class ApplyDraftTestCase(TestCase):
         a = ProjectSection.objects.create(project=self.project, title="A", body="", position=0)
         _apply_draft_to_project(self.project, "  full draft  ")
         a.refresh_from_db()
-        self.assertEqual(a.body, "  full draft  ")
+        self.assertEqual(a.body.strip(), "full draft")
         self.project.refresh_from_db()
         self.assertEqual(self.project.status, Project.STATUS_READY)
         self.assertIn("full draft", self.project.content)
@@ -163,6 +182,22 @@ class ApplyDraftTestCase(TestCase):
         self.assertEqual(bodies[0].strip(), "x")
         self.assertEqual(bodies[1].strip(), "y")
 
+    def test_split_markdown_drops_thinking_preamble_before_first_h2(self):
+        ProjectSection.objects.create(project=self.project, title="PORTADA", body="", position=0)
+        ProjectSection.objects.create(project=self.project, title="INTRO", body="", position=1)
+        secs = list(ProjectSection.objects.filter(project=self.project).order_by("position", "id"))
+        draft = (
+            "Ahora preparo la propuesta para la sección PORTADA.\n\n"
+            "## PORTADA\n\n"
+            "Título del trabajo\n\n"
+            "## INTRO\n\n"
+            "Párrafo introductorio académico con contenido real."
+        )
+        bodies = split_markdown_draft_into_section_bodies(draft, secs)
+        self.assertNotIn("Ahora preparo", bodies[0])
+        self.assertIn("Título del trabajo", bodies[0])
+        self.assertIn("Párrafo introductorio", bodies[1])
+
 
 class RunPrepareJobTestCase(TestCase):
     def setUp(self):
@@ -177,37 +212,32 @@ class RunPrepareJobTestCase(TestCase):
         self.job = PrepareJob.objects.create(
             project=self.project,
             status=PrepareJob.STATUS_QUEUED,
-            reasoning_effort="low",
+            reasoning_effort="medium",
         )
 
-    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
-    @patch(
-        "projects.prepare_jobs.chat_completion_reasoning_with_tools",
-        side_effect=AIProviderError("AI_PROVIDER_ERROR", "tools unavailable in test"),
-    )
-    @patch("projects.prepare_jobs.reasoning_completion_stream")
-    def test_run_prepare_job_success(self, mock_stream, _mock_tools):
-        mock_stream.return_value = iter([
-            AIProviderStreamChunk(delta="Borrador "),
-            AIProviderStreamChunk(delta="IA"),
-        ])
-
+    def test_run_prepare_job_light_success(self):
+        """Modo normal: prepare ligero sin borrador monolítico de IA."""
         run_prepare_job(self.job.id)
 
         self.job.refresh_from_db()
         self.project.refresh_from_db()
         self.assertEqual(self.job.status, PrepareJob.STATUS_DONE)
         self.assertEqual(self.job.progress, 100)
-        self.assertEqual(self.project.status, Project.STATUS_READY)
-        self.assertEqual(self.project.content.strip(), "Borrador IA")
+        self.assertEqual(self.project.status, Project.STATUS_DRAFT)
+        sec = ProjectSection.objects.get(project=self.project, title="S1")
+        self.assertEqual(sec.body.strip(), "")
+        self.assertIsInstance(self.project.editor_style_profile, dict)
+        self.assertGreater(len(self.project.editor_style_profile), 0)
 
-    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
-    @patch("projects.prepare_jobs.chat_completion_reasoning_with_tools", side_effect=AIProviderError("AI_DOWN", "down"))
-    @patch("projects.prepare_jobs.reasoning_completion_stream")
-    def test_run_prepare_job_ai_provider_error(self, mock_stream, _mock_tools):
+    @patch("projects.ai_provider.document_completion_stream")
+    @patch("projects.ai_provider.prepare_chat_completion", side_effect=AIProviderError("AI_DOWN", "down"))
+    def test_run_prepare_job_ai_provider_error(self, _mock_prepare, mock_stream):
+        self.job.reasoning_effort = "high"
+        self.job.save(update_fields=["reasoning_effort"])
+
         def raise_error(**_kwargs):
             raise AIProviderError("AI_DOWN", "down")
-            yield  # pragma: no cover - keeps function a generator
+            yield  # pragma: no cover
         mock_stream.side_effect = raise_error
 
         run_prepare_job(self.job.id)
@@ -216,16 +246,15 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
         self.assertEqual(self.job.error_code, "AI_DOWN")
 
-    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
-    @patch(
-        "projects.prepare_jobs.chat_completion_reasoning_with_tools",
-        side_effect=AIProviderError("AI_PROVIDER_ERROR", "tools unavailable in test"),
-    )
-    @patch("projects.prepare_jobs.reasoning_completion_stream")
-    def test_run_prepare_job_generic_exception(self, mock_stream, _mock_tools):
+    @patch("projects.ai_provider.document_completion_stream")
+    @patch("projects.ai_provider.prepare_chat_completion", side_effect=RuntimeError("boom"))
+    def test_run_prepare_job_generic_exception(self, _mock_prepare, mock_stream):
+        self.job.reasoning_effort = "high"
+        self.job.save(update_fields=["reasoning_effort"])
+
         def raise_runtime(**_kwargs):
             raise RuntimeError("boom")
-            yield  # pragma: no cover - keeps function a generator
+            yield  # pragma: no cover
         mock_stream.side_effect = raise_runtime
 
         run_prepare_job(self.job.id)
@@ -234,13 +263,11 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
         self.assertEqual(self.job.error_code, "PROCESSING_FAILED")
 
-    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
-    @patch(
-        "projects.prepare_jobs.chat_completion_reasoning_with_tools",
-        side_effect=AIProviderError("AI_PROVIDER_ERROR", "tools unavailable in test"),
-    )
-    @patch("projects.prepare_jobs.reasoning_completion_stream")
-    def test_run_prepare_job_empty_stream_fails(self, mock_stream, _mock_tools):
+    @patch("projects.ai_provider.document_completion_stream")
+    @patch("projects.ai_provider.prepare_chat_completion", return_value=MagicMock(text=""))
+    def test_run_prepare_job_empty_stream_fails_extensive(self, _mock_prepare, mock_stream):
+        self.job.reasoning_effort = "high"
+        self.job.save(update_fields=["reasoning_effort"])
         mock_stream.return_value = iter([])
 
         run_prepare_job(self.job.id)
@@ -249,10 +276,11 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
         self.assertEqual(self.job.error_code, "AI_PROVIDER_ERROR")
 
-    @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
-    @patch("projects.prepare_jobs.reasoning_completion_stream")
+    @patch("projects.ai_provider.prepare_chat_completion", return_value=MagicMock(text=""))
     @patch("projects.prepare_jobs.chat_completion_reasoning_with_tools")
-    def test_run_prepare_job_with_tool_calls(self, mock_tools, mock_stream):
+    def test_run_prepare_job_with_tool_calls(self, mock_tools, _mock_prepare):
+        self.job.reasoning_effort = "high"
+        self.job.save(update_fields=["reasoning_effort"])
         ProjectSection.objects.create(project=self.project, title="S2", body="", position=1)
         mock_tools.return_value = {
             "role": "assistant",
@@ -284,7 +312,7 @@ class RunPrepareJobTestCase(TestCase):
 
         run_prepare_job(self.job.id)
 
-        mock_stream.assert_not_called()
+        mock_tools.assert_called()
         self.job.refresh_from_db()
         self.assertEqual(self.job.status, PrepareJob.STATUS_DONE)
         rows = list(ProjectSection.objects.filter(project=self.project).order_by("position", "id"))
