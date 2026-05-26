@@ -42,7 +42,7 @@ _MERMAID_BARE_RE = _re.compile(
 )
 
 
-def _substitute_media_placeholders(text: str, project) -> str:
+def _substitute_media_placeholders(text: str, project, request=None) -> str:
     """Replace [IMAGEN:query], fenced mermaid and bare mermaid with real asset URLs.
 
     All HTTP calls (Wikimedia + Kroki) run in parallel so total latency equals the
@@ -83,14 +83,16 @@ def _substitute_media_placeholders(text: str, project) -> str:
 
     def _fetch_image(query: str) -> None:
         try:
-            image_cache[query] = find_web_image(project=project, query=query, alt=query)
+            image_cache[query] = find_web_image(project=project, query=query, alt=query, request=request)
         except Exception:
             image_cache[query] = {"error": "exception"}
 
     def _fetch_diagram(src: str) -> None:
         caption = src.split("\n")[0].strip()[:100] or "Diagram"
         try:
-            diagram_cache[src] = create_diagram(project=project, mermaid_source=src, caption=caption)
+            diagram_cache[src] = create_diagram(
+                project=project, mermaid_source=src, caption=caption, request=request
+            )
         except Exception:
             diagram_cache[src] = {"error": "exception"}
 
@@ -187,7 +189,7 @@ def _agent_system_prompt(project) -> str:
     )
 
 
-def run_compose_section_stream(project, message):
+def run_compose_section_stream(project, message, request=None):
     """
     Direct streaming for section compose in /preparando.
     Bypasses the agent tools — the AI writes plain markdown text in response.
@@ -258,7 +260,7 @@ def run_compose_section_stream(project, message):
         or _MERMAID_FENCED_RE.search(full_response)
         or _MERMAID_BARE_RE.search(full_response)
     ):
-        full_response = _substitute_media_placeholders(full_response, project)
+        full_response = _substitute_media_placeholders(full_response, project, request=request)
 
     AIMessage.objects.filter(id=message.id).update(
         status=AIMessage.STATUS_DONE,
@@ -272,7 +274,7 @@ def run_compose_section_stream(project, message):
     )
 
 
-def run_agent_chat_stream(project, message):
+def run_agent_chat_stream(project, message, request=None):
     """
     Generator that yields SSE strings for the agent chat stream.
 

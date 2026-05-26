@@ -27,7 +27,7 @@ const features = [
 
 export default function ExplorarPage() {
   const { isAuthenticated, sessionReady } = useAuth()
-  const ctaHref = sessionReady && isAuthenticated ? '/proyectos' : '/register'
+  const ctaHref = sessionReady && isAuthenticated ? '/projects' : '/register'
   const ctaLabel = sessionReady && isAuthenticated ? 'Ir a mis proyectos' : 'Crear cuenta gratis'
 
   return (
@@ -52,7 +52,7 @@ export default function ExplorarPage() {
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
-              href="/proyectos/nuevo"
+              href="/projects/new"
               className="inline-flex items-center rounded-xl border border-border px-5 py-3 text-sm font-semibold text-foreground transition hover:bg-muted"
             >
               Crear nuevo proyecto

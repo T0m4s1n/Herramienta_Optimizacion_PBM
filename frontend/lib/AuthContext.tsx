@@ -82,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null)
       setSessionReady(true)
       if (pathname?.startsWith('/login')) return
-      const nextPath = pathname || '/proyectos'
+      const nextPath = pathname || '/projects'
       router.replace(`/login?reason=session_expired&next=${encodeURIComponent(nextPath)}`)
     }
     window.addEventListener('pbm:session_expired', handleSessionExpired)

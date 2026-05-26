@@ -1,12 +1,14 @@
 import type { ChatImageInsertPatch } from '@/lib/editor/applyChatProjectPatch'
+import { isProjectAssetProxyUrl, normalizeAssetProxyUrl } from '@/lib/editor/assetProxyUrl'
 
 function normalizeImageInsert(raw: unknown): ChatImageInsertPatch | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
   const sectionId = typeof o.sectionId === 'string' ? o.sectionId.trim() : ''
-  const url = typeof o.url === 'string' ? o.url.trim() : ''
+  const urlRaw = typeof o.url === 'string' ? o.url.trim() : ''
+  const url = normalizeAssetProxyUrl(urlRaw) ?? (isProjectAssetProxyUrl(urlRaw) ? urlRaw : null)
   const alt = typeof o.alt === 'string' ? o.alt.trim() : 'imagen'
-  if (!sectionId || !url || !url.includes('/assets/')) return null
+  if (!sectionId || !url) return null
   return {
     sectionId,
     url,
@@ -36,7 +38,7 @@ function imagesFromMarkdownBody(sectionId: string, body: string): ChatImageInser
   let m: RegExpExecArray | null
   const re = new RegExp(MD_IMAGE_RE.source, 'g')
   while ((m = re.exec(body)) !== null) {
-    const url = m[2].trim()
+    const url = normalizeAssetProxyUrl(m[2].trim()) ?? m[2].trim()
     if (!ASSET_RAW.test(url)) continue
     out.push({
       sectionId,

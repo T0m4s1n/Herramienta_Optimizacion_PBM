@@ -3,6 +3,7 @@
  */
 import type { SuperDoc } from 'superdoc'
 
+import { isProjectAssetProxyUrl, normalizeAssetProxyUrl } from '@/lib/editor/assetProxyUrl'
 import { exportLiveEditorSnapshot } from '@/lib/editor/exportLiveEditorSnapshot'
 import { mergeLiveSectionsForRemount } from '@/lib/editor/mergeLiveSectionsForRemount'
 import { getCoverSectionTitle } from '@/lib/editor/documentTemplateStyles'
@@ -54,7 +55,8 @@ function normalizeImageInsert(raw: unknown): ChatImageInsertPatch | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
   const sectionId = typeof o.sectionId === 'string' ? o.sectionId.trim() : ''
-  const url = typeof o.url === 'string' ? o.url.trim() : ''
+  const urlRaw = typeof o.url === 'string' ? o.url.trim() : ''
+  const url = normalizeAssetProxyUrl(urlRaw) ?? (isProjectAssetProxyUrl(urlRaw) ? urlRaw : null)
   const alt = typeof o.alt === 'string' ? o.alt.trim() : 'imagen'
   if (!sectionId || !url) return null
   return {

@@ -824,7 +824,7 @@ class ProjectAIMessageListCreateView(APIView):
 
             def stream():
                 try:
-                    yield from stream_handler(project, message)
+                    yield from stream_handler(project, message, request)
                 except Exception:
                     AIMessage.objects.filter(id=message.id).update(
                         status=AIMessage.STATUS_FAILED,

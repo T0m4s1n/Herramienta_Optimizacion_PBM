@@ -14,12 +14,12 @@ export default function ProjectEntryPage() {
   useEffect(() => {
     const resolve = async () => {
       if (!projectId) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       const project = await getProject(projectId)
       if (!project) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       const next = await resolveProjectFlowRoute(project)

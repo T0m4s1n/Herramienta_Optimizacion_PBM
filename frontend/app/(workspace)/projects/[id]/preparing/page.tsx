@@ -27,6 +27,7 @@ import {
   streamPrepareEvents,
 } from '@/lib/projectApi'
 import { getGenerationPreferences } from '@/lib/generationPreferences'
+import { normalizeMarkdownAssetUrls } from '@/lib/editor/assetProxyUrl'
 import { templateHasStyledSections } from '@/lib/editor/documentTemplateStyles'
 import { projectNeedsStylesStep, stylesRoute } from '@/lib/projectStylesFlow'
 import {
@@ -455,7 +456,7 @@ export default function PreparandoProyectoPage() {
       setPrepareFailed(null)
       setRetryCountdownSec(null)
       setStatusMessage(message)
-      router.replace('/proyectos')
+      router.replace('/projects')
     },
     [haltTimersAndStream, projectId, router]
   )
@@ -674,7 +675,7 @@ export default function PreparandoProyectoPage() {
           }
           const body = extractSectionBodyFromAi(text, section.title)
           if (body) {
-            section.body = body
+            section.body = normalizeMarkdownAssetUrls(body)
             setCompletedSections((prev) => prev + 1)
           }
           updateSection(i, { status: 'done', title: section.title, words: countWords(section.body) })
@@ -735,7 +736,7 @@ export default function PreparandoProyectoPage() {
         )
         const bibBody = extractSectionBodyFromAi(bibResult.response ?? '', bibSection.title)
         if (bibBody) {
-          bibSection.body = bibBody
+          bibSection.body = normalizeMarkdownAssetUrls(bibBody)
           savedCitations = mergeCitations(
             savedCitations,
             parseBibliographyToCitations(bibBody)
@@ -769,7 +770,7 @@ export default function PreparandoProyectoPage() {
       applyUiProgress(100, { final: true })
       await updateProject(projectId, { status: 'draft' }).catch(() => null)
       clearProjectCreationState(projectId)
-      router.replace(`/proyectos/${projectId}/editar`)
+      router.replace(`/projects/${projectId}/edit`)
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Error al generar contenido por secciones.'
@@ -808,12 +809,12 @@ export default function PreparandoProyectoPage() {
   useEffect(() => {
     const load = async () => {
       if (!projectId) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       const project = await getProject(projectId)
       if (!project) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       const creationState = getProjectCreationState(projectId)
@@ -846,14 +847,14 @@ export default function PreparandoProyectoPage() {
         const canContinueByLocalState =
           !!creationState && ['creating', 'retry_wait'].includes(creationState.phase)
         if (!requirements.hasRequirements && !projectHasRequiredBrief(project) && !canContinueByLocalState) {
-          router.replace(`/proyectos/${projectId}/requisitos`)
+          router.replace(`/projects/${projectId}/requirements`)
           return
         }
       } catch {
         const canContinueByLocalState =
           !!creationState && ['creating', 'retry_wait'].includes(creationState.phase)
         if (!projectHasRequiredBrief(project) && !canContinueByLocalState) {
-          router.replace(`/proyectos/${projectId}/requisitos`)
+          router.replace(`/projects/${projectId}/requirements`)
           return
         }
       }
@@ -1098,7 +1099,7 @@ export default function PreparandoProyectoPage() {
     }
     haltTimersAndStream()
     clearProjectCreationState(projectId)
-    router.replace('/proyectos')
+    router.replace('/projects')
   }, [haltTimersAndStream, projectId, router, stoppingPrepare])
 
   useEffect(() => {
@@ -1267,7 +1268,7 @@ export default function PreparandoProyectoPage() {
                       Reintentar ahora
                     </button>
                     <Link
-                      href="/proyectos"
+                      href="/projects"
                       className="inline-flex items-center rounded-md border border-[#D1D1D1] bg-white px-3 py-1.5 text-xs font-semibold text-[#323130]"
                     >
                       Ir a proyectos

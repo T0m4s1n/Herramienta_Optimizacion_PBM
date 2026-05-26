@@ -697,7 +697,7 @@ export function EditorWorkspaceHeader({
       >
         <div className="flex h-11 items-center gap-1.5 px-2 sm:h-12 sm:gap-2 sm:px-3">
         <Link
-          href="/proyectos"
+          href="/projects"
           className="rounded-md p-1.5 text-[#475569] transition hover:bg-[#F1F5F9] hover:text-[#0F172A]"
           title="Back to projects"
         >

@@ -64,7 +64,7 @@ export default function NuevaPlantillaPage() {
       return
     }
     window.dispatchEvent(new Event('wordy-user-templates-changed'))
-    router.replace('/proyectos')
+    router.replace('/projects')
   }
 
   const showGhost = !name.trim() && !nameFocused
@@ -77,7 +77,7 @@ export default function NuevaPlantillaPage() {
       </div>
 
       <main className="relative z-10 mx-auto max-w-[1200px] px-4 pb-12 pt-8 sm:px-8 sm:pt-10 lg:px-10">
-        <FloatingWorkspacePageHeading backHref="/proyectos" title="Nueva plantilla" />
+        <FloatingWorkspacePageHeading backHref="/projects" title="Nueva plantilla" />
         <form onSubmit={onSubmit} className="space-y-10 sm:space-y-12">
           <section className="space-y-6">
             <div className="space-y-2">
@@ -195,7 +195,7 @@ export default function NuevaPlantillaPage() {
             </p>
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
               <Link
-                href="/proyectos"
+                href="/projects"
                 className="flex w-full items-center justify-center rounded-md border border-[#E1DFDD] bg-white px-8 py-3 text-base font-semibold text-[#323130] shadow-sm transition hover:bg-slate-50 sm:w-auto"
               >
                 Cancelar

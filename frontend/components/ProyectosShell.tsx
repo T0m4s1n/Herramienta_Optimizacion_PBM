@@ -30,7 +30,7 @@ import { getPrepareStatus } from '@/lib/projectApi'
 import { updateProject } from '@/lib/projectsStorage'
 import { cn } from '@/lib/utils'
 
-const EDITOR_PATH = /^\/proyectos\/[^/]+\/editar\/?$/
+const EDITOR_PATH = /^\/projects\/[^/]+\/edit\/?$/
 
 function SidebarNav({
   onNavigate,
@@ -48,21 +48,21 @@ function SidebarNav({
     badge?: string
     chevron?: boolean
   }> = [
-    { id: 'home', href: '/proyectos', label: 'Inicio', icon: LayoutGrid },
-    { id: 'new-project', href: '/proyectos/nuevo', label: 'Nuevo proyecto', icon: Plus },
-    { id: 'projects', href: '/proyectos', label: 'Mis proyectos', icon: FolderOpen, chevron: true },
-    { id: 'account', href: '/cuenta', label: 'Cuenta', icon: User },
+    { id: 'home', href: '/projects', label: 'Inicio', icon: LayoutGrid },
+    { id: 'new-project', href: '/projects/new', label: 'Nuevo proyecto', icon: Plus },
+    { id: 'projects', href: '/projects', label: 'Mis proyectos', icon: FolderOpen, chevron: true },
+    { id: 'account', href: '/account', label: 'Cuenta', icon: User },
     { id: 'help', href: '/help', label: 'Ayuda', icon: CircleHelp },
     { id: 'support', href: '/support', label: 'Soporte', icon: LifeBuoy },
-    { id: 'settings', href: '/cuenta/ajustes', label: 'Ajustes', icon: Settings, chevron: true },
+    { id: 'settings', href: '/account/settings', label: 'Ajustes', icon: Settings, chevron: true },
   ] as const
 
   return (
     <nav className={cn('flex flex-col gap-1', className)} onClick={onNavigate}>
       {items.map((item) => {
         const active =
-          item.href === '/proyectos'
-            ? pathname === '/proyectos' || pathname === '/proyectos/'
+          item.href === '/projects'
+            ? pathname === '/projects' || pathname === '/projects/'
             : pathname === item.href || pathname.startsWith(`${item.href}/`)
         const Icon = item.icon
         return (
@@ -121,11 +121,11 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
     window.addEventListener('wordy-project-creation-state-changed', syncCreation)
 
     /** Proyecto cuya preparación ya cubre la página dedicada (SSE + estado): no duplicar GET prepare/status. */
-    const preparandoMatch = pathname.match(/^\/proyectos\/([^/]+)\/preparando\/?$/i)
+    const preparandoMatch = pathname.match(/^\/projects\/([^/]+)\/preparing\/?$/i)
     const preparingOnPageId = preparandoMatch?.[1]?.toLowerCase() ?? ''
 
     // Timers para mostrar brevemente "100%" antes de borrar el estado de un proyecto
-    // que terminó en segundo plano (sin el usuario en la página /preparando).
+    // que terminó en segundo plano (sin el usuario en la página /preparing).
     const completionFlashTimers = new Map<string, number>()
     const poll = window.setInterval(async () => {
       const map = getAllProjectCreationStates()
@@ -139,7 +139,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
           try {
             const job = await getPrepareStatus(projectId)
             if (job.status === 'done') {
-              // Importante: si la página /preparando está activa para OTRO proyecto,
+              // Importante: si la página /preparing está activa para OTRO proyecto,
               // la composición de secciones (no el backend) decide el 100%. Para los
               // background jobs aquí ya no hay composición, así que mostramos un flash
               // de 100% para que la barra no salte de ~95% a invisible.
@@ -175,8 +175,8 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
               return
             }
             // Background polling: el backend devuelve 0..100 para la fase prepare. Como
-            // no habrá composición (el usuario no está en /preparando), mostramos su
-            // rango directo. La página /preparando, cuando está abierta, rescala a 0..70
+            // no habrá composición (el usuario no está en /preparing), mostramos su
+            // rango directo. La página /preparing, cuando está abierta, rescala a 0..70
             // y luego completa hasta 99 con la composición; ese caso está excluido arriba.
             setProjectCreationState(projectId, {
               phase: 'creating',
@@ -212,7 +212,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
       </p>
       <div className="space-y-1" onClick={onNavigate}>
         {recent.map((project) => {
-          const href = `/proyectos/${project.id}`
+          const href = `/projects/${project.id}`
           const active = pathname === href || pathname.startsWith(`${href}/`)
           const creation = creationById[project.id]
           const isCreating = creation?.phase === 'creating'
@@ -283,10 +283,12 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
 export function ProyectosShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || ''
   const [mobileNav, setMobileNav] = useState(false)
-  const currentFlow = pathname.match(/^\/proyectos\/([^/]+)\/(requisitos|estilos|preparando|editar)\/?$/)
+  const currentFlow = pathname.match(
+    /^\/projects\/([^/]+)\/(requirements|styles|preparing|edit)\/?$/
+  )
   const inProjectFlow = !!currentFlow
-  const inRequirements = currentFlow?.[2] === 'requisitos'
-  const inPreparing = currentFlow?.[2] === 'preparando'
+  const inRequirements = currentFlow?.[2] === 'requirements'
+  const inPreparing = currentFlow?.[2] === 'preparing'
 
   if (EDITOR_PATH.test(pathname)) {
     return <>{children}</>
@@ -302,7 +304,7 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
       >
         <div className="border-b border-[#D8D8D8] px-4 py-5">
           <Link
-            href="/proyectos"
+            href="/projects"
             className="flex items-center gap-2 rounded-md px-1 py-1 text-[#171717] transition hover:bg-white/50"
           >
             <Rocket className="h-7 w-7 shrink-0 text-primary" strokeWidth={1.9} />
@@ -315,7 +317,7 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
         </div>
         <div className="border-t border-[#D8D8D8] p-3">
           <Link
-            href="/cuenta"
+            href="/account"
             className="flex items-center gap-2 rounded-xl px-3 py-2 text-[14px] font-medium text-[#323130] hover:bg-white"
           >
             <User className="h-[18px] w-[18px] text-[#5f5f5f]" />
@@ -340,7 +342,7 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
         )}
       >
         <div className="flex items-center justify-between border-b border-[#D8D8D8] px-4 py-4">
-          <Link href="/proyectos" className="flex items-center gap-2 font-bold" onClick={() => setMobileNav(false)}>
+          <Link href="/projects" className="flex items-center gap-2 font-bold" onClick={() => setMobileNav(false)}>
             <Rocket className="h-7 w-7 text-primary" />
             Wordy
           </Link>

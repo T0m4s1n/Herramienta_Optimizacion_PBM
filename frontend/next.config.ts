@@ -1,17 +1,21 @@
 import type { NextConfig } from "next";
 
+import { LEGACY_ROUTE_REDIRECTS } from './lib/routes';
+
 const nextConfig: NextConfig = {
   transpilePackages: ['superdoc', '@superdoc-dev/react'],
   /**
-   * Redirects de rutas legales antiguas hacia el documento unificado /legal.
-   * Mantienen los anchors estables para que cualquier link externo siga
-   * apuntando a la sección correcta. 308 = permanente; el browser cachea la
-   * regla y se resuelve a nivel de edge (no carga React).
+   * Legal legacy paths and Spanish app routes → English paths (permanent 308).
    */
   async redirects() {
     return [
       { source: '/privacy', destination: '/legal#privacidad', permanent: true },
       { source: '/terms', destination: '/legal#terminos', permanent: true },
+      ...LEGACY_ROUTE_REDIRECTS.map(({ source, destination }) => ({
+        source,
+        destination,
+        permanent: true,
+      })),
     ];
   },
 };

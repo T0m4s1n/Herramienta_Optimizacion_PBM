@@ -145,7 +145,7 @@ export default function CuentaPerfilPage() {
       <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
         <div className="mb-6 flex items-center gap-2 text-sm">
           <Link
-            href="/proyectos"
+            href="/projects"
             className="inline-flex items-center gap-1.5 font-semibold text-slate-500 transition hover:text-slate-800"
             aria-label="Volver a proyectos"
           >
@@ -347,7 +347,7 @@ export default function CuentaPerfilPage() {
 
             <div className="flex flex-col gap-3 border-t border-[#D1D1D1] pt-6 sm:flex-row sm:justify-end">
               <Link
-                href="/proyectos"
+                href="/projects"
                 className="inline-flex h-12 items-center justify-center rounded-md border border-slate-300 bg-white px-6 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
               >
                 Cancelar

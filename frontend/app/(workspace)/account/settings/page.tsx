@@ -26,7 +26,7 @@ export default function AjustesPage() {
   const [linkBanner, setLinkBanner] = useState<string | null>(null)
 
   const connectProvider = (provider: 'google' | 'github') => {
-    const ok = startOAuthLinkProvider(provider, '/cuenta/ajustes?linked=ok')
+    const ok = startOAuthLinkProvider(provider, '/account/settings?linked=ok')
     if (!ok) {
       alert(`Falta configurar ${provider === 'google' ? 'Google' : 'GitHub'} OAuth en el frontend.`)
     }
@@ -37,7 +37,7 @@ export default function AjustesPage() {
     const sp = new URLSearchParams(window.location.search)
     if (sp.get('linked') === 'ok') {
       setLinkBanner('Proveedor vinculado correctamente. Ya puedes iniciar sesión con Google y GitHub.')
-      window.history.replaceState({}, '', '/cuenta/ajustes')
+      window.history.replaceState({}, '', '/account/settings')
     }
   }, [])
 
@@ -122,7 +122,7 @@ export default function AjustesPage() {
     <div className="grid-paper-bg min-h-full font-poppins">
       <div className="mx-auto max-w-[1280px] px-4 py-5 sm:px-8 sm:py-6 lg:px-10">
         <div className="mx-auto max-w-2xl space-y-6">
-          <FloatingWorkspacePageHeading backHref="/proyectos" title="Ajustes" />
+          <FloatingWorkspacePageHeading backHref="/projects" title="Ajustes" />
 
           <motion.div
             initial={{ opacity: 0, y: 8 }}
@@ -285,7 +285,7 @@ export default function AjustesPage() {
             Cambia tu contraseña, recupera el acceso si la olvidaste y configura la autenticación de dos pasos (2FA).
           </p>
           <Link
-            href="/cuenta/seguridad"
+            href="/account/security"
             className="group block rounded-lg border border-[#D1D1D1] bg-gradient-to-br from-[#F8FAFF] via-white to-[#F4FBF8] p-4 shadow-sm transition hover:border-primary/35 hover:shadow-[0_12px_28px_-16px_rgba(24,90,189,0.2)]"
           >
             <div className="flex items-start justify-between gap-3">
@@ -311,7 +311,7 @@ export default function AjustesPage() {
             Cuenta
           </h2>
           <Link
-            href="/cuenta"
+            href="/account"
             className="group block rounded-lg border border-[#D1D1D1] bg-gradient-to-br from-[#F8FAFF] via-white to-[#F4FBF8] p-4 shadow-sm transition hover:border-primary/35 hover:shadow-[0_12px_28px_-16px_rgba(24,90,189,0.2)]"
           >
             <div className="flex items-start justify-between gap-3">

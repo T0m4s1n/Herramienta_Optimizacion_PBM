@@ -165,7 +165,7 @@ export default function NewProjectPage() {
       return
     }
     setGenerationPreferences(created.id, { plannedSections })
-    router.replace(`/proyectos/${created.id}/requisitos`)
+    router.replace(`/projects/${created.id}/requirements`)
   }
 
   const handleTemplateSelect = (id: string) => {
@@ -292,7 +292,7 @@ export default function NewProjectPage() {
       </div>
 
       <main className="relative z-10 mx-auto max-w-[1200px] px-4 pb-12 pt-8 sm:px-8 sm:pt-10 lg:px-10">
-        <FloatingWorkspacePageHeading backHref="/proyectos" title="Nuevo proyecto" />
+        <FloatingWorkspacePageHeading backHref="/projects" title="Nuevo proyecto" />
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-10 sm:space-y-12">
           <section className="space-y-6">
             <div className="space-y-2">
@@ -512,7 +512,7 @@ export default function NewProjectPage() {
                   selectedId={selectedTemplate}
                   onSelect={(id) => handleTemplateSelect(id)}
                   items={filteredTemplates}
-                  hrefCreateCustomTemplate="/proyectos/plantilla/nueva"
+                  hrefCreateCustomTemplate="/projects/templates/new"
                 />
               </div>
             )}

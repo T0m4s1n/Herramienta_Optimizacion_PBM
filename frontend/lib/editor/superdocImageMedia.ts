@@ -3,7 +3,7 @@
  *
  * SuperDoc stores `src="word/media/<file>"` on the node and the real URL in
  * `storage.image.media`. If the layout engine paints before the store is hydrated,
- * the browser requests `/proyectos/<id>/word/media/...` from Next → 404.
+ * the browser requests `/projects/<id>/word/media/...` from Next → 404.
  *
  * Strategy:
  * 1. On load, rewrite PM `image` nodes with the HTTP proxy URL.
@@ -12,6 +12,8 @@
  */
 
 import type { Editor, SuperDoc } from 'superdoc'
+
+import { normalizeAssetProxyUrl } from '@/lib/editor/assetProxyUrl'
 
 /** Reserved key inside `editorDocumentPm` that stores the media map. */
 export const WORDY_MEDIA_KEY = '_wordyMedia'
@@ -264,10 +266,26 @@ export function patchDomImageSources(root: HTMLElement | null | undefined, media
       return
     }
 
-    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('blob:')) return
+    if (raw.startsWith('blob:')) return
+
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      const proxy = normalizeAssetProxyUrl(raw, clean)
+      if (proxy && proxy !== raw) {
+        el.setAttribute('src', proxy)
+        fixed += 1
+      }
+      return
+    }
+
+    const proxy = normalizeAssetProxyUrl(raw, clean)
+    if (proxy) {
+      el.setAttribute('src', proxy)
+      fixed += 1
+      return
+    }
 
     const key = mediaKeyFromSrc(raw)
-    const resolved = clean[key] ?? clean[raw]
+    const resolved = key ? clean[key] ?? clean[raw] : clean[raw]
     if (!resolved || resolved === raw) return
     el.setAttribute('src', resolved)
     fixed += 1

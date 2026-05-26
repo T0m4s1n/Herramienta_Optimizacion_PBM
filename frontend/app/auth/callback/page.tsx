@@ -107,7 +107,7 @@ export default function AuthCallbackPage() {
             return
           }
           if (linkProvResult.reason === 'UNAUTHORIZED') {
-            router.replace('/login?next=' + encodeURIComponent(nextPath || '/cuenta/ajustes'))
+            router.replace('/login?next=' + encodeURIComponent(nextPath || '/account/settings'))
             return
           }
           setMessage(
@@ -123,7 +123,7 @@ export default function AuthCallbackPage() {
           if (token) {
             login(linkProvResult.user, token)
           }
-          router.replace(nextPath || '/cuenta/ajustes?linked=ok')
+          router.replace(nextPath || '/account/settings?linked=ok')
         }
         return
       }
@@ -208,14 +208,14 @@ export default function AuthCallbackPage() {
 
       if (!cancelled && result.ok && result.kind === 'requires_2fa') {
         storePending2FA({ pendingToken: result.pendingToken, expiresAt: result.expiresAt })
-        const verifyNext = nextPath || '/proyectos/nuevo'
+        const verifyNext = nextPath || '/projects/new'
         router.replace(`/login/verify?next=${encodeURIComponent(verifyNext)}`)
         return
       }
 
       if (!cancelled && result.ok && result.kind === 'session') {
         login(result.user, result.token)
-        router.replace(nextPath || '/proyectos/nuevo')
+        router.replace(nextPath || '/projects/new')
       }
     }
 

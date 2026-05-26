@@ -206,7 +206,7 @@ export function WordTemplatePicker({
      return (
       <div key={tpl.id} className="w-[140px] shrink-0 sm:w-[160px] md:w-[148px]">
        <Link
-        href={`/proyectos/nuevo#${tpl.id}`}
+        href={`/projects/new#${tpl.id}`}
         title={tpl.structure}
         className="group block outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
        >

@@ -16,16 +16,16 @@ export default function EditarProyectoPage() {
   useEffect(() => {
     const validateBrief = async () => {
       if (!id) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       const project = await getProject(id)
       if (!project) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       const next = await resolveProjectFlowRoute(project)
-      if (next !== `/proyectos/${id}/editar`) {
+      if (next !== `/projects/${id}/edit`) {
         router.replace(next)
         return
       }

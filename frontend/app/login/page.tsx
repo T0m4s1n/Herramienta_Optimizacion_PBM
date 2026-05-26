@@ -119,8 +119,8 @@ export default function LoginPage() {
       setIsLoading(false)
       const nextAfterLogin =
         typeof window !== 'undefined'
-          ? new URLSearchParams(window.location.search).get('next') || '/proyectos/nuevo'
-          : '/proyectos/nuevo'
+          ? new URLSearchParams(window.location.search).get('next') || '/projects/new'
+          : '/projects/new'
       router.push(`/login/verify?next=${encodeURIComponent(nextAfterLogin)}`)
       return
     }
@@ -130,8 +130,8 @@ export default function LoginPage() {
     setIsLoading(false)
     const nextAfterLogin =
       typeof window !== 'undefined'
-        ? new URLSearchParams(window.location.search).get('next') || '/proyectos/nuevo'
-        : '/proyectos/nuevo'
+        ? new URLSearchParams(window.location.search).get('next') || '/projects/new'
+        : '/projects/new'
     router.push(nextAfterLogin)
   }
 
@@ -405,7 +405,7 @@ export default function LoginPage() {
 
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.35 }}>
               <Link
-                href="/explorar"
+                href="/explore"
                 className={cn(
                   'group/eco relative inline-flex items-center gap-3 overflow-hidden rounded-2xl px-6 py-3.5',
                   'border border-white/15 bg-white/[0.07] font-semibold text-white shadow-lg shadow-black/25',

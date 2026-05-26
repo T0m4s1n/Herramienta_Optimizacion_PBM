@@ -1161,7 +1161,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     return (
       <motion.div className="grid-paper-bg flex min-h-screen flex-col items-center justify-center px-6">
         <p className="text-lg font-semibold text-[#323130]">No encontramos este proyecto</p>
-        <Link href="/proyectos" className="mt-6 rounded-md bg-[#185ABD] px-6 py-3 text-sm font-semibold text-white">
+        <Link href="/projects" className="mt-6 rounded-md bg-[#185ABD] px-6 py-3 text-sm font-semibold text-white">
           Volver
         </Link>
       </motion.div>

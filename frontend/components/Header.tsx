@@ -21,12 +21,12 @@ export function Header() {
   const lastYRef = useRef(0)
   const navItems = isAuthenticated
     ? [
-        { href: '/proyectos', label: 'Mis proyectos' },
-        { href: '/cuenta', label: 'Mi cuenta' },
+        { href: '/projects', label: 'Mis proyectos' },
+        { href: '/account', label: 'Mi cuenta' },
       ]
     : [
         { href: '/', label: 'Inicio' },
-        { href: '/explorar', label: 'Explorar' },
+        { href: '/explore', label: 'Explorar' },
       ]
 
   useEffect(() => {
@@ -118,7 +118,7 @@ export function Header() {
                 </>
               )}
               {isAuthenticated && (
-                <Link href="/proyectos/nuevo" className="rounded-xl bg-primary px-4 py-3 text-center text-sm font-bold text-primary-foreground transition hover:brightness-110">
+                <Link href="/projects/new" className="rounded-xl bg-primary px-4 py-3 text-center text-sm font-bold text-primary-foreground transition hover:brightness-110">
                   Nuevo proyecto
                 </Link>
               )}

@@ -29,7 +29,7 @@ export default function CuentaIdiomaPage() {
       <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
         <div className="mb-6 flex items-center gap-2 text-sm">
           <Link
-            href="/proyectos"
+            href="/projects"
             className="inline-flex items-center gap-1.5 font-semibold text-slate-500 transition hover:text-slate-800"
           >
             <ChevronLeft className="h-4 w-4" />

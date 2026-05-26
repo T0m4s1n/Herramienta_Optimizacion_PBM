@@ -1,5 +1,6 @@
 import type { SuperDoc } from 'superdoc'
 
+import { normalizeAssetProxyUrl } from '@/lib/editor/assetProxyUrl'
 import { mediaKeyForAssetUrl } from '@/lib/editor/mediaFromMarkdown'
 import {
   hydrateSuperdocMedia,
@@ -50,8 +51,8 @@ function normalizeTitle(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
-function resolveAbsoluteUrl(url: string): string | null {
-  return sanitizePersistedMediaUrl(url.trim())
+function resolveAbsoluteUrl(url: string, media: SuperdocMediaMap): string | null {
+  return normalizeAssetProxyUrl(url, media) ?? sanitizePersistedMediaUrl(url.trim())
 }
 
 /**
@@ -102,7 +103,8 @@ export function insertAssetImageInSuperDoc(
   instance: InstanceType<typeof SuperDoc> | null | undefined,
   input: InsertAssetImageInput
 ): boolean {
-  const absUrl = resolveAbsoluteUrl(input.url)
+  const existingMedia = readSuperdocMedia(instance)
+  const absUrl = resolveAbsoluteUrl(input.url, existingMedia)
   if (!absUrl) return false
 
   const editor = (instance?.activeEditor as PmEditor | null | undefined) ?? null
@@ -116,7 +118,7 @@ export function insertAssetImageInSuperDoc(
 
   const mediaKey = mediaKeyForAssetUrl(absUrl)
   const media: SuperdocMediaMap = {
-    ...readSuperdocMedia(instance),
+    ...existingMedia,
     [mediaKey]: absUrl,
   }
   seedMediaOnEditor(editor as Parameters<typeof seedMediaOnEditor>[0], media)

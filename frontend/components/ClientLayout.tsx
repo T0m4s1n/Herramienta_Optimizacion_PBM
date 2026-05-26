@@ -14,8 +14,8 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
     pathname === '/reset-password' ||
     pathname.startsWith('/auth')
   const isWorkspaceApp =
-    pathname.startsWith('/proyectos') ||
-    pathname.startsWith('/cuenta') ||
+    pathname.startsWith('/projects') ||
+    pathname.startsWith('/account') ||
     pathname.startsWith('/help') ||
     pathname.startsWith('/support')
   // /legal trae su propio header sticky con breadcrumb (estilo GitHub Docs);

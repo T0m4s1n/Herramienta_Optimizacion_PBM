@@ -1,4 +1,5 @@
 import type { Project } from '@/lib/projectTypes'
+import { routes } from '@/lib/routes'
 import {
   sectionsForParallelGeneration,
   shouldSkipAiSectionGeneration,
@@ -27,7 +28,7 @@ export function isBriefSection(section: { id?: string; title?: string; body?: st
   return title === 'brief inicial' || section.id === 'brief-inicial' || body.includes(PROJECT_BRIEF_SENTINEL)
 }
 
-/** Body sections that still need drafting (parallel compose on /preparando). */
+/** Body sections that still need drafting (parallel compose on /preparing). */
 export function sectionsNeedingGeneration(
   project: Pick<Project, 'sections' | 'template'> | null | undefined,
   minWords = 18
@@ -66,8 +67,8 @@ export function projectHasGeneratedContent(
 export function projectPrimaryRoute(
   project: Pick<Project, 'id' | 'sections'>
 ): string {
-  // Actual state is resolved on /proyectos/[id] to avoid opening the wrong screen during generation.
-  return `/proyectos/${project.id}`
+  // Actual state is resolved on /projects/[id] to avoid opening the wrong screen during generation.
+  return routes.projects.detail(project.id)
 }
 
 export type ProjectDashboardState = 'requirements_pending' | 'draft' | 'review' | 'ready'

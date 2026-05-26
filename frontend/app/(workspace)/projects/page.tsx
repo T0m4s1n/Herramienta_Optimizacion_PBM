@@ -258,7 +258,7 @@ export default function ProyectosPage() {
   }, [refresh])
 
   useEffect(() => {
-    if (pathname !== '/proyectos' && pathname !== '/proyectos/') return
+    if (pathname !== '/projects' && pathname !== '/projects/') return
     refreshUserTemplates()
   }, [pathname, refreshUserTemplates])
 
@@ -400,7 +400,7 @@ export default function ProyectosPage() {
           </h2>
           <WordTemplatePicker
             mode="link"
-            hrefCreateCustomTemplate="/proyectos/plantilla/nueva"
+            hrefCreateCustomTemplate="/projects/templates/new"
             items={pickerTemplateItems}
           />
         </motion.section>
@@ -446,7 +446,7 @@ export default function ProyectosPage() {
                 Crea un proyecto desde “Nuevo” y aparecerá aquí.
               </p>
               <Link
-                href="/proyectos/nuevo#blank"
+                href="/projects/new#blank"
                 className="mt-6 inline-flex items-center justify-center rounded-md bg-[#185ABD] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#124a9c]"
               >
                 Documento en blanco
@@ -622,7 +622,7 @@ export default function ProyectosPage() {
             type="button"
             className="block w-full rounded px-2 py-2 text-left text-sm text-[#323130] hover:bg-[#F3F3F3]"
             onClick={() => {
-              router.push(`/proyectos/${ctxMenu.project.id}/requisitos`)
+              router.push(`/projects/${ctxMenu.project.id}/requirements`)
               setCtxMenu(null)
             }}
           >

@@ -5,9 +5,10 @@ import { getProjectCreationState } from '@/lib/projectCreationState'
 import { templateHasStyledSections } from '@/lib/editor/documentTemplateStyles'
 import { getGenerationPreferences } from '@/lib/generationPreferences'
 import { preparingRoute, requirementsRoute, stylesRoute } from '@/lib/projectStylesFlow'
+import { routes } from '@/lib/routes'
 
 function editorRoute(projectId: string) {
-  return `/proyectos/${projectId}/editar`
+  return routes.projects.edit(projectId)
 }
 
 export async function resolveProjectFlowRoute(

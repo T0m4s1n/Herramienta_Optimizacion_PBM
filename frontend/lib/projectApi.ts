@@ -678,7 +678,7 @@ export async function sendAiEditMessageStream(
     selectedText?: string
     timeoutMs?: number
     /** Compose mode: skips the chat agent and streams plain text directly.
-     *  Always use from /preparando for parallel section generation. */
+     *  Always use from /preparing for parallel section generation. */
     compose?: boolean
   },
   handlers?: {

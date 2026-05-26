@@ -100,7 +100,7 @@ def _wikimedia_search(query: str) -> tuple[str, str, str] | None:
     return None
 
 
-def find_web_image(project: Project, query: str, alt: str) -> dict:
+def find_web_image(project: Project, query: str, alt: str, request=None) -> dict:
     """Search Wikimedia Commons, download the image, and create a ProjectAsset.
 
     Returns {asset_id, url, attribution} on success, or {error} on failure.
@@ -140,11 +140,11 @@ def find_web_image(project: Project, query: str, alt: str) -> dict:
     asset.file.save(filename, ContentFile(image_bytes), save=False)
     asset.save()
 
-    proxy_url = build_asset_raw_url(project.id, asset.id)
+    proxy_url = build_asset_raw_url(project.id, asset.id, request=request)
     return {"asset_id": str(asset.id), "url": proxy_url, "attribution": attribution}
 
 
-def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
+def create_diagram(project: Project, mermaid_source: str, caption: str, request=None) -> dict:
     """Render Mermaid source to SVG via Kroki and persist as ProjectAsset.
 
     Returns {asset_id, url} on success, or {error} on failure.
@@ -186,7 +186,7 @@ def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
     asset.file.save(filename, ContentFile(svg_bytes), save=False)
     asset.save()
 
-    proxy_url = build_asset_raw_url(project.id, asset.id)
+    proxy_url = build_asset_raw_url(project.id, asset.id, request=request)
     return {"asset_id": str(asset.id), "url": proxy_url}
 
 

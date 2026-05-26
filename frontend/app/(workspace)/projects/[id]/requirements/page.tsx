@@ -323,12 +323,12 @@ export default function RequisitosProyectoPage() {
   useEffect(() => {
     const load = async () => {
       if (!projectId) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       const p = await getProject(projectId)
       if (!p) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       setProjectName(p.name)
@@ -825,7 +825,7 @@ export default function RequisitosProyectoPage() {
           </label>
 
           <div className="flex flex-col gap-3 border-t border-[#E1DFDD] pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <Link href="/proyectos" className="inline-flex items-center gap-2 text-sm font-semibold text-[#605E5C] hover:text-[#323130] hover:underline">
+            <Link href="/projects" className="inline-flex items-center gap-2 text-sm font-semibold text-[#605E5C] hover:text-[#323130] hover:underline">
               Cancelar
             </Link>
             {submitError && (

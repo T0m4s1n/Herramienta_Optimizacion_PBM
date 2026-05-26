@@ -83,7 +83,7 @@ export default function CambiarContrasenaPage() {
    <div className="border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
     <div className="mx-auto flex h-14 max-w-2xl items-center gap-3 px-4 sm:h-16 sm:px-6">
      <Link
-      href="/cuenta/ajustes"
+      href="/account/settings"
       className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100"
       aria-label="Volver a ajustes"
      >

@@ -53,7 +53,7 @@ export default function RecoverAccountPage() {
     }
     login(result.user, result.token)
     setRemainingCodes(result.remainingBackupCodes)
-    setTimeout(() => router.push('/proyectos/nuevo'), 1500)
+    setTimeout(() => router.push('/projects/new'), 1500)
   }
 
   return (

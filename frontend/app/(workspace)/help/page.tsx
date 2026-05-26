@@ -19,7 +19,7 @@ const blocks = [
     description:
       'Crea proyectos nuevos, edita apartados y vuelve a tu panel para continuar donde lo dejaste.',
     icon: BookOpenText,
-    href: '/proyectos',
+    href: '/projects',
     cta: 'Ir a Inicio',
   },
   {

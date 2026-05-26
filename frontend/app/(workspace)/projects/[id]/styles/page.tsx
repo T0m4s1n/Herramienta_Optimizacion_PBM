@@ -85,12 +85,12 @@ export default function EstilosProyectoPage() {
   useEffect(() => {
     const load = async () => {
       if (!projectId) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       const p = await getProject(projectId)
       if (!p) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
       setProjectName(p.name)
@@ -179,7 +179,7 @@ export default function EstilosProyectoPage() {
     try {
       const p = await getProject(projectId)
       if (!p) {
-        router.replace('/proyectos')
+        router.replace('/projects')
         return
       }
 
@@ -309,7 +309,7 @@ export default function EstilosProyectoPage() {
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[#E1DFDD] pt-6">
           <Link
-            href={`/proyectos/${projectId}/requisitos`}
+            href={`/projects/${projectId}/requirements`}
             className="text-sm font-medium text-[#605E5C] underline-offset-2 hover:text-[#323130] hover:underline"
           >
             Volver a requisitos

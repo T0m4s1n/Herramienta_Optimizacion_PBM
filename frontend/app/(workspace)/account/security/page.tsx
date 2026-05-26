@@ -84,7 +84,7 @@ export default function SeguridadPage() {
     <div className="grid-paper-bg min-h-full font-poppins">
       <div className="mx-auto max-w-[1280px] px-4 py-5 sm:px-8 sm:py-6 lg:px-10">
         <div className="mx-auto max-w-2xl space-y-6">
-          <FloatingWorkspacePageHeading title="Seguridad" backHref="/cuenta/ajustes" />
+          <FloatingWorkspacePageHeading title="Seguridad" backHref="/account/settings" />
 
           <motion.div
             initial={{ opacity: 0, y: 8 }}
@@ -110,7 +110,7 @@ export default function SeguridadPage() {
               </p>
               <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <Link
-                  href="/cuenta/contrasena"
+                  href="/account/password"
                   className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#185ABD] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#124a9c] sm:flex-none"
                 >
                   <KeyRound className="h-4 w-4" />

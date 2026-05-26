@@ -70,13 +70,13 @@ function CreatePasswordInner() {
 
     if (result.kind === 'requires_2fa') {
       storePending2FA({ pendingToken: result.pendingToken, expiresAt: result.expiresAt })
-      const next = consumeAfterLinkLoginNext() ?? '/proyectos/nuevo'
+      const next = consumeAfterLinkLoginNext() ?? '/projects/new'
       router.replace(`/login/verify?next=${encodeURIComponent(next)}`)
       return
     }
 
     login(result.user, result.token)
-    const next = consumeAfterLinkLoginNext() ?? '/proyectos/nuevo'
+    const next = consumeAfterLinkLoginNext() ?? '/projects/new'
     router.replace(next)
   }
 
