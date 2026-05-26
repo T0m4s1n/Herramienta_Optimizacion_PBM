@@ -3,10 +3,8 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import { motion } from 'framer-motion'
-import { ArrowRight, Sparkles } from 'lucide-react'
 
 import GranularBackground from '@/components/GranularBackground'
-import { cn } from '@/lib/utils'
 
 type LoginSplitShellProps = {
   children: React.ReactNode
@@ -56,35 +54,10 @@ export function LoginSplitShell({ children }: LoginSplitShellProps) {
               Protege tu cuenta con <span className="text-primary">Wordy</span>.
             </h2>
 
-            <p className="mb-10 text-xl font-medium leading-relaxed text-white/70">
+            <p className="text-xl font-medium leading-relaxed text-white/70">
               La autenticación en dos pasos añade una capa extra cuando inicias sesión. Solo tarda un minuto
               configurarla.
             </p>
-
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.35 }}>
-              <Link
-                href="/explore"
-                className={cn(
-                  'group/eco relative inline-flex items-center gap-3 overflow-hidden rounded-2xl px-6 py-3.5',
-                  'border border-white/15 bg-white/[0.07] font-semibold text-white shadow-lg shadow-black/25',
-                  'backdrop-blur-md transition-all hover:border-primary/45 hover:bg-white/[0.12] hover:text-primary',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
-                )}
-              >
-                <Sparkles
-                  className="h-4 w-4 text-primary opacity-90 transition-transform group-hover/eco:rotate-12"
-                  aria-hidden
-                />
-                <span className="tracking-wide">Explora cómo otros usan Wordy</span>
-                <motion.span
-                  className="text-primary transition-transform group-hover/eco:translate-x-1"
-                  aria-hidden
-                >
-                  <ArrowRight className="h-5 w-5" />
-                </motion.span>
-                <span className="pointer-events-none absolute inset-0 rounded-2xl bg-gradient-to-r from-transparent via-white/[0.07] to-transparent opacity-0 transition-opacity group-hover/eco:opacity-100" />
-              </Link>
-            </motion.div>
           </motion.div>
         </div>
 
