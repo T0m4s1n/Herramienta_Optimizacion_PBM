@@ -215,7 +215,12 @@ export default function AuthCallbackPage() {
 
       if (!cancelled && result.ok && result.kind === 'session') {
         login(result.user, result.token)
-        router.replace(nextPath || '/projects/new')
+        const next = nextPath || '/projects/new'
+        if (!result.user.totpEnabled) {
+          router.replace(`/login/offer-2fa?next=${encodeURIComponent(next)}`)
+          return
+        }
+        router.replace(next)
       }
     }
 

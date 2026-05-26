@@ -12,6 +12,7 @@ export type PublicUser = {
   socialProviders?: Array<'google' | 'github'>
   githubLogin?: string | null
   emailEditable?: boolean
+  totpEnabled?: boolean
 }
 
 export async function registerStoredAccount(input: {
