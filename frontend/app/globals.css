@@ -468,6 +468,16 @@ mark.wordy-find-active {
   background: #fafafa;
 }
 
+/* Barra superior del editor: sin esquinas redondeadas ni capas que corten el menú. */
+.editor-workspace-chrome {
+  border-radius: 0;
+}
+
+.editor-workspace-chrome [data-menubar-root],
+.editor-workspace-chrome [data-superdoc-ribbon='true'] {
+  border-radius: 0;
+}
+
 .editor-superdoc-shell.superdoc-wrapper {
   min-height: 0;
 }

@@ -84,6 +84,20 @@ export function setStoredToken(token: string | null) {
   localStorage.setItem(TOKEN_KEY, token)
 }
 
+let sessionExpiredNotified = false
+
+/** Llamar tras login exitoso para permitir un nuevo aviso de sesión expirada. */
+export function resetSessionExpiredGuard() {
+  sessionExpiredNotified = false
+}
+
+function notifySessionExpired() {
+  if (sessionExpiredNotified || typeof window === 'undefined') return
+  sessionExpiredNotified = true
+  setStoredToken(null)
+  window.dispatchEvent(new CustomEvent('pbm:session_expired'))
+}
+
 export async function pbmFetch<T>(
   path: string,
   init?: RequestInit & { auth?: boolean; timeoutMs?: number }
@@ -95,10 +109,12 @@ export async function pbmFetch<T>(
     headers.set('Content-Type', 'application/json')
   }
 
+  let sentAuthToken = false
   if (init?.auth !== false) {
     const token = getStoredToken()
     if (token) {
       headers.set('Authorization', `Bearer ${token}`)
+      sentAuthToken = true
     }
   }
 
@@ -156,6 +172,9 @@ export async function pbmFetch<T>(
       }
     }
     const err = new ApiError(message, code, res.status, Object.keys(details).length ? details : undefined)
+    if (res.status === 401 && sentAuthToken) {
+      notifySessionExpired()
+    }
     if (code === '2FA_VERIFICATION_REQUIRED' && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('pbm:2fa_required'))
     }

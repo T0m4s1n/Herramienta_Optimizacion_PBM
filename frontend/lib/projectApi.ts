@@ -677,6 +677,9 @@ export async function sendAiEditMessageStream(
     prompt: string
     selectedText?: string
     timeoutMs?: number
+    /** Modo compose: omite el agente de chat y hace streaming directo de texto plano.
+     *  Usar siempre desde /preparando para generación paralela de secciones. */
+    compose?: boolean
   },
   handlers?: {
     onEvent?: (event: AiMessageStreamEvent, payload: AiMessageStreamPayload) => void
@@ -691,8 +694,9 @@ export async function sendAiEditMessageStream(
   const timeout = globalThis.setTimeout(() => controller.abort('timeout'), input.timeoutMs ?? 120000)
 
   try {
+    const streamQs = input.compose ? 'stream=1&compose=1' : 'stream=1'
     const res = await fetch(
-      `${getPbmApiBaseUrl()}/api/projects/${encodeURIComponent(input.projectId)}/ai/messages?stream=1`,
+      `${getPbmApiBaseUrl()}/api/projects/${encodeURIComponent(input.projectId)}/ai/messages?${streamQs}`,
       {
         method: 'POST',
         headers: {

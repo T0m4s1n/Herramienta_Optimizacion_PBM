@@ -18,6 +18,8 @@ const KEY_CODE_LETTER: Record<string, string> = {
   KeyU: 'u',
   KeyF: 'f',
   KeyH: 'h',
+  KeyS: 's',
+  KeyE: 'e',
 }
 
 function resolveLetter(e: KeyboardEvent): string | null {
@@ -38,12 +40,22 @@ function isSearchPanelInput(active: Element | null): boolean {
   return !!active?.closest('[data-editor-search-panel="true"]')
 }
 
-export function EditorSuperDocKeyboardShortcuts() {
+export function EditorSuperDocKeyboardShortcuts({
+  onSave,
+  onExportWord,
+}: {
+  onSave?: () => void
+  onExportWord?: () => void
+}) {
   const ui = useSuperDocUI()
   const doc = useSuperDocDocument()
   const toolbar = useSuperDocToolbar()
   const toolbarRef = useRef(toolbar)
   const searchCommands = useEditorSearchCommands()
+  const onSaveRef = useRef(onSave)
+  const onExportWordRef = useRef(onExportWord)
+  useEffect(() => { onSaveRef.current = onSave }, [onSave])
+  useEffect(() => { onExportWordRef.current = onExportWord }, [onExportWord])
 
   useEffect(() => {
     toolbarRef.current = toolbar
@@ -73,6 +85,18 @@ export function EditorSuperDocKeyboardShortcuts() {
           e.preventDefault()
           e.stopPropagation()
           searchCommands?.openSearch({ showReplace: true, focusInput: true })
+          return
+        }
+        if (letter === 's') {
+          e.preventDefault()
+          e.stopPropagation()
+          onSaveRef.current?.()
+          return
+        }
+        if (letter === 'e' && e.shiftKey) {
+          e.preventDefault()
+          e.stopPropagation()
+          onExportWordRef.current?.()
           return
         }
       }

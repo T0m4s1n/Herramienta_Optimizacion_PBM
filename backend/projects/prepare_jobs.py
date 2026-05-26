@@ -9,12 +9,7 @@ from django.utils import timezone
 
 from backend.ai_config import get_ai_config
 
-from .ai_provider import (
-    AIProviderError,
-    AIProviderStreamChunk,
-    chat_completion_reasoning_with_tools,
-    reasoning_completion_stream,
-)
+from .ai_provider import AIProviderError, chat_completion_reasoning_with_tools
 from .document_blocks import extract_section_style_data, section_payload_to_body
 from .document_formats import build_format_prompt_section
 from .document_template_styles import ai_style_hints_for_section
@@ -77,6 +72,7 @@ SET_DOCUMENT_SECTIONS_TOOL: dict = {
                                                 "bullet_list",
                                                 "numbered_list",
                                                 "blockquote",
+                                                "table",
                                                 "image",
                                                 "diagram",
                                             ],
@@ -92,6 +88,19 @@ SET_DOCUMENT_SECTIONS_TOOL: dict = {
                                             "type": "array",
                                             "items": {"type": "string"},
                                             "description": "Viñetas o lista numerada.",
+                                        },
+                                        "headers": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                            "description": "Encabezados de columna para tipo table.",
+                                        },
+                                        "rows": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "array",
+                                                "items": {"type": "string"},
+                                            },
+                                            "description": "Filas de datos para tipo table. Cada elemento es array de celdas.",
                                         },
                                         "url": {
                                             "type": "string",
@@ -302,13 +311,66 @@ _BASE_PREPARE_TOOLS = [
     SET_DOCUMENT_SECTIONS_TOOL,
 ]
 
+_FAST_PREPARE_TOOLS = [
+    SET_STYLE_PROFILE_TOOL,
+    SET_DOCUMENT_SECTIONS_TOOL,
+]
 
-def prepare_tools_for_project(template_id: str) -> list[dict]:
-    tools = list(_BASE_PREPARE_TOOLS)
+
+def prepare_tools_for_project(template_id: str, *, extensive: bool = False) -> list[dict]:
+    base = _BASE_PREPARE_TOOLS if extensive else _FAST_PREPARE_TOOLS
+    tools = list(base)
     cover_tool = _set_cover_page_tool_for_template(template_id)
     if cover_tool:
         tools.insert(1, cover_tool)
     return tools
+
+
+def _draft_is_substantive(draft: str, section_count: int) -> bool:
+    """True si el borrador parece listo (evita bucle lento de tools)."""
+    cleaned = _clean_draft(draft if isinstance(draft, str) else "")
+    n = max(1, int(section_count))
+    min_chars = max(160, n * 30)
+    if len(cleaned) < min_chars:
+        return False
+    if re.search(r"^##\s+\S", cleaned, re.MULTILINE):
+        return len(cleaned) >= max(120, n * 20)
+    return len(cleaned) >= max(320, n * 70)
+
+
+def _clip_field(text: str, limit: int = 900) -> str:
+    t = (text or "").strip()
+    if len(t) <= limit:
+        return t
+    return t[: limit - 1] + "…"
+
+
+def _compact_user_prompt_for_prepare(project: Project) -> str:
+    """Prompt de prepare acotado para reducir tokens de entrada y latencia."""
+    req = getattr(project, "requirements", None)
+    section_titles = [
+        section.title for section in project.sections.order_by("position", "id").all()
+    ]
+    parts = [
+        f"Proyecto: {project.name}",
+        f"Plantilla: {project.template}",
+        "Genera TODO el documento en markdown: una línea `## <título>` por sección (títulos exactos abajo) y cuerpo debajo.",
+        "2-4 párrafos por apartado de cuerpo; empieza en el primer `##`.",
+        "Secciones en orden:",
+        *[f"- {title}" for title in section_titles],
+    ]
+    if req is not None:
+        parts.extend(
+            [
+                "Contexto:",
+                f"objetivo: {_clip_field(getattr(req, 'objetivo', ''), 500)}",
+                f"contexto: {_clip_field(getattr(req, 'contexto', ''), 700)}",
+                f"ideas: {_clip_field(getattr(req, 'ideas', ''), 500)}",
+                f"audiencia: {_clip_field(getattr(req, 'audiencia', ''), 300)}",
+                f"tono: {_clip_field(getattr(req, 'tono', ''), 200)}",
+            ]
+        )
+    return "\n".join(parts).strip()
 
 _THESIS_COVER_FIELDS = ("title", "author1", "author2", "advisor", "university", "faculty", "program", "city", "year")
 
@@ -355,6 +417,21 @@ def _set_job_state(
 
 
 # ---------------------------------------------------------------------------
+# Reasoning effort (prepare)
+# ---------------------------------------------------------------------------
+
+_PREPARE_DISALLOWED_EFFORTS = frozenset({"low", "minimal", "none"})
+
+
+def _effective_prepare_reasoning_effort(job_effort: str, cfg) -> str:
+    """Nunca usar modo bajo en preparación de documento (párrafos cortos)."""
+    effort = (job_effort or cfg.prepare_reasoning_effort or "high").strip().lower()
+    if effort in _PREPARE_DISALLOWED_EFFORTS:
+        return "medium"
+    return effort
+
+
+# ---------------------------------------------------------------------------
 # Prompts
 # ---------------------------------------------------------------------------
 
@@ -380,7 +457,9 @@ def _system_prompt_for_prepare_tools(format_section: str = "") -> str:
         "   - Usa `add_citation` para fuentes reales y verificables (no inventes DOIs/URLs).\n\n"
         "3. Llama `set_document_sections` con `sections` (section_index 0, 1, 2… alineado a la plantilla).\n"
         "   - Usa `content_blocks`: array con `type` (paragraph|styled_paragraph|heading|bullet_list|"
-        "numbered_list|blockquote|image|diagram), `text` y opcionalmente `level`, `items`, `style`.\n"
+        "numbered_list|blockquote|table|image|diagram), `text` y opcionalmente `level`, `items`, "
+        "`headers`+`rows` (para tabla), `style`.\n"
+        "   - Para tablas: tipo `table` con `headers` (array de strings) y `rows` (array de arrays de strings).\n"
         "   - Para imágenes/diagramas: tipo `image` o `diagram` con `url` (de find_web_image/create_diagram), "
         "`alt` y `caption`.\n"
         "   - Incluye `section_style` por sección y `style` por bloque cuando el estilo difiere del global.\n"
@@ -388,18 +467,37 @@ def _system_prompt_for_prepare_tools(format_section: str = "") -> str:
         "   - Cuerpo thesis/report: justificado.\n\n"
         "RESTRICCIONES:\n"
         "- NO devuelvas el documento como markdown en el chat; solo en set_document_sections.\n"
+        "- PROHIBIDO en content_blocks.text: narración («Ahora preparo», «Listo», «He identificado la sección», "
+        "«usando la herramienta», tablas Aspecto|Detalle, «pendiente de aprobación», «Aplicar cambios»).\n"
+        "- Solo texto publicable del apartado (párrafos académicos, listas, citas, imágenes). Sin meta ni instrucciones.\n"
+        "- Deja el campo content del mensaje vacío o null; usa únicamente tool_calls.\n"
         "- No repitas el título del apartado en los bloques.\n"
         "- No inventes datos citables ni DOIs ficticios.\n"
-        "- Máximo 12 llamadas a herramientas en total."
+        "- Máximo 12 llamadas a herramientas en total.\n"
+        "- EXTENSIÓN: cada apartado de cuerpo (no portada) debe tener al menos 4 párrafos "
+        "sustantivos o equivalente en listas/citas; desarrolla con detalle académico, no resúmenes de una línea.\n"
+        "- PROHIBICIÓN ABSOLUTA: NUNCA escribas código fuente de diagramas (Mermaid, "
+        "GraphViz, PlantUML, ASCII art) como texto del documento. Si una sección necesita "
+        "un diagrama, LLAMA `create_diagram` con el código Mermaid válido. "
+        "El usuario NO debe ver las palabras 'mermaid', 'graph TD', 'flowchart' en su documento.\n"
+        "- PROHIBICIÓN ABSOLUTA: NUNCA escribas URLs de imágenes en content_blocks. "
+        "Si necesitas una imagen, LLAMA `find_web_image` y usa el asset_id devuelto.\n"
+        "- Para METODOLOGIA, PLANTEAMIENTO DEL PROBLEMA, MECANISMO DE ACCIÓN, FLUJO DE PROCESO, "
+        "llama create_diagram SIEMPRE si hay una relación de flujo o proceso que describir.\n"
         f"{format_block}"
     )
 
 
-def _system_prompt_for_prepare_stream_fallback() -> str:
+def _system_prompt_for_prepare_stream_fallback(*, extensive: bool = False) -> str:
+    depth = (
+        "3-5 párrafos sustantivos por apartado de cuerpo."
+        if extensive
+        else "2-3 párrafos claros por apartado de cuerpo."
+    )
     return (
-        "Eres un asistente que ayuda a preparar un proyecto de redacción.\n"
-        "Devuelve un borrador inicial en markdown: un encabezado `##` por cada sección de la plantilla, "
-        "en el mismo orden, con el mismo texto de título que se te indicó, seguido del cuerpo de ese apartado."
+        "Eres un redactor académico en español.\n"
+        "Devuelve SOLO markdown: `## <título exacto>` + cuerpo por cada sección, mismo orden que el usuario.\n"
+        f"{depth} Sin narrar el proceso ni meta-texto. Empieza en el primer `##`."
     )
 
 
@@ -491,26 +589,10 @@ def _user_prompt_for_prepare_tools(project: Project, ordered_sections: list[Proj
 # Draft cleanup
 # ---------------------------------------------------------------------------
 
-_THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
-_BRACKET_BLOCK_RE = re.compile(r"\[(?:[^\[\]]|\n){40,}\]", re.DOTALL)
-
-
 def _clean_draft(raw: str) -> str:
-    cleaned = _THINK_TAG_RE.sub("", raw)
-    cleaned = _BRACKET_BLOCK_RE.sub("", cleaned)
+    from .ai_output_sanitize import clean_prepare_draft_markdown
 
-    heading = re.search(r"^#{1,6}\s", cleaned, re.MULTILINE)
-    if heading and heading.start() > 0:
-        preamble = cleaned[: heading.start()]
-        if not re.search(r"[A-ZÁÉÍÓÚa-záéíóú]{10,}", preamble.replace("\n", " ")):
-            cleaned = cleaned[heading.start() :]
-        else:
-            non_bracket = _BRACKET_BLOCK_RE.sub("", preamble).strip()
-            if not non_bracket:
-                cleaned = cleaned[heading.start() :]
-
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
-    return cleaned.strip()
+    return clean_prepare_draft_markdown(raw)
 
 
 def split_markdown_draft_into_section_bodies(draft: str, sections: list[ProjectSection]) -> list[str]:
@@ -529,21 +611,25 @@ def split_markdown_draft_into_section_bodies(draft: str, sections: list[ProjectS
 
     pat = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
     matches = list(pat.finditer(t))
+    from .ai_output_sanitize import looks_like_process_narration, sanitize_section_markdown
+
     if not matches:
         bodies = [""] * n
-        bodies[0] = raw
+        cleaned = sanitize_section_markdown(raw)
+        if cleaned and not looks_like_process_narration(cleaned):
+            bodies[0] = cleaned
         return bodies
 
     segment_bodies: list[str] = []
     for i, m in enumerate(matches):
         start_body = m.end()
         end_body = matches[i + 1].start() if i + 1 < len(matches) else len(t)
-        segment_bodies.append(t[start_body:end_body].strip())
+        segment_bodies.append(sanitize_section_markdown(t[start_body:end_body].strip()))
 
-    preamble = t[: matches[0].start()].strip()
+    preamble = sanitize_section_markdown(t[: matches[0].start()].strip())
     bodies: list[str] = [""] * n
 
-    if preamble:
+    if preamble and not looks_like_process_narration(preamble):
         bodies[0] = preamble
 
     for i in range(n):
@@ -567,12 +653,67 @@ def split_markdown_draft_into_section_bodies(draft: str, sections: list[ProjectS
 # ---------------------------------------------------------------------------
 
 
+def _sanitize_mermaid_in_body(body: str, project) -> str:
+    """Convert any raw Mermaid blocks remaining in a section body to rendered assets.
+
+    Called as a safety net after both the draft path and tool-calling path,
+    in case the AI wrote mermaid as text instead of calling create_diagram.
+    On any failure the block is removed (empty string) — never leave raw code.
+    """
+    import re as _sre
+    from .prepare_tools import create_diagram
+
+    _KW = (
+        r'(?:graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?'
+        r'|erDiagram|gantt|mindmap|pie|gitGraph)'
+    )
+    fenced = _sre.compile(
+        r'`{3,}[ \t]*mermaid[ \t]*\n([\s\S]*?)`{3,}'
+        r'|`{3,}[ \t]*\n(' + _KW + r'\b[\s\S]*?)`{3,}',
+        _sre.IGNORECASE,
+    )
+    bare = _sre.compile(
+        r'(?:(?:^|\n)[ \t]*mermaid[ \t]*\n)((' + _KW + r'\b)[^\n]*(?:\n(?![ \t]*\n|`{3}).*)*)',
+        _sre.IGNORECASE | _sre.MULTILINE,
+    )
+
+    def _render(src: str) -> str:
+        src = src.strip()
+        if not src:
+            return ""
+        caption = src.split("\n")[0].strip()[:100] or "Diagrama"
+        try:
+            result = create_diagram(project=project, mermaid_source=src, caption=caption)
+            url = result.get("url", "")
+            return f"![{caption}]({url})" if url else ""
+        except Exception:
+            return ""
+
+    def _sub_fenced(m):
+        return _render(m.group(1) or m.group(2) or "")
+
+    def _sub_bare(m):
+        return _render(m.group(1) or "")
+
+    result = fenced.sub(_sub_fenced, body)
+    result = bare.sub(_sub_bare, result)
+    return result
+
+
 def _apply_draft_to_project(project: Project, draft: str):
+    from .ai_output_sanitize import sanitize_prepare_section_bodies
+
     sections = list(ProjectSection.objects.filter(project=project).order_by("position", "id"))
     if not sections:
         return
-    bodies = split_markdown_draft_into_section_bodies(draft, sections)
-    for s, body in zip(sections, bodies):
+    bodies = sanitize_prepare_section_bodies(
+        split_markdown_draft_into_section_bodies(_clean_draft(draft), sections)
+    )
+    sanitized_bodies = [
+        _sanitize_mermaid_in_body(body, project) if body else body
+        for body in bodies
+    ]
+    for s, body in zip(sections, sanitized_bodies):
         s.body = body
     ProjectSection.objects.bulk_update(sections, ["body"])
     project = Project.objects.get(pk=project.pk)
@@ -621,6 +762,7 @@ def _apply_set_document_tool_message(project: Project, message: dict, *, job_id=
             style_data = extract_section_style_data(item)
             if not body:
                 continue
+            body = _sanitize_mermaid_in_body(body, project)
             try:
                 ii = int(idx)
             except (TypeError, ValueError):
@@ -717,59 +859,55 @@ def _apply_style_profile(project_id, args: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Streaming fallback
+# Prepare generation (blocking primero, stream como respaldo)
 # ---------------------------------------------------------------------------
 
 
-def _run_streaming_prepare_fallback(*, job_id, project: Project, cfg, reasoning_effort: str) -> str:
-    """Genera texto vía stream (sin tools) y devuelve el borrador limpio."""
-    content_chunks: list[str] = []
-    thinking_chunks: list[str] = []
-    last_progress_bump = time.monotonic()
-    last_cancel_check = time.monotonic()
-    cancelled = False
-    in_thinking = True
-    inline_bracket_buf = ""
-    inside_bracket = False
+def _run_blocking_prepare(*, job_id, project: Project, cfg, extensive: bool) -> str:
+    from .ai_provider import prepare_chat_completion
 
     _set_job_state(
         job_id=job_id,
-        phase=PrepareJob.PHASE_THINKING,
-        progress=65,
-        message="Generando borrador (modo texto)",
+        phase=PrepareJob.PHASE_DRAFT,
+        progress=74,
+        message="Generando borrador",
+        reasoning_text="",
+    )
+    result = prepare_chat_completion(
+        system=_system_prompt_for_prepare_stream_fallback(extensive=extensive),
+        user=_compact_user_prompt_for_prepare(project),
+    )
+    return _clean_draft(result.text or "")
+
+
+def _run_streaming_prepare_fallback(*, job_id, project: Project, cfg, reasoning_effort: str, extensive: bool = False) -> str:
+    """Genera borrador por stream SIN thinking en la API (el razonamiento no va al documento)."""
+    from .ai_provider import document_completion_stream
+
+    del reasoning_effort  # no activar thinking en creación de documento
+
+    content_chunks: list[str] = []
+    last_progress_bump = time.monotonic()
+    last_cancel_check = time.monotonic()
+    cancelled = False
+
+    _set_job_state(
+        job_id=job_id,
+        phase=PrepareJob.PHASE_DRAFT,
+        progress=72,
+        message="Generando borrador",
+        reasoning_text="",
     )
 
-    for chunk in reasoning_completion_stream(
-        system=_system_prompt_for_prepare_stream_fallback(),
-        user=_user_prompt_for_prepare(project),
+    for chunk in document_completion_stream(
+        system=_system_prompt_for_prepare_stream_fallback(extensive=extensive),
+        user=_compact_user_prompt_for_prepare(project),
         model=cfg.prepare_model_name,
-        reasoning_effort=reasoning_effort,
     ):
-        if chunk.kind == "thinking" and chunk.delta:
-            thinking_chunks.append(chunk.delta)
-        elif chunk.kind == "content" and chunk.delta:
-            if in_thinking:
-                in_thinking = False
-                _set_job_state(
-                    job_id=job_id,
-                    phase=PrepareJob.PHASE_DRAFT,
-                    progress=80,
-                    message="Generando borrador",
-                    reasoning_text="".join(thinking_chunks),
-                )
+        if chunk.kind == "thinking":
+            continue
+        if chunk.delta:
             content_chunks.append(chunk.delta)
-
-            for ch in chunk.delta:
-                if ch == "[":
-                    inside_bracket = True
-                    inline_bracket_buf = ""
-                elif ch == "]" and inside_bracket:
-                    inside_bracket = False
-                    if len(inline_bracket_buf) >= 40:
-                        thinking_chunks.append(inline_bracket_buf)
-                    inline_bracket_buf = ""
-                elif inside_bracket:
-                    inline_bracket_buf += ch
 
         now_mono = time.monotonic()
         if now_mono - last_cancel_check >= 2.0:
@@ -778,32 +916,17 @@ def _run_streaming_prepare_fallback(*, job_id, project: Project, cfg, reasoning_
                 cancelled = True
                 break
 
-        if now_mono - last_progress_bump >= 1.0:
+        if now_mono - last_progress_bump >= 2.5:
             last_progress_bump = now_mono
-            if in_thinking:
-                full_thinking = "".join(thinking_chunks)
-                progress = min(79, 65 + len(full_thinking) // 500)
-                _set_job_state(
-                    job_id=job_id,
-                    progress=progress,
-                    message="Razonando...",
-                    reasoning_text=full_thinking,
-                )
-            else:
-                full_thinking = "".join(thinking_chunks)
-                progress = min(95, 80 + len("".join(content_chunks)) // 400)
-                _set_job_state(
-                    job_id=job_id,
-                    progress=progress,
-                    message="Generando borrador (streaming)",
-                    reasoning_text=full_thinking if full_thinking else None,
-                )
+            progress = min(94, 72 + len("".join(content_chunks)) // 500)
+            _set_job_state(
+                job_id=job_id,
+                progress=progress,
+                message="Generando borrador",
+            )
 
     if cancelled:
         return ""
-
-    if thinking_chunks:
-        _set_job_state(job_id=job_id, reasoning_text="".join(thinking_chunks))
 
     return _clean_draft("".join(content_chunks))
 
@@ -820,9 +943,19 @@ def _run_tool_calling_loop(
     cfg,
     ordered_sections: list[ProjectSection],
     reasoning_effort: str,
+    tools: list[dict] | None = None,
+    max_iterations: int = 12,
 ) -> bool:
-    """Loop multi-turno con las 5 herramientas. Devuelve True si set_document_sections fue aplicado."""
+    """Loop multi-turno con herramientas. Devuelve True si set_document_sections fue aplicado."""
     from .prepare_tools import add_citation, create_diagram, find_web_image
+
+    extensive = reasoning_effort in ("high", "xhigh")
+    active_tools = tools if tools is not None else prepare_tools_for_project(project.template, extensive=extensive)
+    allowed_tool_names = {
+        (t.get("function") or {}).get("name")
+        for t in active_tools
+        if isinstance(t, dict)
+    }
 
     format_section = build_format_prompt_section(
         project.document_format or "apa7",
@@ -833,25 +966,35 @@ def _run_tool_calling_loop(
         {"role": "user", "content": _user_prompt_for_prepare_tools(project, ordered_sections)},
     ]
 
-    MAX_ITER = 12
+    max_iter = max(1, min(int(max_iterations), 12))
     tool_ok = False
 
-    for iteration in range(MAX_ITER):
+    for iteration in range(max_iter):
         if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
             return False
 
         try:
             assistant_msg = chat_completion_reasoning_with_tools(
                 messages=messages,
-                tools=prepare_tools_for_project(project.template),
+                tools=active_tools,
                 tool_choice="auto",
                 model=cfg.prepare_model_name,
                 reasoning_effort=reasoning_effort,
+                use_thinking=False,
             )
         except AIProviderError:
             raise
 
-        messages.append({"role": "assistant", **assistant_msg})
+        # No reinyectar narración del asistente en el hilo (solo tool_calls cuenta).
+        history_msg = dict(assistant_msg)
+        if history_msg.get("tool_calls"):
+            history_msg["content"] = None
+        else:
+            from .ai_output_sanitize import sanitize_agent_chat_response
+
+            visible = sanitize_agent_chat_response((history_msg.get("content") or "").strip())
+            history_msg["content"] = visible or None
+        messages.append({"role": "assistant", **history_msg})
 
         tool_calls = assistant_msg.get("tool_calls")
         if not isinstance(tool_calls, list) or not tool_calls:
@@ -889,23 +1032,32 @@ def _run_tool_calling_loop(
                     _set_job_state(job_id=job_id, message="Portada actualizada")
 
             elif fn_name == "find_web_image":
-                query = str(args.get("query") or "")[:200]
-                alt = str(args.get("alt") or "imagen")[:200]
-                _set_job_state(job_id=job_id, message=f"Buscando imagen: {query[:50]}")
-                result = find_web_image(project=project, query=query, alt=alt)
+                if "find_web_image" not in allowed_tool_names:
+                    result = {"skipped": True, "reason": "fast_prepare"}
+                else:
+                    query = str(args.get("query") or "")[:200]
+                    alt = str(args.get("alt") or "imagen")[:200]
+                    _set_job_state(job_id=job_id, message=f"Buscando imagen: {query[:50]}")
+                    result = find_web_image(project=project, query=query, alt=alt)
 
             elif fn_name == "create_diagram":
-                _set_job_state(job_id=job_id, message="Renderizando diagrama Mermaid...")
-                result = create_diagram(
-                    project=project,
-                    mermaid_source=str(args.get("mermaid_source") or ""),
-                    caption=str(args.get("caption") or ""),
-                )
+                if "create_diagram" not in allowed_tool_names:
+                    result = {"skipped": True, "reason": "fast_prepare"}
+                else:
+                    _set_job_state(job_id=job_id, message="Renderizando diagrama Mermaid...")
+                    result = create_diagram(
+                        project=project,
+                        mermaid_source=str(args.get("mermaid_source") or ""),
+                        caption=str(args.get("caption") or ""),
+                    )
 
             elif fn_name == "add_citation":
-                result = add_citation(project=project, reference=args)
-                if "citation_id" in result:
-                    _set_job_state(job_id=job_id, message="Referencia bibliográfica agregada")
+                if "add_citation" not in allowed_tool_names:
+                    result = {"skipped": True, "reason": "fast_prepare"}
+                else:
+                    result = add_citation(project=project, reference=args)
+                    if "citation_id" in result:
+                        _set_job_state(job_id=job_id, message="Referencia bibliográfica agregada")
 
             else:
                 result = {"error": f"Herramienta desconocida: {fn_name}"}
@@ -932,11 +1084,184 @@ def _run_tool_calling_loop(
 # ---------------------------------------------------------------------------
 
 
+def _default_style_profile_args(template_id: str) -> dict:
+    """Perfil tipográfico por defecto sin llamada a la IA."""
+    if template_id == Project.TEMPLATE_THESIS:
+        return {
+            "base_font_family": "Times New Roman",
+            "base_font_size_pt": 12,
+            "base_line_height": 1.5,
+            "heading_font_family": "Times New Roman",
+            "paragraph_spacing_pt": 6,
+        }
+    if template_id in (Project.TEMPLATE_MEMO, Project.TEMPLATE_CARTA):
+        return {
+            "base_font_family": "Calibri",
+            "base_font_size_pt": 11,
+            "base_line_height": 1.15,
+            "heading_font_family": "Calibri",
+        }
+    return {
+        "base_font_family": "Calibri",
+        "base_font_size_pt": 11,
+        "base_line_height": 1.5,
+        "heading_font_family": "Calibri",
+    }
+
+
+def _is_brief_section_title(title: str) -> bool:
+    return title.strip().lower() in ("brief inicial",) or "brief" in title.strip().lower()
+
+
+def _should_clear_section_body_for_compose(title: str, template: str) -> bool:
+    """Deja portada/brief intactos; el resto lo redacta el frontend en paralelo."""
+    from .cover_page import cover_section_title_for_template
+
+    if _is_brief_section_title(title):
+        return False
+    cover_title = cover_section_title_for_template(template)
+    if cover_title and title.strip().upper() == cover_title.strip().upper():
+        return False
+    key = title.strip().upper()
+    if "TABLA DE CONTENIDO" in key or key in ("INDICE", "ÍNDICE"):
+        return False
+    if "BIBLIOGRAF" in key or key in ("REFERENCIAS", "REFERENCES"):
+        return False
+    return True
+
+
+def _run_light_prepare_setup(
+    *,
+    job_id,
+    project: Project,
+    ordered_sections: list[ProjectSection],
+) -> None:
+    """
+    Prepare rápido: estilos + portada + vaciar cuerpos para que el frontend
+    genere cada apartado en paralelo (sin borrador monolítico de IA).
+    """
+    from .cover_page import cover_section_title_for_template, render_cover_body
+
+    _set_job_state(
+        job_id=job_id,
+        phase=PrepareJob.PHASE_SECTIONS,
+        progress=72,
+        message="Aplicando plantilla y portada",
+    )
+
+    _apply_style_profile(project.id, _default_style_profile_args(project.template))
+
+    cover_title = cover_section_title_for_template(project.template)
+    cover_body = ""
+    if cover_title:
+        thesis_cover = project.thesis_cover if isinstance(project.thesis_cover, dict) else {}
+        if thesis_cover:
+            cover_body = render_cover_body(thesis_cover)
+
+    cleared: list[ProjectSection] = []
+    for section in ordered_sections:
+        if _should_clear_section_body_for_compose(section.title, project.template):
+            section.body = ""
+            cleared.append(section)
+        elif cover_title and section.title.strip().upper() == cover_title.strip().upper() and cover_body:
+            section.body = cover_body
+
+    if cleared:
+        ProjectSection.objects.bulk_update(cleared, ["body"])
+    if cover_body and cover_title:
+        ProjectSection.objects.filter(project=project, title__iexact=cover_title).update(body=cover_body)
+
+    rows = list(ProjectSection.objects.filter(project=project).order_by("position", "id"))
+    content = "\n\n".join(s.body for s in rows if s.body)
+    Project.objects.filter(pk=project.pk).update(
+        content=content,
+        status=Project.STATUS_DRAFT,
+        editor_document_pm={},
+    )
+
+    _set_job_state(
+        job_id=job_id,
+        progress=96,
+        message="Estructura lista; redactando secciones",
+    )
+
+
+def _generate_prepare_draft(
+    *,
+    job_id,
+    project: Project,
+    cfg,
+    ordered_sections: list[ProjectSection],
+    reasoning_effort: str,
+    extensive: bool,
+) -> None:
+    """Modo normal: solo metadatos. Modo extenso: borrador + herramientas."""
+    if not extensive:
+        _run_light_prepare_setup(
+            job_id=job_id,
+            project=project,
+            ordered_sections=ordered_sections,
+        )
+        return
+
+    section_count = len(ordered_sections)
+    draft_text = ""
+
+    try:
+        draft_text = _run_blocking_prepare(job_id=job_id, project=project, cfg=cfg, extensive=True)
+    except AIProviderError:
+        draft_text = _run_streaming_prepare_fallback(
+            job_id=job_id,
+            project=project,
+            cfg=cfg,
+            reasoning_effort=reasoning_effort,
+            extensive=True,
+        )
+
+    if _draft_is_substantive(draft_text, section_count):
+        with transaction.atomic():
+            proj = Project.objects.select_for_update().get(id=project.id)
+            _apply_draft_to_project(proj, draft_text)
+        return
+
+    if draft_text:
+        with transaction.atomic():
+            proj = Project.objects.select_for_update().get(id=project.id)
+            _apply_draft_to_project(proj, draft_text)
+
+    _set_job_state(
+        job_id=job_id,
+        phase=PrepareJob.PHASE_THINKING,
+        progress=82,
+        message="Completando con herramientas (modo extenso)",
+    )
+    tool_ok = False
+    try:
+        tool_ok = _run_tool_calling_loop(
+            job_id=job_id,
+            project=project,
+            cfg=cfg,
+            ordered_sections=ordered_sections,
+            reasoning_effort=reasoning_effort,
+            tools=prepare_tools_for_project(project.template, extensive=True),
+            max_iterations=5,
+        )
+    except AIProviderError:
+        tool_ok = False
+
+    if tool_ok:
+        return
+
+    if not draft_text:
+        if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
+            return
+        raise AIProviderError("AI_PROVIDER_ERROR", "AI provider returned empty prepare output")
+
+
 def run_prepare_job(job_id):
     close_old_connections()
     now = timezone.now()
     _set_job_state(job_id=job_id, status=PrepareJob.STATUS_RUNNING, phase=PrepareJob.PHASE_RECEIVE, progress=0, message="Iniciando", started_at=now)
-    time.sleep(0.05)
 
     try:
         job = PrepareJob.objects.select_related("project").get(id=job_id)
@@ -947,14 +1272,12 @@ def run_prepare_job(job_id):
         return
 
     try:
-        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DOCS, progress=35, message="Leyendo anexos")
-        time.sleep(0.05)
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DOCS, progress=40, message="Preparando contexto")
 
         if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
             return
 
-        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_SECTIONS, progress=60, message="Definiendo estructura")
-        time.sleep(0.05)
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_SECTIONS, progress=55, message="Generando documento")
 
         j = PrepareJob.objects.filter(id=job_id).first()
         if j is None or j.status == PrepareJob.STATUS_CANCELLED:
@@ -967,44 +1290,17 @@ def run_prepare_job(job_id):
         if not ordered_sections:
             raise AIProviderError("AI_PROVIDER_ERROR", "Project has no sections")
 
-        _set_job_state(
+        reasoning_effort = _effective_prepare_reasoning_effort(job.reasoning_effort or "", cfg)
+        extensive = reasoning_effort in ("high", "xhigh")
+
+        _generate_prepare_draft(
             job_id=job_id,
-            phase=PrepareJob.PHASE_THINKING,
-            progress=68,
-            message="Generando contenido (tool calling)",
+            project=project,
+            cfg=cfg,
+            ordered_sections=ordered_sections,
+            reasoning_effort=reasoning_effort,
+            extensive=extensive,
         )
-
-        reasoning_effort = (job.reasoning_effort or cfg.prepare_reasoning_effort or "high").strip()
-        tool_ok = False
-        try:
-            tool_ok = _run_tool_calling_loop(
-                job_id=job_id,
-                project=project,
-                cfg=cfg,
-                ordered_sections=ordered_sections,
-                reasoning_effort=reasoning_effort,
-            )
-        except AIProviderError:
-            tool_ok = False
-
-        if not tool_ok:
-            _set_job_state(
-                job_id=job_id,
-                phase=PrepareJob.PHASE_DRAFT,
-                progress=72,
-                message="Reintentando en modo texto (streaming)",
-            )
-            draft_text = _run_streaming_prepare_fallback(
-                job_id=job_id, project=project, cfg=cfg, reasoning_effort=reasoning_effort
-            )
-            if not draft_text:
-                if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
-                    return
-                raise AIProviderError("AI_PROVIDER_ERROR", "AI provider returned empty stream")
-
-            with transaction.atomic():
-                proj = Project.objects.select_for_update().get(id=project.id)
-                _apply_draft_to_project(proj, draft_text)
 
         finished = timezone.now()
         _set_job_state(job_id=job_id, status=PrepareJob.STATUS_DONE, phase=PrepareJob.PHASE_DRAFT, progress=100, message="Listo para editar", finished_at=finished, error_code=None)

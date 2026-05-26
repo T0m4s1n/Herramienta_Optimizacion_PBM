@@ -13,6 +13,7 @@
  */
 
 import { ApiError } from '@/lib/pbmApi'
+import { mediaKeyForAssetUrl } from '@/lib/editor/mediaFromMarkdown'
 import { uploadProjectAsset } from '@/lib/projectApi'
 
 /** Alineado con `_ALLOWED_IMAGE_MIME` en `backend/projects/asset_views.py`. */
@@ -68,7 +69,8 @@ export function createSuperdocImageUploadHandler(
 
     try {
       const asset = await uploadProjectAsset(projectId, file)
-      return asset.url
+      // SuperDoc guarda `word/media/...` en el nodo; la URL del proxy R2 va en storage.image.media.
+      return mediaKeyForAssetUrl(asset.url)
     } catch (e) {
       const apiErr = e instanceof ApiError ? e : null
       const code = apiErr?.code ?? 'UNKNOWN'

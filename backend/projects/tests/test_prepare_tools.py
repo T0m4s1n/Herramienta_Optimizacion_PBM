@@ -55,13 +55,23 @@ class FindWebImageTestCase(TestCase):
     def setUp(self):
         self.project = _make_project()
 
-    def _wikimedia_api_response(self, url: str, mime: str = "image/png", size: int = 1000) -> bytes:
+    def _wikimedia_api_response(
+        self,
+        url: str,
+        mime: str = "image/png",
+        size: int = 1000,
+        width: int = 800,
+        extmetadata: dict | None = None,
+    ) -> bytes:
+        imageinfo: dict = {"url": url, "mime": mime, "size": size, "width": width}
+        if extmetadata is not None:
+            imageinfo["extmetadata"] = extmetadata
         data = {
             "query": {
                 "pages": {
                     "12345": {
                         "title": "File:Test.png",
-                        "imageinfo": [{"url": url, "mime": mime, "size": size}],
+                        "imageinfo": [imageinfo],
                     }
                 }
             }
@@ -78,13 +88,12 @@ class FindWebImageTestCase(TestCase):
         self.assertIn("asset_id", result, f"Expected asset_id in result, got: {result}")
         self.assertIn("url", result)
         self.assertIn("attribution", result)
-        self.assertIn("Wikimedia", result["attribution"])
+        self.assertTrue(len(result["attribution"]) > 0)
 
         asset = ProjectAsset.objects.get(id=result["asset_id"])
         self.assertEqual(asset.project, self.project)
         self.assertEqual(asset.mime_type, "image/png")
         self.assertIn("Red neuronal", asset.alt_text)
-        self.assertIn("Wikimedia", asset.alt_text)
 
     def test_empty_query_returns_error(self):
         result = find_web_image(self.project, query="", alt="alt")
@@ -112,6 +121,28 @@ class FindWebImageTestCase(TestCase):
 
         with patch("projects.prepare_tools.urlopen", side_effect=URLError("network")):
             result = find_web_image(self.project, query="test", alt="alt")
+        self.assertIn("error", result)
+
+    def test_svg_mime_rejected(self):
+        """SVG images must be filtered out (XSS risk)."""
+        api_resp = self._wikimedia_api_response(
+            "https://upload.wikimedia.org/diagram.svg",
+            mime="image/svg+xml",
+            width=800,
+        )
+        with patch("projects.prepare_tools.urlopen", side_effect=_fake_urlopen([api_resp] * 4)):
+            result = find_web_image(self.project, query="diagram", alt="Diagrama")
+        self.assertIn("error", result)
+
+    def test_narrow_image_rejected(self):
+        """Images below _MIN_WIDTH_PX must be filtered out."""
+        api_resp = self._wikimedia_api_response(
+            "https://upload.wikimedia.org/tiny.png",
+            mime="image/png",
+            width=100,
+        )
+        with patch("projects.prepare_tools.urlopen", side_effect=_fake_urlopen([api_resp] * 4)):
+            result = find_web_image(self.project, query="tiny image", alt="Small")
         self.assertIn("error", result)
 
 

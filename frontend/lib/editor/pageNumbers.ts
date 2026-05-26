@@ -104,8 +104,30 @@ function countPages(host: HTMLElement, pageHeight: number): number {
 }
 
 /**
- * Overlay visual: una ranura fija por página dentro del marco `.editor-superdoc-page`,
- * para que el número quede en la esquina de la hoja y no al final del último párrafo.
+ * Detecta el factor de escala aplicado al wrapper del editor (transform:scale).
+ * El scale wrapper está dentro de .editor-superdoc-editor-host y tiene transform:scale(N)
+ * con origin:top. Si no se encuentra, devuelve 1.
+ */
+function getEditorScale(pageFrame: HTMLElement): number {
+  const host = pageFrame.querySelector('.editor-superdoc-editor-host')
+  if (host instanceof HTMLElement) {
+    for (const child of Array.from(host.children)) {
+      if (child instanceof HTMLElement && child.style.transform) {
+        const m = /scale\(([\d.]+)\)/.exec(child.style.transform)
+        if (m) {
+          const s = parseFloat(m[1])
+          if (s > 0 && s <= 2) return s
+        }
+      }
+    }
+  }
+  return 1.0
+}
+
+/**
+ * Overlay visual: una ranura fija por página dentro del marco `.editor-superdoc-page`.
+ * Cada slot tiene altura = pageHeight × editorScale para alinearse con las páginas
+ * visuales del documento (el wrapper interno aplica transform:scale con origin:top).
  */
 export function applyPageNumbersOverlay(
   shell: HTMLElement | null,
@@ -127,9 +149,15 @@ export function applyPageNumbersOverlay(
     shell
   const total = countPages(host, pageHeight)
 
+  // Slot height en px del page-frame (sin escalar) para que coincida con el espacio
+  // visual que ocupa cada página del editor escalado.
+  const editorScale = getEditorScale(pageFrame)
+  const slotHeight = Math.round(pageHeight * editorScale)
+
   const layer = document.createElement('div')
   layer.className = OVERLAY_LAYER_CLASS
   layer.setAttribute('aria-hidden', 'true')
+  layer.style.cssText = 'position:absolute;top:0;left:0;right:0;pointer-events:none;z-index:10'
 
   for (let p = 0; p < total; p++) {
     if (cfg.skip_first_page && p === 0) continue
@@ -137,7 +165,7 @@ export function applyPageNumbersOverlay(
 
     const slot = document.createElement('div')
     slot.className = OVERLAY_SLOT_CLASS
-    slot.style.height = `${pageHeight}px`
+    slot.style.cssText = `height:${slotHeight}px;position:relative;pointer-events:none`
 
     const el = document.createElement('div')
     el.className = OVERLAY_CLASS

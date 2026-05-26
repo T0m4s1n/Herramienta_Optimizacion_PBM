@@ -1,10 +1,19 @@
 /**
  * Une secciones en un solo markdown con encabezados `##` (estilo editor v2 / SuperDoc).
  */
+const BRIEF_SENTINEL = '[WORDY_BRIEF_OK]'
+
+function isBriefEntry(s: { title?: string; body?: string }): boolean {
+  if ((s.title || '').trim().toLowerCase() === 'brief inicial') return true
+  if ((s.body || '').includes(BRIEF_SENTINEL)) return true
+  return false
+}
+
 export function combineSectionsToMarkdown(
   sections: ReadonlyArray<{ title: string; body: string }>
 ): string {
   return sections
+    .filter((s) => !isBriefEntry(s))
     .map((s) => {
       const t = (s.title || '').trim()
       const b = (s.body || '').trim()

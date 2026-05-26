@@ -96,9 +96,10 @@ CHAT_TOOLS: list[dict] = [
                     "new_content": {
                         "type": "string",
                         "description": (
-                        "Nuevo contenido en Markdown. Puedes incluir imágenes con "
-                        "![texto alt](url) usando la URL devuelta por find_web_image o create_diagram."
-                    ),
+                            "Solo el cuerpo final del apartado en Markdown (sin «Titulo sugerido», "
+                            "sin «Contenido:», sin narrar el proceso ni pedir «Aplicar cambios»). "
+                            "Imágenes: ![alt](url) con la URL de find_web_image o create_diagram."
+                        ),
                     },
                 },
                 "required": ["new_content"],
@@ -484,7 +485,9 @@ def _create_diagram(project: Project, args: dict) -> tuple[str, str, dict]:
 
 
 def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
-    new_content = (args.get("new_content") or "").strip()
+    from .ai_output_sanitize import sanitize_section_markdown
+
+    new_content = sanitize_section_markdown((args.get("new_content") or "").strip())
     if not new_content:
         return "El nuevo contenido está vacío.", "Sin cambios", {}
 

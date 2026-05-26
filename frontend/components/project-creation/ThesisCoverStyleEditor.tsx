@@ -132,17 +132,8 @@ export function CoverStyleEditor({
   return (
     <div className={cn('grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)]', className)}>
       <div className="space-y-4 rounded-2xl border border-[#E1DFDD] bg-white/90 p-5 shadow-sm backdrop-blur-sm sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="rounded-lg bg-[#F3F2F1] px-3 py-2 text-xs text-[#605E5C]">
-            <strong className="text-[#323130]">{layout.label}</strong>
-            {layout.description ? (
-              <span className="mt-1 block text-[11px] leading-relaxed">{layout.description}</span>
-            ) : null}
-            <span className="mt-1 block">
-              {typography.fontFamily}, {typography.fontSizePt} pt · centrado
-            </span>
-          </div>
-          {onSuggestAi ? (
+        {onSuggestAi ? (
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={() => void onSuggestAi()}
@@ -156,8 +147,8 @@ export function CoverStyleEditor({
               )}
               Sugerir con IA
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
 
         {layout.mode === 'freeform' && onBodyMarkdownChange ? (
           <label className="block">

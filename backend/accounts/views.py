@@ -91,7 +91,7 @@ def _oauth_identity_from_authorization_code(*, provider: str, code: str, redirec
 
 def new_session(user: User, two_factor_verified: bool = False) -> str:
     token = secrets.token_urlsafe(32)
-    expires_at = timezone.now() + timedelta(minutes=15)
+    expires_at = timezone.now() + timedelta(hours=2)
     Session.objects.create(token=token, user=user, expires_at=expires_at, two_factor_verified=two_factor_verified)
     return token
 

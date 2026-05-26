@@ -1,13 +1,14 @@
 import { normalizeChangeHistoryList } from '@/lib/editor/changeHistory'
-import type { Project, ProjectTemplateRef } from '@/lib/projectTypes'
+import type { Project, ProjectSavedCitation, ProjectTemplateRef } from '@/lib/projectTypes'
 import {
+ isProjectSection,
  isProjectStatus,
  isProjectTemplateId,
  isProjectTemplateRef,
  isValidSavedCitationsList,
  isValidSectionsList,
 } from '@/lib/projectTypes'
-import { pbmFetch } from '@/lib/pbmApi'
+import { ApiError, pbmFetch } from '@/lib/pbmApi'
 import {
  buildSectionsFromTemplate,
  buildSectionsFromTitles,
@@ -98,9 +99,149 @@ function readLocalProjects(): Project[] {
   }
 }
 
-function writeLocalProjects(projects: Project[]) {
+/** Caché local sin PM ni contenido enorme (evita QuotaExceededError). */
+function slimProjectForLocalCache(p: Project): Project {
+  return {
+    ...p,
+    content: p.content.length > 12_000 ? `${p.content.slice(0, 12_000)}…` : p.content,
+    editorDocumentPm: undefined,
+    editorDocumentSnapshots: p.editorDocumentSnapshots?.map((snap) => ({
+      ...snap,
+      data: {
+        ...snap.data,
+        editorDocumentPm: {},
+      },
+    })),
+  }
+}
+
+function safeWriteLocalProjects(projects: Project[]) {
   if (typeof window === 'undefined') return
-  localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(projects))
+  const slim = projects.map(slimProjectForLocalCache)
+  try {
+    localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(slim))
+    return
+  } catch {
+    /* quota u otro error de almacenamiento */
+  }
+  try {
+    localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(slim.slice(0, 24)))
+  } catch {
+    try {
+      localStorage.removeItem(LOCAL_PROJECTS_KEY)
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function normalizeSavedCitationsForPatch(raw: ProjectSavedCitation[]): ProjectSavedCitation[] {
+  const out: ProjectSavedCitation[] = []
+  for (const c of raw) {
+    const apa = (c.apa ?? '').trim()
+    if (apa.length < 3) continue
+    const id =
+      (c.id ?? '').trim() ||
+      (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `cite_${Date.now()}_${out.length}`)
+    out.push({
+      ...c,
+      id,
+      apa,
+      source: c.source === 'ai' ? 'ai' : 'user',
+      savedAt: c.savedAt || new Date().toISOString(),
+    })
+  }
+  return out
+}
+
+function patchTimeoutMs(payload: Record<string, unknown>): number {
+  try {
+    const bytes = JSON.stringify(payload).length
+    if (bytes > 800_000) return 180_000
+    if (bytes > 200_000) return 120_000
+    if (bytes > 50_000) return 60_000
+  } catch {
+    /* payload no serializable */
+  }
+  return 45_000
+}
+
+/** Acepta respuestas del API aunque fallen validaciones menores (p. ej. citas incompletas). */
+function mergeProjectFromApi(raw: unknown, fallback: Project | null): Project | null {
+  if (isValidProject(raw)) return raw
+  if (!raw || typeof raw !== 'object') return fallback
+  const o = raw as Record<string, unknown>
+  if (typeof o.id !== 'string') return fallback
+
+  const now = new Date().toISOString()
+  const base: Project =
+    fallback ??
+    ({
+      id: o.id,
+      name: typeof o.name === 'string' ? o.name : 'Proyecto',
+      template: isProjectTemplateRef(String(o.template ?? ''))
+        ? (o.template as ProjectTemplateRef)
+        : 'blank',
+      content: typeof o.content === 'string' ? o.content : '',
+      status: 'draft',
+      sections: [],
+      savedCitations: [],
+      createdAt: now,
+      updatedAt: now,
+    } satisfies Project)
+
+  const merged: Project = {
+    ...base,
+    name: typeof o.name === 'string' ? o.name : base.name,
+    content: typeof o.content === 'string' ? o.content : base.content,
+    updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : now,
+    createdAt: typeof o.createdAt === 'string' ? o.createdAt : base.createdAt,
+  }
+
+  if (typeof o.template === 'string' && isProjectTemplateRef(o.template)) {
+    merged.template = o.template
+  }
+  if (typeof o.status === 'string' && isProjectStatus(o.status)) {
+    merged.status = o.status
+  }
+  if (typeof o.ownerEmail === 'string') {
+    merged.ownerEmail = o.ownerEmail
+  }
+  if (o.editorDocumentPm !== undefined && o.editorDocumentPm !== null) {
+    if (typeof o.editorDocumentPm === 'object' && !Array.isArray(o.editorDocumentPm)) {
+      merged.editorDocumentPm = o.editorDocumentPm as Record<string, unknown>
+    }
+  }
+  if (typeof o.editorSchemaVersion === 'number') {
+    merged.editorSchemaVersion = o.editorSchemaVersion
+  }
+  if (isValidSectionsList(o.sections)) {
+    merged.sections = o.sections
+  } else if (Array.isArray(o.sections)) {
+    merged.sections = o.sections.filter(isProjectSection)
+  }
+  if (Array.isArray(o.savedCitations)) {
+    merged.savedCitations = normalizeSavedCitationsForPatch(o.savedCitations as ProjectSavedCitation[])
+  }
+  if (typeof o.thesisCover === 'object' && o.thesisCover !== null && !Array.isArray(o.thesisCover)) {
+    merged.thesisCover = o.thesisCover as Project['thesisCover']
+  }
+  if (typeof o.documentFormat === 'string') {
+    merged.documentFormat = o.documentFormat
+  }
+  if (typeof o.documentFormatOverrides === 'object' && o.documentFormatOverrides !== null) {
+    merged.documentFormatOverrides = o.documentFormatOverrides as Record<string, unknown>
+  }
+  if (Array.isArray(o.editorChangeHistory)) {
+    merged.editorChangeHistory = normalizeChangeHistoryList(o.editorChangeHistory)
+  }
+  if (Array.isArray(o.editorDocumentSnapshots)) {
+    merged.editorDocumentSnapshots = o.editorDocumentSnapshots as Project['editorDocumentSnapshots']
+  }
+
+  return merged
 }
 
 function isValidSectionsPatchList(v: unknown): v is ProjectSectionPatch[] {
@@ -121,7 +262,7 @@ export async function listProjects(): Promise<Project[]> {
   try {
     const data = await pbmFetch<{ items: Project[] }>('/api/projects')
     const remote = (data.items ?? []).filter(isValidProject)
-    writeLocalProjects(remote)
+    safeWriteLocalProjects(remote)
     return remote
   } catch {
     return readLocalProjects()
@@ -131,13 +272,12 @@ export async function listProjects(): Promise<Project[]> {
 export async function getProject(id: string): Promise<Project | null> {
   try {
     const data = await pbmFetch<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`)
-    if (!isValidProject(data.project)) {
-      return readLocalProjects().find((p) => p.id === id) ?? null
-    }
+    const fallback = readLocalProjects().find((p) => p.id === id) ?? null
+    const project = mergeProjectFromApi(data.project, fallback)
+    if (!project) return fallback
     const local = readLocalProjects()
-    const next = [data.project, ...local.filter((p) => p.id !== data.project.id)]
-    writeLocalProjects(next)
-    return data.project
+    safeWriteLocalProjects([project, ...local.filter((p) => p.id !== project.id)])
+    return project
   } catch {
     return readLocalProjects().find((p) => p.id === id) ?? null
   }
@@ -175,7 +315,7 @@ export async function createProject(input: {
       updatedAt: now,
     }
     const local = readLocalProjects()
-    writeLocalProjects([created, ...local.filter((p) => p.id !== created.id)])
+    safeWriteLocalProjects([created, ...local.filter((p) => p.id !== created.id)])
     emitProjectsChanged()
     return created
   }
@@ -189,7 +329,7 @@ export async function createProject(input: {
     })
     if (!isValidProject(data.project)) return localCreate()
     const local = readLocalProjects()
-    writeLocalProjects([data.project, ...local.filter((p) => p.id !== data.project.id)])
+    safeWriteLocalProjects([data.project, ...local.filter((p) => p.id !== data.project.id)])
     emitProjectsChanged()
     return data.project
   } catch {
@@ -219,8 +359,9 @@ export async function updateProject(
     payload.sections = patch.sections
   }
   if (patch.savedCitations !== undefined) {
-    if (!isValidSavedCitationsList(patch.savedCitations)) return null
-    payload.savedCitations = patch.savedCitations
+    const normedCitations = normalizeSavedCitationsForPatch(patch.savedCitations)
+    if (!isValidSavedCitationsList(normedCitations)) return null
+    payload.savedCitations = normedCitations
   }
   if (patch.thesisCover !== undefined) {
     payload.thesisCover = patch.thesisCover
@@ -238,7 +379,13 @@ export async function updateProject(
     payload.editorDocumentSnapshots = patch.editorDocumentSnapshots
   }
 
-  const localUpdate = () => {
+  const localUpdate = (apiProject?: Project | null) => {
+    if (apiProject) {
+      const local = readLocalProjects()
+      safeWriteLocalProjects([apiProject, ...local.filter((p) => p.id !== apiProject.id)])
+      emitProjectsChanged()
+      return apiProject
+    }
     const local = readLocalProjects()
     const idx = local.findIndex((p) => p.id === id)
     if (idx < 0) return null
@@ -253,8 +400,8 @@ export async function updateProject(
       ...(patch.sections !== undefined && isValidSectionsList(patch.sections)
         ? { sections: patch.sections }
         : {}),
-      ...(patch.savedCitations !== undefined && isValidSavedCitationsList(patch.savedCitations)
-        ? { savedCitations: patch.savedCitations }
+      ...(patch.savedCitations !== undefined
+        ? { savedCitations: normalizeSavedCitationsForPatch(patch.savedCitations) }
         : {}),
       ...(patch.thesisCover !== undefined && typeof patch.thesisCover === 'object'
         ? { thesisCover: patch.thesisCover as Project['thesisCover'] }
@@ -275,22 +422,34 @@ export async function updateProject(
     }
     const next = [...local]
     next[idx] = updated
-    writeLocalProjects(next)
+    safeWriteLocalProjects(next)
     emitProjectsChanged()
     return updated
+  }
+
+  if (Object.keys(payload).length === 0) {
+    return readLocalProjects().find((p) => p.id === id) ?? null
   }
 
   try {
     const data = await pbmFetch<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
+      timeoutMs: patchTimeoutMs(payload),
     })
-    if (!isValidProject(data.project)) return localUpdate()
-    const local = readLocalProjects()
-    writeLocalProjects([data.project, ...local.filter((p) => p.id !== data.project.id)])
-    emitProjectsChanged()
-    return data.project
-  } catch {
+    const fallback = readLocalProjects().find((p) => p.id === id) ?? null
+    const merged = mergeProjectFromApi(data.project, fallback)
+    if (merged) {
+      const local = readLocalProjects()
+      safeWriteLocalProjects([merged, ...local.filter((p) => p.id !== merged.id)])
+      emitProjectsChanged()
+      return merged
+    }
+    return localUpdate(mergeProjectFromApi(data.project, fallback))
+  } catch (err) {
+    if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+      throw err
+    }
     return localUpdate()
   }
 }
@@ -306,7 +465,7 @@ export async function deleteProject(id: string): Promise<boolean> {
   const local = readLocalProjects()
   const before = local.length
   const next = local.filter((p) => p.id !== id)
-  writeLocalProjects(next)
+  safeWriteLocalProjects(next)
   emitProjectsChanged()
   return deletedRemotely || before !== next.length
 }

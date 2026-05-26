@@ -20,9 +20,20 @@ from .models import Project, ProjectAsset
 _WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 _KROKI_URL = "https://kroki.io"
 _MAX_BYTES = 10 * 1024 * 1024  # 10 MB
+_MIN_WIDTH_PX = 400
 _ALLOWED_WIKI_MIME = frozenset(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"])
 _MIME_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 _UA = "WordyApp/1.0 (academic writing tool)"
+
+_LICENSE_ALLOW_KEYWORDS = ("cc", "pd", "public domain")
+
+
+def _license_is_allowed(license_str: str) -> bool:
+    """Return True if the license is CC, PD, Public Domain, or unknown (fail-open)."""
+    if not license_str:
+        return True  # fail-open: unknown license accepted
+    lower = license_str.lower()
+    return any(kw in lower for kw in _LICENSE_ALLOW_KEYWORDS)
 
 
 def _pick_wikimedia_image(pages: dict) -> tuple[str, str, str] | None:
@@ -36,10 +47,22 @@ def _pick_wikimedia_image(pages: dict) -> tuple[str, str, str] | None:
             continue
         if (info.get("size") or 0) > _MAX_BYTES:
             continue
+        width = info.get("width") or 0
+        if width < _MIN_WIDTH_PX:
+            continue
+        extmeta = info.get("extmetadata") or {}
+        license_str = (extmeta.get("LicenseShortName") or {}).get("value", "")
+        if not _license_is_allowed(license_str):
+            continue
         image_url = info.get("url")
         if not image_url:
             continue
-        return image_url, mime, page.get("title", "imagen")
+        artist = (extmeta.get("Artist") or {}).get("value", "").strip()
+        title = page.get("title", "imagen")
+        attribution = f"{title} ({artist})" if artist else title
+        if license_str:
+            attribution = f"{attribution} ({license_str})"
+        return image_url, mime, attribution
     return None
 
 
@@ -61,12 +84,12 @@ def _wikimedia_search(query: str) -> tuple[str, str, str] | None:
         seen.add(key)
         params = (
             f"action=query&generator=search&gsrsearch={quote_plus(variant)}"
-            f"&gsrnamespace=6&prop=imageinfo&iiprop=url|mime|size&gsrlimit=12&format=json"
+            f"&gsrnamespace=6&prop=imageinfo&iiprop=url|mime|size|extmetadata&gsrlimit=20&format=json"
         )
         api_url = f"{_WIKIMEDIA_API}?{params}"
         req = Request(api_url, headers={"User-Agent": _UA})
         try:
-            with urlopen(req, timeout=18) as resp:
+            with urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="replace"))
         except (HTTPError, URLError, json.JSONDecodeError, OSError):
             continue
@@ -89,11 +112,11 @@ def find_web_image(project: Project, query: str, alt: str) -> dict:
     picked = _wikimedia_search(query)
     if not picked:
         return {"error": "No se encontró imagen adecuada en Wikimedia Commons para esa búsqueda"}
-    image_url, image_mime, image_title = picked
+    image_url, image_mime, image_attribution = picked
 
     try:
         img_req = Request(image_url, headers={"User-Agent": _UA})
-        with urlopen(img_req, timeout=20) as resp:
+        with urlopen(img_req, timeout=12) as resp:
             image_bytes = resp.read()
     except (HTTPError, URLError, OSError):
         return {"error": "No se pudo descargar la imagen desde Wikimedia"}
@@ -103,7 +126,7 @@ def find_web_image(project: Project, query: str, alt: str) -> dict:
 
     ext = _MIME_EXT.get(image_mime, "jpg")
     filename = f"wikimedia_{uuid.uuid4().hex[:8]}.{ext}"
-    attribution = f"Fuente: Wikimedia Commons — {image_title}"
+    attribution = image_attribution
     full_alt = f"{alt} ({attribution})"[:300]
 
     asset = ProjectAsset(
@@ -138,7 +161,7 @@ def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
         method="POST",
     )
     try:
-        with urlopen(req, timeout=30) as resp:
+        with urlopen(req, timeout=20) as resp:
             svg_bytes = resp.read()
     except (HTTPError, URLError, OSError) as e:
         return {"error": f"No se pudo renderizar el diagrama con Kroki: {e}"}
