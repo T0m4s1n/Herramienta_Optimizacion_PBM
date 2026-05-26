@@ -1,5 +1,5 @@
 /**
- * Resaltado DOM de coincidencias de búsqueda (amarillo / naranja activo).
+ * DOM highlight for search matches (yellow / active orange).
  */
 import type { EditorSearchMatch } from '@/lib/editor/editorSearchTypes'
 
@@ -11,7 +11,7 @@ function editorHost(): HTMLElement | null {
   return el instanceof HTMLElement ? el : null
 }
 
-/** Quita marcas previas sin romper el árbol de forma agresiva. */
+/** Removes prior marks without aggressively breaking the tree. */
 export function clearSearchHighlights(): void {
   const host = editorHost()
   if (!host) return

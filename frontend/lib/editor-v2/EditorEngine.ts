@@ -1,5 +1,5 @@
 /**
- * Contrato estable para intercambiar el motor de edición (SuperDoc hoy, otro mañana).
+ * Stable contract for swapping the editing engine (SuperDoc today, another tomorrow).
  */
 export type EditorEngineSnapshot = {
   json: Record<string, unknown>

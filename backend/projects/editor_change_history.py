@@ -1,4 +1,4 @@
-"""Normalización del historial de cambios del editor (JSON en Project)."""
+"""Normalize editor change history (JSON on Project)."""
 from __future__ import annotations
 
 import uuid

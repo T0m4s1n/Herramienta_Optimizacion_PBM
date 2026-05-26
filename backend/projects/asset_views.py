@@ -1,24 +1,23 @@
 """
-Vistas REST para `ProjectAsset` — archivos (típicamente imágenes) embebidos
-en documentos del editor.
+REST views for `ProjectAsset` — files (typically images) embedded
+in editor documents.
 
 Endpoints:
-    POST   /api/projects/<uuid:id>/assets         multipart, sube imagen y devuelve URL
-    GET    /api/projects/<uuid:id>/assets         lista los assets del proyecto
-    DELETE /api/projects/<uuid:id>/assets/<uuid>  borra el asset (file en R2 vía signal)
-    GET    /api/projects/<uuid:id>/assets/<uuid>/raw   redirige a URL firmada fresca
-           ?inline=1                                   devuelve bytes (CORS: display/export/HEAD de SuperDoc)
+    POST   /api/projects/<uuid:id>/assets         multipart upload, returns URL
+    GET    /api/projects/<uuid:id>/assets         list project assets
+    DELETE /api/projects/<uuid:id>/assets/<uuid>  delete asset (R2 file via signal)
+    GET    /api/projects/<uuid:id>/assets/<uuid>/raw   redirect to fresh signed URL
+           ?inline=1                                   return bytes (CORS: SuperDoc display/export/HEAD)
 
-Diseño del endpoint `/raw`:
-    El frontend inserta en el HTML del editor un `<img src=".../assets/<id>/raw">`,
-    NO la URL firmada directa de R2. Cada vez que el navegador carga la imagen,
-    el backend devuelve un 302 a una URL firmada nueva. Así las URLs en el
-    documento nunca expiran, aunque el bucket use firma con TTL corto.
+`/raw` endpoint design:
+    The frontend inserts `<img src=".../assets/<id>/raw">` in editor HTML,
+    NOT the direct signed R2 URL. Each browser load gets a new 302 to a fresh
+    signed URL so document URLs never expire with short bucket TTL.
 
-    `/raw` no requiere Bearer token: el UUID v4 del asset es prácticamente
-    impredecible (122 bits de entropía) y el endpoint solo expone la imagen
-    si el `asset_id` y `project_id` ya son conocidos. Mismo patrón que usan
-    Notion, Linear, Substack para imágenes embebidas.
+    `/raw` needs no Bearer token: the v4 asset UUID is practically
+    unguessable (~122 bits entropy) and the endpoint only serves the image
+    when `asset_id` and `project_id` are already known. Same pattern as
+    Notion, Linear, Substack for embedded images.
 """
 
 from __future__ import annotations
@@ -36,15 +35,14 @@ from .api_utils import error_response, get_project_for_user
 from .models import Project, ProjectAsset
 
 
-# MIME types aceptados para upload. Mantén la lista pequeña: los formatos de
-# imagen estándar de la web (sin TIFF, BMP, HEIC que muchos browsers no
-# renderizan bien). SVG va deshabilitado por defecto porque puede contener
-# scripts (riesgo XSS si se sirve inline).
+# Accepted MIME types for upload. Keep the list small: standard web image
+# formats (no TIFF, BMP, HEIC that many browsers render poorly). SVG is
+# disabled by default because it may contain scripts (XSS risk if served inline).
 _ALLOWED_IMAGE_MIME = frozenset(
     [
         "image/png",
         "image/jpeg",
-        "image/jpg",  # alias no estándar que algunos browsers envían
+        "image/jpg",  # non-standard alias some browsers send
         "image/webp",
         "image/gif",
     ]
@@ -53,7 +51,7 @@ _MAX_ASSET_BYTES = 10 * 1024 * 1024  # 10 MB
 
 
 def _serialize_asset(asset: ProjectAsset, request) -> dict:
-    """Serializa un asset al formato que consume el frontend."""
+    """Serialize an asset for the frontend."""
     proxy_path = f"/api/projects/{asset.project_id}/assets/{asset.id}/raw"
     proxy_url = request.build_absolute_uri(proxy_path) if request is not None else proxy_path
     return {
@@ -66,14 +64,14 @@ def _serialize_asset(asset: ProjectAsset, request) -> dict:
         "height": asset.height,
         "altText": asset.alt_text,
         "createdAt": asset.created_at.isoformat() if asset.created_at else None,
-        # `url` apunta al endpoint /raw del backend; el frontend lo inserta
-        # directamente como src del <img>. Nunca expira.
+        # `url` points at the backend /raw endpoint; the frontend uses it
+        # directly as the <img> src. Never expires.
         "url": proxy_url,
     }
 
 
 def _coerce_int(value, *, minimum: int = 0, maximum: int | None = None) -> int | None:
-    """Convierte un campo FormData str → int seguro. Retorna None si inválido."""
+    """Safely coerce a FormData str field to int. Returns None if invalid."""
     if value in (None, "", "null"):
         return None
     try:
@@ -89,9 +87,9 @@ def _coerce_int(value, *, minimum: int = 0, maximum: int | None = None) -> int |
 
 class ProjectAssetsListCreateView(APIView):
     """
-    GET  — Lista todos los assets del proyecto del usuario autenticado.
-    POST — Sube un asset nuevo. Multipart con campo `file`. Opcional:
-           `width`, `height`, `alt` (texto alternativo).
+    GET  — List all assets for the authenticated user's project.
+    POST — Upload a new asset. Multipart with `file` field. Optional:
+           `width`, `height`, `alt` (alt text).
     """
 
     permission_classes = [IsAuthenticated, Session2FAVerified]
@@ -172,23 +170,23 @@ class ProjectAssetDeleteView(APIView):
         if not asset:
             return error_response("NOT_FOUND", "Asset not found", status.HTTP_404_NOT_FOUND)
 
-        # El signal `post_delete` se encarga de borrar el archivo físico en R2.
-        # Si fallara la red, la fila ya se borró: cero inconsistencia.
+        # The `post_delete` signal deletes the physical file in R2.
+        # If the network fails, the row is already gone: no inconsistency.
         asset.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ProjectAssetRawView(APIView):
     """
-    Endpoint público (sin auth) que redirige al asset físico.
+    Public endpoint (no auth) that redirects to the physical asset.
 
-    Por qué sin auth: el `asset_id` es UUID v4 (~122 bits de entropía), lo que
-    hace impractical adivinar URLs. Mismo modelo que Notion/Linear para
-    imágenes embebidas: la URL se considera secreta por el UUID.
+    Why no auth: `asset_id` is UUID v4 (~122 bits entropy), making URL
+    guessing impractical. Same model as Notion/Linear for embedded images:
+    the URL is secret by UUID.
 
-    Retorna 302 a una URL firmada fresca de R2 (cuando el storage es S3) o
-    a la URL local de MEDIA cuando es filesystem. Esto desacopla la URL
-    visible en el documento del TTL de las firmas en object storage.
+    Returns 302 to a fresh R2 signed URL (S3 storage) or local MEDIA URL
+    on filesystem. Decouples the document-visible URL from object-storage
+    signature TTL.
     """
 
     permission_classes = [AllowAny]
@@ -204,9 +202,9 @@ class ProjectAssetRawView(APIView):
         if not asset or not asset.file:
             return error_response("NOT_FOUND", "Asset not found", status.HTTP_404_NOT_FOUND)
 
-        # `?inline=1` sirve el binario en la misma respuesta API (con CORS del middleware).
-        # SuperDoc hace `fetch(url)` al exportar DOCX; un 302 a R2 o /media/ suele fallar
-        # por CORS desde el origen del frontend (localhost:3000).
+        # `?inline=1` serves bytes in the API response (with middleware CORS).
+        # SuperDoc `fetch(url)` on DOCX export; 302 to R2 or /media often fails
+        # CORS from the frontend origin (localhost:3000).
         if request.GET.get("inline") == "1":
             mime = (asset.mime_type or "application/octet-stream").split(";")[0].strip()
             try:
@@ -214,17 +212,17 @@ class ProjectAssetRawView(APIView):
             except Exception:
                 return error_response("NOT_FOUND", "Asset file unavailable", status.HTTP_404_NOT_FOUND)
 
-        # `.file.url` genera la URL firmada (S3Storage) o la pública (/media/)
-        # de forma transparente. 302 (temporary) porque la URL firmada cambia
-        # cada vez; el navegador no debería cachear el redirect.
+        # `.file.url` yields signed (S3Storage) or public (/media/) URL transparently.
+        # 302 (temporary) because the signed URL changes each time;
+        # the browser should not cache the redirect.
         try:
             target = asset.file.url
         except Exception:
             return error_response("NOT_FOUND", "Asset URL unavailable", status.HTTP_404_NOT_FOUND)
 
         response = HttpResponseRedirect(target)
-        # Browsers respetan estas pistas para no cachear agresivamente la
-        # respuesta 302 (la URL firmada cambia cada vez).
+        # Browsers honor these hints to avoid aggressively caching the
+        # 302 response (the signed URL changes each time).
         response["Cache-Control"] = "no-store, private, max-age=0"
         response["Pragma"] = "no-cache"
         return response

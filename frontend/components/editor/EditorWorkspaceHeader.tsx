@@ -29,12 +29,21 @@ import { PAPER_SIZES, type PaperSizeId } from '@/lib/editor/paperSizes'
 import { cn } from '@/lib/utils'
 
 const STATUS_LABEL: Record<ProjectStatus, string> = {
-  draft: 'Borrador',
-  review: 'En revisión',
-  ready: 'Listo',
+  draft: 'Draft',
+  review: 'In review',
+  ready: 'Ready',
 }
 
-const MENU_LABELS = ['Archivo', 'Editar', 'Ver', 'Insertar', 'Formato', 'Herramientas', 'Tabla', 'Ayuda'] as const
+const MENU_ITEMS = [
+  { id: 'file', label: 'File' },
+  { id: 'edit', label: 'Edit' },
+  { id: 'view', label: 'View' },
+  { id: 'insert', label: 'Insert' },
+  { id: 'format', label: 'Format' },
+  { id: 'tools', label: 'Tools' },
+  { id: 'table', label: 'Table' },
+  { id: 'help', label: 'Help' },
+] as const
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -47,28 +56,28 @@ type MenuEntry =
 
 const SHORTCUT_GROUPS: { title: string; items: { label: string; keys: string[] }[] }[] = [
   {
-    title: 'Edición',
+    title: 'Editing',
     items: [
-      { label: 'Deshacer', keys: ['Ctrl', 'Z'] },
-      { label: 'Rehacer', keys: ['Ctrl', 'Y'] },
-      { label: 'Negrita', keys: ['Ctrl', 'B'] },
-      { label: 'Cursiva', keys: ['Ctrl', 'I'] },
-      { label: 'Subrayado', keys: ['Ctrl', 'U'] },
-      { label: 'Seleccionar todo', keys: ['Ctrl', 'A'] },
+      { label: 'Undo', keys: ['Ctrl', 'Z'] },
+      { label: 'Redo', keys: ['Ctrl', 'Y'] },
+      { label: 'Bold', keys: ['Ctrl', 'B'] },
+      { label: 'Italic', keys: ['Ctrl', 'I'] },
+      { label: 'Underline', keys: ['Ctrl', 'U'] },
+      { label: 'Select all', keys: ['Ctrl', 'A'] },
     ],
   },
   {
-    title: 'Archivo',
+    title: 'File',
     items: [
-      { label: 'Guardar', keys: ['Ctrl', 'S'] },
-      { label: 'Exportar Word', keys: ['Ctrl', 'Shift', 'E'] },
+      { label: 'Save', keys: ['Ctrl', 'S'] },
+      { label: 'Export Word', keys: ['Ctrl', 'Shift', 'E'] },
     ],
   },
   {
-    title: 'Navegación',
+    title: 'Navigation',
     items: [
-      { label: 'Buscar', keys: ['Ctrl', 'F'] },
-      { label: 'Reemplazar', keys: ['Ctrl', 'H'] },
+      { label: 'Find', keys: ['Ctrl', 'F'] },
+      { label: 'Replace', keys: ['Ctrl', 'H'] },
     ],
   },
 ]
@@ -98,7 +107,7 @@ function KeyboardShortcutsModal({ open, onClose }: { open: boolean; onClose: () 
           className="fixed inset-0 z-[200] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Atajos de teclado"
+          aria-label="Keyboard shortcuts"
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -117,13 +126,13 @@ function KeyboardShortcutsModal({ open, onClose }: { open: boolean; onClose: () 
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Keyboard className="h-4 w-4 text-[#185ABD]" />
-                <h2 className="text-sm font-semibold text-[#0F172A]">Atajos de teclado</h2>
+                <h2 className="text-sm font-semibold text-[#0F172A]">Keyboard shortcuts</h2>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 className="rounded-md p-1 text-[#94A3B8] transition hover:bg-[#F1F5F9] hover:text-[#0F172A]"
-                aria-label="Cerrar"
+                aria-label="Close"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -257,7 +266,7 @@ function ExportDropdown({
     },
     {
       label: 'PDF',
-      sub: 'imprimir',
+      sub: 'print',
       icon: <Printer className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />,
       onClick: () => { setOpen(false); window.print() },
     },
@@ -272,7 +281,7 @@ function ExportDropdown({
           onClick={() => { setOpen(false); onExportWord() }}
           className="hidden rounded-l-md bg-[#185ABD] px-2.5 py-1 text-[10.5px] font-semibold text-white hover:bg-[#124a9c] disabled:opacity-50 sm:inline-flex"
         >
-          {exportState === 'working' ? 'Exportando…' : 'Exportar'}
+          {exportState === 'working' ? 'Exporting…' : 'Export'}
         </button>
         <button
           type="button"
@@ -282,7 +291,7 @@ function ExportDropdown({
             'hidden items-center justify-center rounded-r-md border-l border-white/20 bg-[#185ABD] px-1.5 py-1 text-white hover:bg-[#124a9c] disabled:opacity-50 sm:inline-flex',
             open && 'bg-[#124a9c]'
           )}
-          aria-label="Opciones de exportación"
+          aria-label="Export options"
         >
           <ChevronDown className="h-3 w-3" />
         </button>
@@ -298,7 +307,7 @@ function ExportDropdown({
             className="absolute right-0 top-[calc(100%+4px)] z-50 w-[200px] rounded-lg border border-[#E5E7EB] bg-white p-1 shadow-xl"
           >
             <p className="px-2 pt-1.5 pb-1 text-[9.5px] font-bold uppercase tracking-wide text-[#94A3B8]">
-              Formato
+              Format
             </p>
             {items.map((item) => (
               <button
@@ -319,7 +328,7 @@ function ExportDropdown({
               className="flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-xs text-[#334155] transition-colors hover:bg-[#F1F5F9]"
             >
               <Download className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-              <span>Descargar copia local</span>
+              <span>Download local copy</span>
             </button>
           </motion.div>
         )}
@@ -347,7 +356,7 @@ export type EditorWorkspaceHeaderProps = {
   onExportWordLocal: () => void
   onExportMarkdown: () => void
   onExportHtml: () => void
-  /** Dentro del bloque sticky unificado (título + menú + cinta). */
+  /** Inside the unified sticky chrome block (title + menu + ribbon). */
   embeddedInChrome?: boolean
 }
 
@@ -420,59 +429,59 @@ export function EditorWorkspaceHeader({
     return () => document.removeEventListener('pointerdown', onPD, true)
   }, [designOpen])
 
-  const templateName = WORD_TEMPLATE_CARDS.find((c) => c.id === templateId)?.name ?? 'Plantilla'
+  const templateName = WORD_TEMPLATE_CARDS.find((c) => c.id === templateId)?.name ?? 'Template'
   const paper = PAPER_SIZES[paperSize]
 
   // ── Menu definitions ────────────────────────────────────────────────────────
 
   const menus: Record<string, MenuEntry[]> = {
-    archivo: [
+    file: [
       {
         kind: 'item',
-        label: 'Guardar',
+        label: 'Save',
         shortcut: 'Ctrl+S',
         onClick: () => { setOpenMenu(null); onSave() },
       },
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Exportar Word (.docx)',
+        label: 'Export Word (.docx)',
         shortcut: 'Ctrl+Shift+E',
         onClick: () => { setOpenMenu(null); onExportWord() },
       },
       {
         kind: 'item',
-        label: 'Exportar Markdown (.md)',
+        label: 'Export Markdown (.md)',
         onClick: () => { setOpenMenu(null); onExportMarkdown() },
       },
       {
         kind: 'item',
-        label: 'Exportar HTML (.html)',
+        label: 'Export HTML (.html)',
         onClick: () => { setOpenMenu(null); onExportHtml() },
       },
       {
         kind: 'item',
-        label: 'Exportar PDF',
+        label: 'Export PDF',
         onClick: () => { setOpenMenu(null); window.print() },
       },
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Descargar copia local',
+        label: 'Download local copy',
         onClick: () => { setOpenMenu(null); onExportWordLocal() },
       },
     ],
-    editar: [
+    edit: [
       {
         kind: 'item',
-        label: 'Deshacer',
+        label: 'Undo',
         shortcut: 'Ctrl+Z',
         disabled: !ready || !!cmd.undo?.disabled,
         onClick: () => { execute('undo'); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Rehacer',
+        label: 'Redo',
         shortcut: 'Ctrl+Y',
         disabled: !ready || !!cmd.redo?.disabled,
         onClick: () => { execute('redo'); setOpenMenu(null) },
@@ -480,28 +489,28 @@ export function EditorWorkspaceHeader({
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Buscar',
+        label: 'Find',
         shortcut: 'Ctrl+F',
         onClick: () => { setOpenMenu(null); searchCommands?.openSearch({ focusInput: true }) },
       },
       {
         kind: 'item',
-        label: 'Buscar y reemplazar',
+        label: 'Find and replace',
         shortcut: 'Ctrl+H',
         onClick: () => { setOpenMenu(null); searchCommands?.openSearch({ showReplace: true, focusInput: true }) },
       },
     ],
-    ver: [
+    view: [
       {
         kind: 'item',
-        label: 'Acercar',
+        label: 'Zoom in',
         shortcut: '+',
         disabled: !ready,
         onClick: () => { execute('zoom', Math.min(200, zoomVal + 10)); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Alejar',
+        label: 'Zoom out',
         shortcut: '−',
         disabled: !ready,
         onClick: () => { execute('zoom', Math.max(50, zoomVal - 10)); setOpenMenu(null) },
@@ -515,27 +524,27 @@ export function EditorWorkspaceHeader({
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Marcas de formato',
+        label: 'Formatting marks',
         active: !!cmd['formatting-marks']?.active,
         disabled: !ready || !!cmd['formatting-marks']?.disabled,
         onClick: () => { execute('formatting-marks'); setOpenMenu(null) },
       },
     ],
-    insertar: [
+    insert: [
       {
         kind: 'item',
-        label: 'Imagen',
+        label: 'Image',
         disabled: !ready || !!cmd.image?.disabled,
         onClick: () => { execute('image'); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Enlace',
+        label: 'Link',
         disabled: !ready || !!cmd.link?.disabled,
         onClick: () => {
           setOpenMenu(null)
           if (typeof window !== 'undefined') {
-            const href = window.prompt('URL del enlace', 'https://')
+            const href = window.prompt('Link URL', 'https://')
             if (href !== null) {
               const t = href.trim()
               execute('link', { href: t.length ? t : null })
@@ -546,15 +555,15 @@ export function EditorWorkspaceHeader({
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Tabla (3×3)',
+        label: 'Table (3×3)',
         disabled: !ready || !!cmd['table-insert']?.disabled,
         onClick: () => { execute('table-insert', { rows: 3, cols: 3 }); setOpenMenu(null) },
       },
     ],
-    formato: [
+    format: [
       {
         kind: 'item',
-        label: 'Negrita',
+        label: 'Bold',
         shortcut: 'Ctrl+B',
         active: !!cmd.bold?.active,
         disabled: !ready || !!cmd.bold?.disabled,
@@ -562,7 +571,7 @@ export function EditorWorkspaceHeader({
       },
       {
         kind: 'item',
-        label: 'Cursiva',
+        label: 'Italic',
         shortcut: 'Ctrl+I',
         active: !!cmd.italic?.active,
         disabled: !ready || !!cmd.italic?.disabled,
@@ -570,7 +579,7 @@ export function EditorWorkspaceHeader({
       },
       {
         kind: 'item',
-        label: 'Subrayado',
+        label: 'Underline',
         shortcut: 'Ctrl+U',
         active: !!cmd.underline?.active,
         disabled: !ready || !!cmd.underline?.disabled,
@@ -578,7 +587,7 @@ export function EditorWorkspaceHeader({
       },
       {
         kind: 'item',
-        label: 'Tachado',
+        label: 'Strikethrough',
         active: !!cmd.strikethrough?.active,
         disabled: !ready || !!cmd.strikethrough?.disabled,
         onClick: () => { execute('strikethrough'); setOpenMenu(null) },
@@ -586,88 +595,88 @@ export function EditorWorkspaceHeader({
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Borrar formato',
+        label: 'Clear formatting',
         disabled: !ready || !!cmd['clear-formatting']?.disabled,
         onClick: () => { execute('clear-formatting'); setOpenMenu(null) },
       },
     ],
-    herramientas: [
+    tools: [
       {
         kind: 'item',
-        label: 'Buscar y reemplazar',
+        label: 'Find and replace',
         shortcut: 'Ctrl+H',
         onClick: () => { setOpenMenu(null); searchCommands?.openSearch({ showReplace: true, focusInput: true }) },
       },
     ],
-    tabla: [
+    table: [
       {
         kind: 'item',
-        label: 'Insertar tabla (3×3)',
+        label: 'Insert table (3×3)',
         disabled: !ready || !!cmd['table-insert']?.disabled,
         onClick: () => { execute('table-insert', { rows: 3, cols: 3 }); setOpenMenu(null) },
       },
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Fila arriba',
+        label: 'Row above',
         disabled: !ready || !!cmd['table-add-row-before']?.disabled,
         onClick: () => { execute('table-add-row-before'); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Fila abajo',
+        label: 'Row below',
         disabled: !ready || !!cmd['table-add-row-after']?.disabled,
         onClick: () => { execute('table-add-row-after'); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Columna izquierda',
+        label: 'Column left',
         disabled: !ready || !!cmd['table-add-column-before']?.disabled,
         onClick: () => { execute('table-add-column-before'); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Columna derecha',
+        label: 'Column right',
         disabled: !ready || !!cmd['table-add-column-after']?.disabled,
         onClick: () => { execute('table-add-column-after'); setOpenMenu(null) },
       },
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Eliminar fila',
+        label: 'Delete row',
         disabled: !ready || !!cmd['table-delete-row']?.disabled,
         onClick: () => { execute('table-delete-row'); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Eliminar columna',
+        label: 'Delete column',
         disabled: !ready || !!cmd['table-delete-column']?.disabled,
         onClick: () => { execute('table-delete-column'); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Eliminar tabla',
+        label: 'Delete table',
         disabled: !ready || !!cmd['table-delete']?.disabled,
         onClick: () => { execute('table-delete'); setOpenMenu(null) },
       },
       { kind: 'sep' },
       {
         kind: 'item',
-        label: 'Combinar celdas',
+        label: 'Merge cells',
         disabled: !ready || !!cmd['table-merge-cells']?.disabled,
         onClick: () => { execute('table-merge-cells'); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Dividir celda',
+        label: 'Split cell',
         disabled: !ready || !!cmd['table-split-cell']?.disabled,
         onClick: () => { execute('table-split-cell'); setOpenMenu(null) },
       },
     ],
-    ayuda: [
+    help: [
       {
         kind: 'item',
-        label: 'Atajos de teclado',
+        label: 'Keyboard shortcuts',
         shortcut: '?',
         onClick: () => { setOpenMenu(null); setShortcutsOpen(true) },
       },
@@ -690,7 +699,7 @@ export function EditorWorkspaceHeader({
         <Link
           href="/proyectos"
           className="rounded-md p-1.5 text-[#475569] transition hover:bg-[#F1F5F9] hover:text-[#0F172A]"
-          title="Volver a proyectos"
+          title="Back to projects"
         >
           <ChevronLeft className="h-4 w-4" />
         </Link>
@@ -699,7 +708,7 @@ export function EditorWorkspaceHeader({
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
           onBlur={onNameBlur}
-          placeholder="Nombre del proyecto"
+          placeholder="Project name"
           className="min-w-0 flex-1 truncate border-0 bg-transparent text-sm font-semibold text-[#0F172A] outline-none placeholder:text-[#94A3B8] sm:text-[15px]"
         />
 
@@ -746,7 +755,7 @@ export function EditorWorkspaceHeader({
             )}
           >
             <Columns2 className="h-3 w-3" />
-            <span className="hidden sm:inline">Diseño</span>
+            <span className="hidden sm:inline">Layout</span>
             <ChevronDown className="h-3 w-3" />
           </button>
           <AnimatePresence>
@@ -758,11 +767,11 @@ export function EditorWorkspaceHeader({
                 className="absolute right-0 top-[calc(100%+4px)] z-50 w-[240px] rounded-lg border border-[#E5E7EB] bg-white p-3 shadow-xl"
               >
                 <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
-                  Tamaño de página
+                  Page size
                 </p>
                 <p className="text-xs text-[#334155]">{paper.label}</p>
                 <p className="mt-3 mb-1.5 text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
-                  Zoom actual
+                  Current zoom
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -803,37 +812,37 @@ export function EditorWorkspaceHeader({
           {saveState === 'saving' && (
             <span className="flex items-center gap-1 text-[10.5px] text-[#64748B]">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Guardando…
+              Saving…
             </span>
           )}
           {saveState === 'saved' && (
             <span className="flex items-center gap-1 text-[10.5px] font-semibold text-emerald-700">
               <Check className="h-3.5 w-3.5" />
-              Listo
+              Saved
             </span>
           )}
           {saveState === 'error' && (
             <div className="flex items-center gap-1.5">
               <span className="hidden text-[10.5px] font-semibold text-red-600 sm:inline" title={saveErrorMessage ?? ''}>
-                Error al guardar
+                Save failed
               </span>
               <button
                 type="button"
                 onClick={onRetrySave}
-                title="Reintentar guardar"
+                title="Retry save"
                 className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 hover:bg-red-100"
               >
                 <RefreshCw className="h-2.5 w-2.5" />
-                Reintentar
+                Retry
               </button>
               <button
                 type="button"
                 onClick={onExportWordLocal}
-                title="Descargar copia local del documento"
+                title="Download local copy of the document"
                 className="flex items-center gap-1 rounded border border-[#E2E8F0] bg-white px-1.5 py-0.5 text-[10px] text-[#64748B] hover:bg-[#F8FAFC]"
               >
                 <Download className="h-2.5 w-2.5" />
-                Descargar
+                Download
               </button>
             </div>
           )}
@@ -848,18 +857,17 @@ export function EditorWorkspaceHeader({
         </div>
         </div>
 
-        {/* Menú Archivo…Ayuda en fila propia (alineado con la cinta de formato). */}
+        {/* File…Help menu row (aligned with the format ribbon). */}
         <div
           ref={menubarRef}
           data-menubar-root
           className="hidden min-h-[34px] w-full items-center gap-0 border-t border-[#E8ECF0] bg-[#FAFBFC] px-2 sm:px-3 xl:flex"
         >
-          {MENU_LABELS.map((label, index) => {
-            const alignRight = index >= MENU_LABELS.length - 3
-            const menuId = label.toLowerCase()
+          {MENU_ITEMS.map(({ id: menuId, label }, index) => {
+            const alignRight = index >= MENU_ITEMS.length - 3
             const entries = menus[menuId] ?? []
             return (
-              <div key={label} className="relative">
+              <div key={menuId} className="relative">
                 <button
                   type="button"
                   onClick={() => setOpenMenu((cur) => (cur === menuId ? null : menuId))}
@@ -887,7 +895,7 @@ export function EditorWorkspaceHeader({
                       {entries.length > 0 ? (
                         <MenuPanel entries={entries} />
                       ) : (
-                        <p className="px-2 py-1.5 text-[10px] text-[#94A3B8]">Próximamente</p>
+                        <p className="px-2 py-1.5 text-[10px] text-[#94A3B8]">Coming soon</p>
                       )}
                     </motion.div>
                   )}

@@ -113,7 +113,7 @@ function EditorSelectionAIToolbarView({
       <div
         data-wordy-selection-toolbar
         role="toolbar"
-        aria-label="Acciones de IA sobre la selección"
+        aria-label="AI actions on selection"
         className={cn(
           'pointer-events-auto fixed z-[121] flex flex-col items-center',
           anchorBelow ? '-translate-x-1/2' : '-translate-x-1/2 -translate-y-full'

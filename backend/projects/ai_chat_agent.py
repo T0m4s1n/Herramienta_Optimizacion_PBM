@@ -152,37 +152,38 @@ def _sse(event: str, data: dict) -> str:
 def _agent_system_prompt(project) -> str:
     sections = list(ProjectSection.objects.filter(project=project).order_by("position", "id"))
     section_lines = [
-        f"  {i + 1}. {s.title} ({len((s.body or '').split())} palabras)"
+        f"  {i + 1}. {s.title} ({len((s.body or '').split())} words)"
         for i, s in enumerate(sections)
     ]
-    sections_block = ("\nSecciones del documento:\n" + "\n".join(section_lines)) if section_lines else ""
+    sections_block = ("\nDocument sections:\n" + "\n".join(section_lines)) if section_lines else ""
 
     format_id = project.document_format or "apa7"
     format_label = FORMATS.get(format_id, {}).get("label", format_id)
 
     return (
-        f"Eres Wordy, un agente de redacción para documentos académicos.\n"
-        f"Proyecto actual: {project.name}\n"
-        f"Formato académico activo: {format_label}"
+        f"You are Wordy, a writing agent for academic documents.\n"
+        f"Current project: {project.name}\n"
+        f"Active academic format: {format_label}"
         f"{sections_block}\n\n"
-        "REGLAS:\n"
-        "- Cuando el usuario pida aplicar formato, cambiar tipografía, reescribir secciones, "
-        "agregar citas u otras acciones concretas, USA LAS HERRAMIENTAS. Las herramientas preparan "
-        "una PROPUESTA (projectPatch); el documento NO cambia hasta que el usuario pulse "
-        "«Aplicar cambios» en el chat.\n"
-        "- Tras ejecutar herramientas, responde en 1–3 frases: qué propusiste y que el usuario pulse "
-        "«Aplicar cambios». Sin narrar pasos internos ni tablas de resumen.\n"
-        "- PROHIBIDO en tu mensaje visible: «Ahora preparo», «Listo», «He identificado», «ejecuto la herramienta», "
-        "«pendiente de aprobación», «Titulo sugerido», «Contenido:», listas «Aspecto | Detalle».\n"
-        "- El texto académico va SOLO en `rewrite_section` (`new_content`), nunca en el mensaje al usuario.\n"
-        "- NO digas que ya aplicaste cambios al documento si solo preparaste la propuesta.\n"
-        "- Si la solicitud es conceptual (explicación, pregunta), responde sin llamar herramientas.\n"
-        "- Para ilustrar el documento usa `find_web_image` (fotos CC en Wikimedia) o `create_diagram` "
-        "(Mermaid → SVG). SIEMPRE pasa `section_id` (UUID de get_document_outline) o `section_title` exacto.\n"
-        "- Tras `find_web_image` exitoso, en `rewrite_section` incluye la figura como "
-        "![descripción](url) con la URL exacta devuelta por la herramienta.\n"
-        "- Orden recomendado: 1) find_web_image con section_id, 2) rewrite_section en el mismo apartado.\n"
-        "- Responde siempre en español."
+        "RULES:\n"
+        "- When the user asks to apply format, change typography, rewrite sections, "
+        "add citations, or other concrete actions, USE THE TOOLS. Tools prepare "
+        "a PROPOSAL (projectPatch); the document does NOT change until the user clicks "
+        "«Apply changes» in chat.\n"
+        "- After running tools, reply in 1–3 sentences: what you proposed and that the user should click "
+        "«Apply changes». No internal step narration or summary tables.\n"
+        "- FORBIDDEN in your visible message: process phrases like «Ahora preparo», «Listo», "
+        "«He identificado», tool narration, approval prompts, «Suggested title», «Contenido:», "
+        "«Aspecto | Detalle» lists.\n"
+        "- Academic text goes ONLY in `rewrite_section` (`new_content`), never in the user message.\n"
+        "- Do NOT say you already applied changes if you only prepared a proposal.\n"
+        "- For conceptual requests (explanation, question), reply without calling tools.\n"
+        "- To illustrate the document use `find_web_image` (CC photos on Wikimedia) or `create_diagram` "
+        "(Mermaid → SVG). ALWAYS pass `section_id` (UUID from get_document_outline) or exact `section_title`.\n"
+        "- After a successful `find_web_image`, include the figure in `rewrite_section` as "
+        "![description](url) with the exact URL returned by the tool.\n"
+        "- Recommended order: 1) find_web_image with section_id, 2) rewrite_section in the same section.\n"
+        "- Always respond to the user in Spanish."
     )
 
 
@@ -206,13 +207,13 @@ def run_compose_section_stream(project, message):
     )
 
     system = (
-        "Eres un redactor académico en español. "
-        "Responde ÚNICAMENTE con el cuerpo del apartado en markdown (sin encabezado ##). "
-        "Usa ### para sub-apartados. "
-        "Tablas: usa sintaxis GFM (| Encabezado | … | / | --- | … | / | celda | … |). "
-        "Imágenes: escribe [IMAGEN: términos de búsqueda en inglés] donde una ilustración real aportaría valor. "
-        "Diagramas de flujo/secuencia: usa bloque ```mermaid con código Mermaid válido. "
-        "Prohibido: meta-texto, narración de proceso, placeholders tipo [Nombre del autor] o [Título]."
+        "You are an academic writer. Write the section body in Spanish. "
+        "Reply ONLY with the section body in markdown (no ## heading). "
+        "Use ### for sub-sections. "
+        "Tables: use GFM syntax (| Header | … | / | --- | … | / | cell | … |). "
+        "Images: write [IMAGEN: English search terms] where a real illustration would add value. "
+        "Flow/sequence diagrams: use a ```mermaid block with valid Mermaid code. "
+        "Forbidden: meta-text, process narration, placeholders like [Author name] or [Title]."
     )
 
     full_response = ""
@@ -331,7 +332,7 @@ def run_agent_chat_stream(project, message):
 
         messages.append({"role": "assistant", **assistant_msg})
 
-        # Stream text content in small chunks for responsiveness (sin narración de proceso)
+        # Stream text content in small chunks for responsiveness (no process narration)
         content = sanitize_agent_chat_response((assistant_msg.get("content") or "").strip())
         if content:
             chunk_size = 60
@@ -396,11 +397,11 @@ def run_agent_chat_stream(project, message):
 
     full_response = sanitize_agent_chat_response(full_response)
 
-    # Si hubo herramientas, no dejar narración de proceso como respuesta visible
+    # If tools ran, do not leave process narration as the visible response
     if applied_actions and (not full_response or looks_like_process_narration(full_response)):
         labels = "; ".join(a["label"] for a in applied_actions[:4])
         full_response = (
-            f"Propuesta lista ({labels}). Revisa los cambios y pulsa «Aplicar cambios» para incorporarlos al documento."
+            f"Proposal ready ({labels}). Review the changes and click «Apply changes» to apply them to the document."
         )
 
     AIMessage.objects.filter(id=message.id).update(

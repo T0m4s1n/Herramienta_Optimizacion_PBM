@@ -2,7 +2,7 @@ import { DEFAULT_PAGE_NUMBERS, type PageNumbersConfig } from '@/lib/editor/pageN
 
 const POSITIONS = new Set(['top-right', 'top-center', 'bottom-center', 'bottom-right'])
 
-/** Deriva config de numeración desde documentFormat + overrides del proyecto. */
+/** Derives numbering config from documentFormat + project overrides. */
 export function resolvePageNumbersConfig(
   formatId: string,
   overrides?: Record<string, unknown>,

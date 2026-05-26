@@ -1,4 +1,4 @@
-/** Marca el editor para resaltado nativo (sin tocar clases internas de SuperDoc). */
+/** Marks the editor for native highlighting (without touching SuperDoc internal classes). */
 export function enableSuperdocNativeSelection(root?: ParentNode | null): void {
   const host = root ?? document.querySelector('.editor-superdoc-editor-host')
   if (!host) return

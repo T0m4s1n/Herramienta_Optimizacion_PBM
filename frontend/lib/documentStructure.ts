@@ -7,7 +7,7 @@ export function newSectionId(): string {
  return `sec_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
 }
 
-/** Títulos de apartados por plantilla , orden fijo. Incluye plantillas de prueba temporales. */
+/** Section titles per template, fixed order. Includes temporary test templates. */
 export const TEMPLATE_SECTION_TITLES: Record<ProjectTemplateId, string[]> = {
  blank: ['Contenido principal'],
  report: ['Resumen', 'Introducción', 'Análisis', 'Conclusiones'],
@@ -30,7 +30,7 @@ export const TEMPLATE_SECTION_TITLES: Record<ProjectTemplateId, string[]> = {
  carta: ['Encabezado', 'Destinatario y fecha', 'Cuerpo', 'Despedida y firma'],
 }
 
-/** Valores iniciales del formulario «Estructura» al crear un proyecto (antes de generar). */
+/** Initial values for the Structure form when creating a project (before generation). */
 export type PlannedSectionSeed = {
  title: string
  minParagraphs: number
@@ -71,8 +71,8 @@ function defaultMinParagraphsForPlannedSection(title: string, template: ProjectT
 }
 
 /**
- * Secciones sugeridas para la preferencia de IA al crear un proyecto: mismos títulos que
- * los apartados del documento (`buildSectionsFromTemplate`), con mínimos de párrafos por heurística.
+ * Suggested sections for AI preference when creating a project: same titles as
+ * document sections (`buildSectionsFromTemplate`), with paragraph minimums by heuristic.
  */
 export function getPlannedSectionSeedsForTemplate(template: ProjectTemplateId): PlannedSectionSeed[] {
  const titles = TEMPLATE_SECTION_TITLES[template] ?? TEMPLATE_SECTION_TITLES.blank
@@ -102,7 +102,7 @@ export function buildSectionsFromTitles(titles: string[]): ProjectSection[] {
  }))
 }
 
-/** Semillas para el formulario a partir de filas guardadas en una plantilla de usuario. */
+/** Seeds for the form from rows saved in a user template. */
 export function getPlannedSectionSeedsFromRows(
  rows: { title: string; minParagraphs: number }[]
 ): PlannedSectionSeed[] {
@@ -114,7 +114,7 @@ export function getPlannedSectionSeedsFromRows(
   .filter((r) => r.title.length > 0)
 }
 
-/** Serializa apartados a markdown (compatibilidad con `content`). */
+/** Serializes sections to markdown (compatibility with `content`). */
 export function sectionsToMarkdown(sections: ProjectSection[], documentTitle?: string): string {
  const head = documentTitle?.trim() ? `# ${documentTitle.trim()}\n\n` : ''
  const body = sections
@@ -127,10 +127,10 @@ export function sectionsToMarkdown(sections: ProjectSection[], documentTitle?: s
  return head + body
 }
 
-/** Migra `content` legacy a apartados si no hay `sections`. */
+/** Migrates legacy `content` to sections when `sections` is missing. */
 export function migrateMarkdownToSections(content: string, fallbackTitle: string): ProjectSection[] {
  const t = content.trim()
- if (!t) return [{ id: newSectionId(), title: fallbackTitle.trim() || 'Documento', body: '' }]
+ if (!t) return [{ id: newSectionId(), title: fallbackTitle.trim() || 'Document', body: '' }]
 
  const lines = t.split('\n')
  let docTitle: string | null = null
@@ -147,7 +147,7 @@ export function migrateMarkdownToSections(content: string, fallbackTitle: string
  for (; i < lines.length; i++) {
   const line = lines[i]
   if (line.startsWith('## ')) {
-   chunks.push({ title: line.slice(3).trim() || 'Apartado', body: [] })
+   chunks.push({ title: line.slice(3).trim() || 'Section', body: [] })
   } else if (chunks.length === 0) {
    preamble.push(line)
   } else {

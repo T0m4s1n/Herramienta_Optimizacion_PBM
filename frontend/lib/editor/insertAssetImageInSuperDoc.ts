@@ -55,7 +55,7 @@ function resolveAbsoluteUrl(url: string): string | null {
 }
 
 /**
- * Inserta al final del apartado identificado por título del `##`, no solo por índice.
+ * Inserts at the end of the section identified by `##` title, not only by index.
  */
 export function findSectionInsertPos(
   doc: PmDoc,
@@ -96,7 +96,7 @@ export function findSectionInsertPos(
 }
 
 /**
- * Inserta una imagen de asset del proyecto en el apartado indicado sin remontar el editor.
+ * Inserts a project asset image into the given section without remounting the editor.
  */
 export function insertAssetImageInSuperDoc(
   instance: InstanceType<typeof SuperDoc> | null | undefined,

@@ -27,7 +27,7 @@ export function mediaKeyForAssetUrl(url: string): string {
 }
 
 /**
- * Extrae URLs de imágenes embebidas en markdown de secciones (p. ej. tras prepare o chat IA)
+ * Extracts embedded image URLs from section markdown (e.g. after prepare or AI chat)
  * y construye el mapa que SuperDoc usa en `storage.image.media`.
  */
 export function buildMediaMapFromSectionBodies(

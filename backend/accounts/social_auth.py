@@ -10,7 +10,7 @@ class SocialIdentity:
     email: str
     name: str
     avatar_url: str | None = None
-    """Login de GitHub (@usuario); solo aplica cuando el proveedor es GitHub."""
+    """GitHub login (@username); only applies when the provider is GitHub."""
     github_login: str | None = None
 
 

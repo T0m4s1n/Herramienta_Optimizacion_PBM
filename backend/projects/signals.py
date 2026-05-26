@@ -1,14 +1,13 @@
 """
-Signals de `projects`.
+`projects` signals.
 
-El único caso por ahora: cuando se borra una fila de `ProjectAsset`, también
-queremos borrar el archivo físico en el object storage (R2 / filesystem). Sin
-este signal, los archivos quedarían huérfanos: la DB ya no tiene rastro, pero
-el archivo sigue cobrando espacio en R2.
+Only case for now: when a `ProjectAsset` row is deleted, we also delete the
+physical file in object storage (R2 / filesystem). Without this signal, files
+would be orphaned: the DB has no record, but the file still uses R2 space.
 
-Usamos `post_delete` (no `pre_delete`) para que la fila se borre primero — si
-el borrado del archivo falla por red transitoria, la integridad referencial
-sigue siendo correcta (no queda fila con file inexistente).
+We use `post_delete` (not `pre_delete`) so the row is removed first — if file
+delete fails on a transient network error, referential integrity stays correct
+(no row pointing at a missing file).
 """
 
 from django.db.models.signals import post_delete
@@ -23,7 +22,7 @@ def _delete_project_asset_file(sender, instance: ProjectAsset, **kwargs) -> None
         try:
             instance.file.delete(save=False)
         except Exception:
-            # No re-elevamos: el signal se ejecuta en una transacción post-delete,
-            # un fallo aquí no debe revertir el delete de la fila. El operador
-            # puede correr un GC manual periódico para archivos huérfanos.
+            # Do not re-raise: signal runs in post-delete transaction;
+            # failure here must not roll back the row delete. Operator
+            # can run periodic manual GC for orphan files.
             pass

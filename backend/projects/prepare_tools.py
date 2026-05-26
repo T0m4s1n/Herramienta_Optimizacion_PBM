@@ -1,7 +1,7 @@
-"""Herramientas auxiliares ejecutadas durante el PrepareJob multi-turno.
+"""Helper tools run during the multi-turn PrepareJob.
 
-Cada función recibe el proyecto y argumentos del tool_call y devuelve un dict
-que se serializa como content del mensaje `role:"tool"` hacia el modelo.
+Each function receives the project and tool_call arguments and returns a dict
+serialized as the `role:"tool"` message content back to the model.
 """
 from __future__ import annotations
 
@@ -101,17 +101,17 @@ def _wikimedia_search(query: str) -> tuple[str, str, str] | None:
 
 
 def find_web_image(project: Project, query: str, alt: str) -> dict:
-    """Busca una imagen en Wikimedia Commons, la descarga y crea un ProjectAsset.
+    """Search Wikimedia Commons, download the image, and create a ProjectAsset.
 
-    Devuelve {asset_id, url, attribution} si tuvo éxito, o {error} si falló.
-    La URL devuelta es el proxy estable del backend (/api/projects/.../assets/.../raw).
+    Returns {asset_id, url, attribution} on success, or {error} on failure.
+    The URL is the stable backend proxy (/api/projects/.../assets/.../raw).
     """
     if not query.strip():
-        return {"error": "query vacía"}
+        return {"error": "empty query"}
 
     picked = _wikimedia_search(query)
     if not picked:
-        return {"error": "No se encontró imagen adecuada en Wikimedia Commons para esa búsqueda"}
+        return {"error": "No suitable image found on Wikimedia Commons for that search"}
     image_url, image_mime, image_attribution = picked
 
     try:
@@ -119,10 +119,10 @@ def find_web_image(project: Project, query: str, alt: str) -> dict:
         with urlopen(img_req, timeout=12) as resp:
             image_bytes = resp.read()
     except (HTTPError, URLError, OSError):
-        return {"error": "No se pudo descargar la imagen desde Wikimedia"}
+        return {"error": "Could not download the image from Wikimedia"}
 
     if len(image_bytes) > _MAX_BYTES:
-        return {"error": "Imagen demasiado grande (>10 MB)"}
+        return {"error": "Image too large (>10 MB)"}
 
     ext = _MIME_EXT.get(image_mime, "jpg")
     filename = f"wikimedia_{uuid.uuid4().hex[:8]}.{ext}"
@@ -145,12 +145,12 @@ def find_web_image(project: Project, query: str, alt: str) -> dict:
 
 
 def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
-    """Renderiza código Mermaid a SVG vía Kroki y lo persiste como ProjectAsset.
+    """Render Mermaid source to SVG via Kroki and persist as ProjectAsset.
 
-    Devuelve {asset_id, url} si tuvo éxito, o {error} si falló.
+    Returns {asset_id, url} on success, or {error} on failure.
     """
     if not mermaid_source.strip():
-        return {"error": "mermaid_source vacío"}
+        return {"error": "empty mermaid_source"}
 
     kroki_url = f"{_KROKI_URL}/mermaid/svg"
     encoded = mermaid_source.encode("utf-8")
@@ -164,13 +164,13 @@ def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
         with urlopen(req, timeout=20) as resp:
             svg_bytes = resp.read()
     except (HTTPError, URLError, OSError) as e:
-        return {"error": f"No se pudo renderizar el diagrama con Kroki: {e}"}
+        return {"error": f"Could not render diagram with Kroki: {e}"}
 
     if len(svg_bytes) > _MAX_BYTES:
-        return {"error": "SVG del diagrama demasiado grande (>10 MB)"}
+        return {"error": "Diagram SVG too large (>10 MB)"}
 
     if not svg_bytes.strip().startswith(b"<"):
-        return {"error": "Kroki devolvió una respuesta no SVG"}
+        return {"error": "Kroki returned a non-SVG response"}
 
     filename = f"diagram_{uuid.uuid4().hex[:8]}.svg"
     alt_text = (caption or "Diagrama").strip()[:300]
@@ -191,13 +191,13 @@ def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
 
 
 def add_citation(project: Project, reference: dict) -> dict:
-    """Agrega una cita bibliográfica a Project.saved_citations.
+    """Add a bibliographic citation to Project.saved_citations.
 
-    Devuelve {citation_id} si tuvo éxito. Ignora duplicados (misma APA normalizada).
+    Returns {citation_id} on success. Ignores duplicates (same normalized APA).
     """
     apa = (reference.get("apa") or "").strip()
     if len(apa) < 3:
-        return {"error": "Campo 'apa' vacío o demasiado corto"}
+        return {"error": "Field 'apa' is empty or too short"}
 
     fresh = Project.objects.only("saved_citations").get(pk=project.pk)
     existing: list[dict] = list(fresh.saved_citations) if isinstance(fresh.saved_citations, list) else []
@@ -208,7 +208,7 @@ def add_citation(project: Project, reference: dict) -> dict:
             return {"citation_id": c.get("id", ""), "duplicate": True}
 
     if len(existing) >= 160:
-        return {"error": "Límite de 160 citas alcanzado"}
+        return {"error": "Limit of 160 citations reached"}
 
     cite_id = str(uuid.uuid4())
     new_entry: dict = {

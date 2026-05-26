@@ -14,7 +14,7 @@ export type DocumentStylePreferences = {
 export type GenerationPreferences = {
   extensiveMode: boolean
   plannedSections: PlannedSectionPreference[]
-  /** El usuario completó el paso de estilos antes de la generación con IA. */
+  /** User completed the styles step before AI generation. */
   stylesConfigured: boolean
   documentStyles: DocumentStylePreferences
 }

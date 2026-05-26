@@ -1,8 +1,8 @@
-"""Perfiles de estilo por plantilla y sección (portada de tesis, etc.).
+"""Style profiles per template and section (thesis cover, etc.).
 
-Los estilos se exponen en ``GET /api/templates`` y se aplican al crear un proyecto
-(cuerpo inicial de PORTADA) y en las instrucciones de la IA al preparar el borrador.
-La aplicación visual en SuperDoc ocurre en el frontend vía Document API.
+Exposed on ``GET /api/templates`` and applied when creating a project
+(initial PORTADA body) and in AI instructions when preparing a draft.
+Visual application in SuperDoc happens in the frontend via Document API.
 """
 
 from __future__ import annotations
@@ -30,8 +30,8 @@ def _upper(text: str) -> str:
     return (text or "").strip().upper()
 
 
-# Índice de párrafo (0-based, solo cuerpo bajo ## PORTADA, sin el encabezado de sección)
-# coincide con las líneas sembradas en ``build_thesis_cover_seed``.
+# Paragraph index (0-based, body under ## PORTADA only, not the section heading)
+# matches lines seeded in ``build_thesis_cover_seed``.
 THESIS_COVER_PARAGRAPH_STYLES: list[dict[str, Any]] = [
     {"alignment": "center", "text_transform": "uppercase", "spacing_before_pt": 0},
     {"alignment": "center", "spacing_before_pt": 120},
@@ -49,12 +49,13 @@ THESIS_COVER_PARAGRAPH_STYLES: list[dict[str, Any]] = [
 ]
 
 THESIS_COVER_AI_INSTRUCTIONS = (
-    "Portada de tesis (formato UCC Pasto): Times New Roman 12 pt, todo centrado. "
-    "Título del trabajo en MAYÚSCULAS (usa el nombre del proyecto). "
-    "Dos líneas para nombres de estudiantes en MAYÚSCULAS. "
-    "Línea «Asesor: Nombre Apellido» en mayúsculas/minúsculas normales. "
-    "Bloque institucional en MAYÚSCULAS: universidad, facultad, programa, ciudad, año. "
-    "Usa párrafos separados (no listas). Deja líneas en blanco entre bloques como en la plantilla."
+    "Thesis cover (UCC Pasto format): Times New Roman 12 pt, all centered. "
+    "Work title in ALL CAPS (use project name). "
+    "Two lines for student names in ALL CAPS. "
+    "Line «Asesor: Nombre Apellido» in normal case. "
+    "Institutional block in ALL CAPS: university, faculty, program, city, year. "
+    "Use separate paragraphs (no lists). Blank lines between blocks as in the template. "
+    "Cover text must be in Spanish."
 )
 
 SECTION_STYLE_PROFILES: dict[str, dict[str, dict[str, Any]]] = {
@@ -81,7 +82,8 @@ SECTION_STYLE_PROFILES: dict[str, dict[str, dict[str, Any]]] = {
                 {"alignment": "center", "text_transform": "none", "spacing_before_pt": 0},
             ],
             "aiInstructions": (
-                "Portada de informe: título centrado, autor y fecha. Solo datos del contexto; sin placeholders."
+                "Report cover: centered title, author, and date. Context data only; no placeholders. "
+                "Cover text must be in Spanish."
             ),
             "seed": True,
         },
@@ -127,7 +129,7 @@ def seed_section_body(*, template_id: str, section_title: str, project_name: str
 
 
 def get_template_style_bundle(template_id: str) -> dict[str, Any] | None:
-    """Metadatos serializables para API y frontend."""
+    """Serializable metadata for API and frontend."""
     defaults = DOCUMENT_DEFAULTS.get(template_id)
     by_title = SECTION_STYLE_PROFILES.get(template_id)
     if not defaults and not by_title:

@@ -71,7 +71,7 @@ type ReasoningPayload = {
   effort?: ReasoningEffort
 }
 
-/** Botones rápidos de la barra de selección en el editor (POST …/ai/document-selection). */
+/** Quick actions on the editor selection toolbar (POST …/ai/document-selection). */
 export const DOCUMENT_SELECTION_QUICK_ACTIONS = ['improve', 'shorten', 'expand', 'proofread', 'translate'] as const
 
 export type DocumentSelectionQuickAction = (typeof DOCUMENT_SELECTION_QUICK_ACTIONS)[number]
@@ -80,13 +80,13 @@ export type DocumentSelectionAssistAction = DocumentSelectionQuickAction | 'cust
 
 export type DocumentSelectionAssistContext = {
   sectionTitle: string
-  /** Fragmento de markdown/HTML antes de la selección (recorte). */
+  /** Markdown/HTML fragment before the selection (trimmed). */
   before: string
-  /** Fragmento después de la selección. */
+  /** Fragment after the selection. */
   after: string
   documentName: string
   paperSize?: string
-  /** Idioma objetivo cuando action === 'translate'. */
+  /** Target language when action === 'translate'. */
   targetLanguage?: string
 }
 
@@ -96,15 +96,15 @@ export type DocumentSelectionAssistRequest = {
   blockIndex: number
   selectedText: string
   action: DocumentSelectionAssistAction
-  /** Obligatorio cuando `action === 'custom'`. */
+  /** Required when `action === 'custom'`. */
   customInstruction?: string
   context: DocumentSelectionAssistContext
   timeoutMs?: number
   /**
-   * Selecciona el engine de IA:
+   * Selects the AI engine:
    * - `'replace'` (default): chat completion, sigue instrucciones tipo "mejora esto".
-   * - `'insert'`: FIM (Fill In the Middle), ~30–50% más rápido al primer token. Apto para
-   *   completar texto en un cursor (Ctrl+K sin selección), no para transformar selección existente.
+   * - `'insert'`: FIM (Fill In the Middle), ~30–50% faster to first token. Use to
+   *   complete text at a cursor (Ctrl+K with no selection), not to transform existing selection.
    */
   mode?: 'insert' | 'replace'
 }
@@ -114,14 +114,14 @@ export type DocumentSelectionAssistResult = {
   message?: AiMessageResponse
 }
 
-/** True si el servidor aún no expone `POST …/ai/document-selection` (el front usa fallback a `ai/messages`). */
+/** True when the server does not yet expose `POST …/ai/document-selection` (el front usa fallback a `ai/messages`). */
 export function isDocumentSelectionAssistEndpointMissing(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false
   return error.status === 404 || error.status === 405 || error.status === 501
 }
 
 export async function getProjectRequirements(projectId: string): Promise<ProjectRequirements | null> {
-  // Evita 404 innecesarios cuando aún no existe registro de requisitos.
+  // Avoid unnecessary 404s when no requirements record exists yet.
   try {
     const status = await pbmFetch<RequirementsStatus>(
       `/api/projects/${encodeURIComponent(projectId)}/requirements/status`
@@ -186,7 +186,7 @@ export async function getProjectRequirementsStatus(projectId: string) {
 export async function uploadRequirementAttachment(projectId: string, file: File) {
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('Debes iniciar sesión para adjuntar archivos.', 'UNAUTHORIZED', 401)
+    throw new ApiError('You must sign in to attach files.', 'UNAUTHORIZED', 401)
   }
   const form = new FormData()
   form.append('file', file)
@@ -305,13 +305,13 @@ function buildAiMessagePayload(input: { prompt: string; selectedText?: string })
 
 /**
  * Asistencia estructurada sobre texto seleccionado en el documento (mejorar, acortar, etc.).
- * Ruta dedicada para que el backend aplique prompts y límites distintos a los del chat genérico.
+ * Dedicated route so the backend applies prompts and limits distinct from generic chat.
  */
 export async function requestDocumentSelectionAssist(
   input: DocumentSelectionAssistRequest
 ): Promise<DocumentSelectionAssistResult> {
   if (input.action === 'custom' && !input.customInstruction?.trim()) {
-    throw new ApiError('Falta la instrucción para la acción personalizada.', 'INVALID', 400)
+    throw new ApiError('Custom action instruction is required.', 'INVALID', 400)
   }
   const body: Record<string, unknown> = {
     sectionId: input.sectionId,
@@ -350,7 +350,7 @@ export async function requestDocumentSelectionAssist(
   const fromMessage = data.message?.response?.trim() ?? ''
   const replacementText = fromFields || fromMessage
   if (!replacementText) {
-    throw new ApiError('El backend no devolvió texto para reemplazar la selección.', 'UNKNOWN', 502)
+    throw new ApiError('The backend did not return text to replace the selection.', 'UNKNOWN', 502)
   }
   return { replacementText, message: data.message }
 }
@@ -377,27 +377,27 @@ export type InlineEditStreamPayload = {
  * Optimizaciones vs `requestDocumentSelectionAssist`:
  * - SSE: muestra el texto de reemplazo a medida que el modelo lo genera (~1–2s al primer token).
  * - Sin persistencia en DB (zero writes): el backend usa `chat_completion_stream` y no crea AIMessage.
- * - Prompts cortos y específicos por acción → menos tokens de entrada, salida más enfocada.
+ * - Short, action-specific prompts → fewer input tokens, more focused output.
  * - Contextos `before`/`after` recortados a 240 chars para no saturar el modelo.
  *
  * `handlers.onDelta(text)` recibe el acumulado completo en cada chunk (no solo el delta), para
- * que el caller pueda pintar la previsualización viva sin acumular él mismo.
+ * so the caller can render live preview without accumulating text itself.
  */
 export async function streamInlineEdit(
   input: DocumentSelectionAssistRequest,
   handlers?: {
     onStarted?: (action: DocumentSelectionAssistAction) => void
-    /** Backend confirmó conexión y está esperando al proveedor (útil para feedback fino). */
+    /** Backend confirmed connection and is waiting on the provider (fine-grained feedback). */
     onConnecting?: () => void
     onDelta?: (text: string, delta: string) => void
   }
 ): Promise<{ text: string }> {
   if (input.action === 'custom' && !input.customInstruction?.trim()) {
-    throw new ApiError('Falta la instrucción para la acción personalizada.', 'INVALID', 400)
+    throw new ApiError('Custom action instruction is required.', 'INVALID', 400)
   }
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('Debes iniciar sesión para usar IA.', 'UNAUTHORIZED', 401)
+    throw new ApiError('You must sign in to use AI.', 'UNAUTHORIZED', 401)
   }
   const body: Record<string, unknown> = {
     selectedText: input.selectedText,
@@ -439,13 +439,13 @@ export async function streamInlineEdit(
     )
     if (res.status === 404 || res.status === 405 || res.status === 501) {
       throw new ApiError(
-        'Endpoint inline-edit no disponible en este backend.',
+        'Inline-edit endpoint is not available on this backend.',
         'NOT_FOUND',
         res.status
       )
     }
     if (!res.ok || !res.body) {
-      // Si el server respondió con JSON (validation error), intentamos extraerlo.
+      // If the server returned JSON (validation error), try to extract it.
       let detail = ''
       try {
         const txt = await res.text()
@@ -454,7 +454,7 @@ export async function streamInlineEdit(
           detail = parsed?.error?.message ?? ''
           if (parsed?.error?.code) {
             throw new ApiError(
-              detail || 'Error al iniciar la edición.',
+              detail || 'Failed to start editing.',
               parsed.error.code as ApiErrorCode,
               res.status
             )
@@ -464,7 +464,7 @@ export async function streamInlineEdit(
         if (parseError instanceof ApiError) throw parseError
       }
       throw new ApiError(
-        `No se pudo abrir el stream de edición (${res.status})`,
+        `Could not open edit stream (${res.status})`,
         'UNKNOWN',
         res.status
       )
@@ -508,7 +508,7 @@ export async function streamInlineEdit(
           }
         } else if (event === 'failed') {
           throw new ApiError(
-            parsed.message || 'La IA falló durante la edición.',
+            parsed.message || 'AI failed during editing.',
             (parsed.errorCode as ApiErrorCode | undefined) ?? 'AI_PROVIDER_ERROR',
             502
           )
@@ -531,8 +531,8 @@ export async function streamInlineEdit(
     if (!finalText) {
       throw new ApiError(
         receivedAny
-          ? 'La IA devolvió texto vacío.'
-          : 'El stream de edición finalizó sin contenido.',
+          ? 'AI returned empty text.'
+          : 'Edit stream finished with no content.',
         'AI_PROVIDER_ERROR',
         502
       )
@@ -541,7 +541,7 @@ export async function streamInlineEdit(
   } catch (error) {
     if (controller.signal.aborted) {
       throw new ApiError(
-        'La edición tardó demasiado en responder.',
+        'Editing took too long to respond.',
         'TIMEOUT',
         408
       )
@@ -570,7 +570,7 @@ export async function sendAiEditMessage(input: {
   return data.message
 }
 
-/** Encola el mensaje en el backend (`?async=1`, 202) y retorna el registro en estado `queued`. */
+/** Enqueues the message on the backend (`?async=1`, 202) and returns the `queued` record. */
 export async function sendAiEditMessageAsync(input: {
   projectId: string
   prompt: string
@@ -597,7 +597,7 @@ export async function listProjectAiMessages(projectId: string) {
   return data.messages ?? []
 }
 
-/** Espera hasta que todos los mensajes indicados estén `done` o `failed` (consulta lista). */
+/** Waits until all given messages are `done` or `failed` (polls the list). */
 export async function waitForAiMessageOutcomes(
   projectId: string,
   messageIds: readonly string[],
@@ -629,8 +629,8 @@ export async function waitForAiMessageOutcomes(
       if (failed) {
         throw new ApiError(
           failed.errorCode
-            ? `La IA no completó el trabajo (${failed.errorCode}).`
-            : 'La IA no completó el trabajo.',
+            ? `AI did not complete the work (${failed.errorCode}).`
+            : 'AI did not complete the work.',
           (failed.errorCode as ApiErrorCode | undefined) ?? 'AI_PROVIDER_ERROR',
           502
         )
@@ -641,7 +641,7 @@ export async function waitForAiMessageOutcomes(
   }
 
   throw new ApiError(
-    'La IA tardó demasiado en completar una o más solicitudes.',
+    'AI took too long to complete one or more requests.',
     'AI_PROVIDER_TIMEOUT',
     408
   )
@@ -678,7 +678,7 @@ export async function sendAiEditMessageStream(
     selectedText?: string
     timeoutMs?: number
     /** Modo compose: omite el agente de chat y hace streaming directo de texto plano.
-     *  Usar siempre desde /preparando para generación paralela de secciones. */
+     *  Always use from /preparando for parallel section generation. */
     compose?: boolean
   },
   handlers?: {
@@ -687,7 +687,7 @@ export async function sendAiEditMessageStream(
 ) {
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('Debes iniciar sesión para usar IA.', 'UNAUTHORIZED', 401)
+    throw new ApiError('You must sign in to use AI.', 'UNAUTHORIZED', 401)
   }
   const payload = buildAiMessagePayload(input)
   const controller = new AbortController()
@@ -700,7 +700,7 @@ export async function sendAiEditMessageStream(
       {
         method: 'POST',
         headers: {
-          // Incluir */* para evitar 406 por negociación estricta del contenido en algunos proxies/CDN.
+          // Include */* to avoid 406 from strict content negotiation on some proxies/CDNs.
           Accept: 'text/event-stream, application/json;q=0.1, */*;q=0.05',
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -710,7 +710,7 @@ export async function sendAiEditMessageStream(
       }
     )
     if (!res.ok || !res.body) {
-      throw new ApiError(`No se pudo abrir stream de IA (${res.status})`, 'UNKNOWN', res.status)
+      throw new ApiError(`Could not open AI stream (${res.status})`, 'UNKNOWN', res.status)
     }
 
     const reader = res.body.getReader()
@@ -740,7 +740,7 @@ export async function sendAiEditMessageStream(
         handlers?.onEvent?.(event, parsed)
         if (event === 'message_failed') {
           throw new ApiError(
-            parsed.message || 'La generación IA falló durante el stream.',
+            parsed.message || 'AI generation failed during the stream.',
             (parsed.errorCode as ApiErrorCode | undefined) ?? 'UNKNOWN',
             500
           )
@@ -758,7 +758,7 @@ export async function sendAiEditMessageStream(
     const hasText = !!(lastPayload.response?.trim())
     const hasActions = !!(lastPayload.appliedActions?.length)
     if (!hasText && !hasActions) {
-      throw new ApiError('El stream de IA finalizó sin contenido.', 'UNKNOWN', 502)
+      throw new ApiError('AI stream finished with no content.', 'UNKNOWN', 502)
     }
 
     return {
@@ -777,9 +777,9 @@ export async function sendAiEditMessageStream(
     } satisfies AiMessageResponse
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new ApiError('La solicitud tardó demasiado en responder.', 'TIMEOUT', 408)
+      throw new ApiError('The request took too long to respond.', 'TIMEOUT', 408)
     }
-    // Fallback de compatibilidad con backend sin stream o stream inestable.
+    // Compatibility fallback when the backend has no stream or an unstable stream.
     return sendAiEditMessage(input)
   } finally {
     globalThis.clearTimeout(timeout)
@@ -806,7 +806,7 @@ type PrepareEventsHandlers = {
 export async function streamPrepareEvents(projectId: string, handlers: PrepareEventsHandlers) {
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('Debes iniciar sesión para escuchar eventos.', 'UNAUTHORIZED', 401)
+    throw new ApiError('You must sign in to listen for events.', 'UNAUTHORIZED', 401)
   }
   const controller = new AbortController()
   const res = await fetch(
@@ -837,7 +837,7 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
     const code = (errorObj?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
     const message =
       (typeof errorObj?.message === 'string' ? errorObj.message : null) ??
-      `No se pudo abrir el stream (${res.status})`
+      `Could not open stream (${res.status})`
     const details: Record<string, unknown> = {}
     if (errorObj) {
       for (const [key, val] of Object.entries(errorObj)) {
@@ -849,7 +849,7 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
     throw new ApiError(message, code, res.status, Object.keys(details).length ? details : undefined)
   }
   if (!res.body) {
-    throw new ApiError(`No se pudo abrir el stream (${res.status})`, 'UNKNOWN', res.status)
+    throw new ApiError(`Could not open stream (${res.status})`, 'UNKNOWN', res.status)
   }
 
   const decoder = new TextDecoder()
@@ -904,7 +904,7 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
 }
 
 // ---------------------------------------------------------------------------
-// ProjectAsset (imágenes embebidas en documentos)
+// ProjectAsset (images embedded in documents)
 // ---------------------------------------------------------------------------
 
 export type ProjectAsset = {
@@ -923,7 +923,7 @@ export type ProjectAsset = {
   url: string
 }
 
-/** Dimensiones intrínsecas de un blob de imagen (best-effort, vía `<img>`). */
+/** Intrinsic dimensions of an image blob (best-effort, via `<img>`). */
 async function probeImageDimensions(file: File): Promise<{ width: number; height: number } | null> {
   if (typeof window === 'undefined') return null
   return new Promise((resolve) => {
@@ -957,7 +957,7 @@ export async function uploadProjectAsset(
 ): Promise<ProjectAsset> {
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('Debes iniciar sesión para subir imágenes.', 'UNAUTHORIZED', 401)
+    throw new ApiError('You must sign in to upload images.', 'UNAUTHORIZED', 401)
   }
 
   // Detectar dimensiones en cliente — el backend las acepta como hint y las

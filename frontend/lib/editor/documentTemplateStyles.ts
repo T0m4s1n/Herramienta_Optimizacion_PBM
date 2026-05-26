@@ -1,6 +1,6 @@
 /**
  * Perfiles de plantilla estilizada (espejo de backend/projects/document_template_styles.py).
- * SuperDoc aplica estos estilos vía Document API tras cargar el markdown inicial.
+ * SuperDoc applies these styles via Document API after loading initial markdown.
  */
 
 import type { CoverLayoutProfile } from '@/lib/thesisCoverContent'
@@ -63,32 +63,32 @@ const THESIS_COVER_PARAGRAPH_STYLES: ParagraphStyleSpec[] = [
 
 const THESIS_UCC_LAYOUT: CoverLayoutProfile = {
   id: 'thesis_ucc',
-  label: 'Portada de tesis (UCC / académica)',
-  description: 'Estructura clásica de tesis. Los campos vacíos no muestran texto de relleno.',
+  label: 'Thesis cover (UCC / academic)',
+  description: 'Classic thesis layout. Empty fields show no filler text.',
   mode: 'structured',
   typography: { fontFamily: 'Times New Roman', fontSizePt: 12 },
   fields: [
-    { id: 'title', label: 'Título del trabajo', transform: 'upper' },
-    { id: 'author1', label: 'Estudiante 1', transform: 'upper' },
-    { id: 'author2', label: 'Estudiante 2', transform: 'upper', optional: true },
-    { id: 'advisor', label: 'Asesor', hint: 'Prefijo «Asesor:» opcional' },
-    { id: 'university', label: 'Universidad', transform: 'upper' },
-    { id: 'faculty', label: 'Facultad', transform: 'upper' },
-    { id: 'program', label: 'Programa', transform: 'upper' },
-    { id: 'city', label: 'Ciudad', transform: 'upper' },
-    { id: 'year', label: 'Año' },
+    { id: 'title', label: 'Thesis title', transform: 'upper' },
+    { id: 'author1', label: 'Student 1', transform: 'upper' },
+    { id: 'author2', label: 'Student 2', transform: 'upper', optional: true },
+    { id: 'advisor', label: 'Advisor', hint: 'Optional «Advisor:» prefix' },
+    { id: 'university', label: 'University', transform: 'upper' },
+    { id: 'faculty', label: 'Faculty', transform: 'upper' },
+    { id: 'program', label: 'Program', transform: 'upper' },
+    { id: 'city', label: 'City', transform: 'upper' },
+    { id: 'year', label: 'Year' },
   ],
 }
 
 const REPORT_SIMPLE_LAYOUT: CoverLayoutProfile = {
   id: 'report_simple',
-  label: 'Portada de informe',
+  label: 'Report cover',
   mode: 'structured',
   typography: { fontFamily: 'Calibri', fontSizePt: 12 },
   fields: [
-    { id: 'title', label: 'Título', transform: 'upper' },
-    { id: 'author1', label: 'Autor / equipo' },
-    { id: 'year', label: 'Fecha o año' },
+    { id: 'title', label: 'Title', transform: 'upper' },
+    { id: 'author1', label: 'Author / team' },
+    { id: 'year', label: 'Date or year' },
   ],
 }
 
@@ -179,7 +179,7 @@ export function paragraphStyleForIndex(
   return null
 }
 
-/** Títulos de sección con perfil estilizado (para aplicar formato en el editor). */
+/** Section titles with a styled profile (for editor formatting). */
 export function listStyledSectionTitles(templateId: string): string[] {
   const bundle = getTemplateStyleBundle(templateId)
   return (bundle?.styledSections ?? []).map((s) => s.sectionTitle)

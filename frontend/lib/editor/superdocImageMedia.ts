@@ -1,5 +1,5 @@
 /**
- * Persistencia y rehidratación del mapa `editor.storage.image.media` de SuperDoc.
+ * Persist and rehydrate SuperDoc `editor.storage.image.media` map.
  *
  * SuperDoc guarda `src="word/media/<archivo>"` en el nodo y la URL real en
  * `storage.image.media`. Si el layout engine pinta antes de hidratar el store,
@@ -142,8 +142,8 @@ export function findMediaKeyForImageSrc(src: string, media: SuperdocMediaMap): s
 
 /**
  * SuperDoc hace `fetch(HEAD)` con CORS si `attrs.src` es `http(s)://` al registrar
- * imágenes (`needsImageRegistration` ignora `word/media/...`). Mantenemos el
- * formato nativo en nodos y resolvemos la URL real vía `storage.image.media`.
+ * images (`needsImageRegistration` ignores `word/media/...`). We keep the
+ * native node format and resolve the real URL via `storage.image.media`.
  */
 function normalizeImageNodesInPm(node: unknown, media: SuperdocMediaMap): unknown {
   if (node == null || typeof node !== 'object') return node
@@ -199,7 +199,7 @@ function collectEditors(instance: InstanceType<typeof SuperDoc> | null | undefin
   return editors
 }
 
-/** Semilla el media store en un editor recién creado (antes del primer paint). */
+/** Seeds the media store on a newly created editor (before first paint). */
 export function seedMediaOnEditor(editor: Editor | null | undefined, media: SuperdocMediaMap): void {
   const clean = sanitizeMediaMap(media)
   if (!editor || Object.keys(clean).length === 0) return

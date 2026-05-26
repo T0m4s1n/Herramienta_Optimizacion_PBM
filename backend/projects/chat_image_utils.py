@@ -1,4 +1,4 @@
-"""Utilidades para imágenes en herramientas del chat del editor."""
+"""Image helpers for editor chat tools."""
 from __future__ import annotations
 
 import re
@@ -20,7 +20,7 @@ def parse_markdown_images(body: str) -> list[dict[str, str]]:
 
 
 def ensure_markdown_image_embedded(body: str, url: str, alt: str, caption: str = "") -> str:
-    """Si el cuerpo menciona la URL pero no tiene sintaxis ![...](url), la añade."""
+    """If the body mentions the URL but lacks ![...](url) syntax, append it."""
     text = (body or "").strip()
     url = (url or "").strip()
     if not url:

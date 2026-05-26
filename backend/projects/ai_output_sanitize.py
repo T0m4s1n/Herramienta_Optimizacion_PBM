@@ -1,7 +1,7 @@
 """
-Filtra meta-razonamiento y narración de proceso que algunos modelos mezclan en texto visible.
+Filter meta-reasoning and process narration some models mix into visible text.
 
-Aplica a: respuestas del agente de chat, cuerpos de sección (rewrite_section / prepare).
+Applies to: chat agent responses, section bodies (rewrite_section / prepare).
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import re
 _THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _BRACKET_BLOCK_RE = re.compile(r"\[(?:[^\[\]]|\n){40,}\]", re.DOTALL)
 
-# Líneas de narración de proceso (español + inglés frecuente en modelos con reasoning).
+# Process-narration line patterns (Spanish + English common in reasoning models).
 _META_LINE_RE = re.compile(
     r"^\s*(?:"
     r"ahora\s+(?:preparo|procedo|redacto|ejecuto|busco|intento)|"
@@ -100,7 +100,7 @@ def _strip_fences(text: str) -> str:
 
 
 def _extract_after_contenido_label(text: str) -> str:
-    """Si el modelo etiquetó «Contenido:», conserva solo lo que sigue."""
+    """If the model labeled «Contenido:», keep only what follows (Spanish label)."""
     m = re.search(r"(?im)^\s*contenido\s*:\s*\n", text)
     if m:
         return text[m.end() :].strip()
@@ -130,7 +130,7 @@ def _drop_meta_lines(text: str) -> str:
 
 
 def _drop_change_summary_blocks(text: str) -> str:
-    """Quita bloques tipo tabla «Aspecto | Detalle» de resúmenes de IA."""
+    """Drop «Aspecto | Detalle»-style summary tables from AI output."""
     lines = text.splitlines()
     out: list[str] = []
     i = 0
@@ -148,7 +148,7 @@ def _drop_change_summary_blocks(text: str) -> str:
 
 
 def sanitize_section_markdown(raw: str) -> str:
-    """Cuerpo de apartado: solo texto publicable, sin narración ni resúmenes de cambio."""
+    """Section body: publishable text only, no narration or change summaries."""
     if not raw or not str(raw).strip():
         return ""
     text = _THINK_TAG_RE.sub("", str(raw))
@@ -161,11 +161,11 @@ def sanitize_section_markdown(raw: str) -> str:
 
 
 def sanitize_agent_chat_response(raw: str) -> str:
-    """Mensaje visible al usuario en el chat del editor."""
+    """User-visible message in the editor chat."""
     if not raw or not str(raw).strip():
         return ""
     text = sanitize_section_markdown(raw)
-    # Párrafos cortos que solo repiten «aplicar cambios».
+    # Short paragraphs that only repeat «aplicar cambios».
     parts = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     filtered = []
     for part in parts:
@@ -180,7 +180,7 @@ def sanitize_agent_chat_response(raw: str) -> str:
 
 
 def looks_like_process_narration(text: str) -> bool:
-    """True si el texto parece narración de proceso, no respuesta útil al usuario."""
+    """True if text looks like process narration, not a useful user response."""
     if not text or not text.strip():
         return True
     low = text.lower()
@@ -201,12 +201,12 @@ def looks_like_process_narration(text: str) -> bool:
 
 
 def sanitize_prepare_section_bodies(bodies: list[str]) -> list[str]:
-    """Limpia cada cuerpo antes de persistir en ProjectSection (job prepare)."""
+    """Clean each body before persisting on ProjectSection (prepare job)."""
     return [sanitize_section_markdown(b) for b in bodies]
 
 
 def clean_prepare_draft_markdown(raw: str) -> str:
-    """Borrador markdown del job prepare (streaming fallback)."""
+    """Prepare job markdown draft (streaming fallback)."""
     text = _THINK_TAG_RE.sub("", raw)
     text = _BRACKET_BLOCK_RE.sub("", text)
 

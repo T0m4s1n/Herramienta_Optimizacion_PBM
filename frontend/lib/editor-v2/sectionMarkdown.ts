@@ -1,5 +1,5 @@
 /**
- * Une secciones en un solo markdown con encabezados `##` (estilo editor v2 / SuperDoc).
+ * Joins sections into one markdown with `##` headings (editor v2 / SuperDoc style).
  */
 const BRIEF_SENTINEL = '[WORDY_BRIEF_OK]'
 
@@ -17,14 +17,14 @@ export function combineSectionsToMarkdown(
     .map((s) => {
       const t = (s.title || '').trim()
       const b = (s.body || '').trim()
-      return `## ${t || 'Sección'}\n\n${b}`
+      return `## ${t || 'Section'}\n\n${b}`
     })
     .join('\n\n')
 }
 
 /**
- * Parte markdown combinado en cuerpos por orden de aparición de `## título`.
- * Asigna el cuerpo i-ésimo a `sections[i]` (mismo orden que la plantilla).
+ * Splits combined markdown into bodies by order of `## title` headings.
+ * Assigns the i-th body to `sections[i]` (same order as the template).
  */
 export function splitCombinedMarkdownToSectionBodies(
   markdown: string,

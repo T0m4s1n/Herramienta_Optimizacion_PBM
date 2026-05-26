@@ -167,14 +167,14 @@ function mergeBlockStyleSpec(
 }
 
 /**
- * Aplica estilos tipográficos decididos por la IA durante PrepareJob.
+ * Applies typography styles chosen by AI during PrepareJob.
  *
- * Lee `section.bodyPm` (SectionStyleData version:1) para cada sección y aplica
- * block_styles[n] (override) mezclado con section_style (default) a cada párrafo.
- * Corre DESPUÉS de applyTemplateStylesToSuperdoc para que los estilos IA tengan
+ * Reads `section.bodyPm` (SectionStyleData version:1) per section and applies
+ * block_styles[n] (override) blended with section_style (default) on each paragraph.
+ * Runs AFTER applyTemplateStylesToSuperdoc so AI styles have
  * prioridad sobre el bundle fijo de plantilla.
  *
- * Devuelve true si aplicó al menos un estilo.
+ * Returns true if at least one style was applied.
  */
 export function applyAiStylesToSuperdoc(
   inst: InstanceType<typeof SuperDoc> | null,
@@ -234,8 +234,8 @@ export function applyAiStylesToSuperdoc(
 }
 
 /**
- * Recorre bloques del documento, detecta secciones por encabezados `heading` (## en markdown)
- * y aplica estilos de párrafo según la plantilla.
+ * Walks document blocks, detects sections by `heading` headers (## in markdown)
+ * and applies paragraph styles per template.
  */
 export function applyTemplateStylesToSuperdoc(
   inst: InstanceType<typeof SuperDoc> | null,

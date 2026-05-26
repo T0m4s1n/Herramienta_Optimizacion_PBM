@@ -32,7 +32,7 @@ function rectFromDomRange(range: Range): DOMRect | null {
   return null
 }
 
-/** Rectángulo de anclaje (coordenadas viewport) para la toolbar flotante. */
+/** Anchor rectangle (viewport coordinates) for the floating toolbar. */
 export function readSelectionAnchorRect(ui?: SelectionUi | null): DOMRect | null {
   const anchor = ui?.selection?.getAnchorRect?.({ placement: 'start' })
   if (anchor) {

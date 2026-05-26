@@ -33,8 +33,8 @@ export type InlineDiff = {
   status: 'pending' | 'loading' | 'error'
   error?: string
   /**
-   * Texto exacto que el usuario seleccionó dentro del bloque. Si existe y se encuentra dentro
-   * del bloque original al momento de aceptar, el reemplazo es quirúrgico (solo esa subcadena);
+   * Exact text the user selected within the block. If present and found inside
+   * the original block when accepting, replacement is surgical (that substring only);
    * si no, se cae al comportamiento legacy de reemplazar el bloque entero.
    */
   selectedSubstring?: string
@@ -69,7 +69,7 @@ export type EditorDocumentState = {
   viewMode: ViewMode
 }
 
-/** Bloque virtual para paginación (antes `BlockItem` en el workspace). */
+/** Virtual block for pagination (formerly `BlockItem` in the workspace). */
 export type EditorPagedBlockMeta = {
   virtualKey: string
   sectionId: string

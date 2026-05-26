@@ -5,7 +5,7 @@ import { isSubstantivePmJson } from '@/lib/editor-v2/documentContent'
 import type { ProjectSection } from '@/lib/projectTypes'
 import { updateProject } from '@/lib/projectsStorage'
 
-/** Persiste PM + secciones + media tal como están en el editor en vivo. */
+/** Persists PM + sections + media as they are in the live editor. */
 export async function persistLiveEditorSnapshot(
   projectId: string,
   instance: InstanceType<typeof SuperDoc> | null | undefined,

@@ -19,7 +19,7 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n))
 }
 
-/** Primera línea de la selección (no el bounding box gigante de varias líneas). */
+/** First line of the selection (not the huge multi-line bounding box). */
 export function readSelectionLineAnchorRect(ui?: SelectionUi | null): DOMRect | null {
   const start = ui?.selection?.getAnchorRect?.({ placement: 'start' })
   if (start && start.width > 0 && start.height > 0) {

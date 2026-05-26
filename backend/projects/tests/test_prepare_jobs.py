@@ -131,7 +131,7 @@ class UserPromptForPrepareTestCase(TestCase):
         self.project.refresh_from_db()
         text = _user_prompt_for_prepare(self.project)
         self.assertIn("obj", text)
-        self.assertIn("Adjuntos:", text)
+        self.assertIn("Attachments:", text)
         self.assertIn("f.txt", text)
 
 

@@ -140,21 +140,21 @@ function TableRibbonGroup({
   }
 
   const inTableOps: Array<{ id: PublicToolbarItemId; label: string; icon: LucideIcon }> = [
-    { id: 'table-delete', label: 'Eliminar tabla', icon: Trash2 },
-    { id: 'table-delete-row', label: 'Eliminar fila', icon: Rows3 },
-    { id: 'table-delete-column', label: 'Eliminar columna', icon: Columns2 },
-    { id: 'table-add-row-before', label: 'Fila arriba', icon: ArrowBigUp },
-    { id: 'table-add-row-after', label: 'Fila abajo', icon: ArrowBigDown },
-    { id: 'table-add-column-before', label: 'Columna izquierda', icon: ArrowBigLeft },
-    { id: 'table-add-column-after', label: 'Columna derecha', icon: ArrowBigRight },
-    { id: 'table-merge-cells', label: 'Combinar celdas', icon: TableCellsMerge },
-    { id: 'table-split-cell', label: 'Dividir celda', icon: TableCellsSplit },
+    { id: 'table-delete', label: 'Delete table', icon: Trash2 },
+    { id: 'table-delete-row', label: 'Delete row', icon: Rows3 },
+    { id: 'table-delete-column', label: 'Delete column', icon: Columns2 },
+    { id: 'table-add-row-before', label: 'Row above', icon: ArrowBigUp },
+    { id: 'table-add-row-after', label: 'Row below', icon: ArrowBigDown },
+    { id: 'table-add-column-before', label: 'Column left', icon: ArrowBigLeft },
+    { id: 'table-add-column-after', label: 'Column right', icon: ArrowBigRight },
+    { id: 'table-merge-cells', label: 'Merge cells', icon: TableCellsMerge },
+    { id: 'table-split-cell', label: 'Split cell', icon: TableCellsSplit },
   ]
 
   return (
     <div ref={wrapRef} className="relative flex shrink-0 items-center gap-0.5">
       <IconBtn
-        label="Insertar tabla (elegir tamaño)"
+        label="Insert table (pick size)"
         disabled={!ready || tableInsert?.disabled}
         pressed={panelOpen}
         onClick={() => setPanelOpen((o) => !o)}
@@ -168,14 +168,14 @@ function TableRibbonGroup({
           className="absolute left-0 top-full z-50 mt-1 w-[280px] rounded-lg border border-[#D1D1D1] bg-white p-2.5 text-xs text-[#323130] shadow-lg"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <p className="mb-2 font-semibold tracking-tight">Insertar tabla</p>
+          <p className="mb-2 font-semibold tracking-tight">Insert table</p>
           <p className="mb-2 text-[11px] leading-snug text-[#605E5C]">
-            Pasa por la cuadrícula y haz clic donde quieras (máximo {TABLE_PICK_ROWS}×{TABLE_PICK_COLS}), como en Word.
+            Hover the grid and click the size you want (up to {TABLE_PICK_ROWS}×{TABLE_PICK_COLS}), like Word.
           </p>
 
           <div
             role="grid"
-            aria-label="Tamaño de tabla"
+            aria-label="Table size"
             className="inline-grid gap-px rounded border border-black/15 bg-black/30 p-px"
             style={{
               gridTemplateColumns: `repeat(${TABLE_PICK_COLS}, minmax(0, 1fr))`,
@@ -213,7 +213,7 @@ function TableRibbonGroup({
 
           <div className="my-3 h-px w-full bg-black/[0.08]" />
 
-          <p className="mb-2 font-semibold tracking-tight">Tabla seleccionada</p>
+          <p className="mb-2 font-semibold tracking-tight">Selected table</p>
           <div className="flex max-h-[160px] flex-col gap-0.5 overflow-y-auto pr-0.5">
             {inTableOps.map(({ id, label, icon: Icon }) => (
               <button
@@ -303,14 +303,14 @@ export function EditorSuperDocRibbon() {
       {row(
         <>
           <IconBtn
-            label="Deshacer"
+            label="Undo"
             disabled={!ready || cmd.undo?.disabled}
             onClick={() => execute('undo')}
           >
             <Undo2 className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Rehacer"
+            label="Redo"
             disabled={!ready || cmd.redo?.disabled}
             onClick={() => execute('redo')}
           >
@@ -339,7 +339,7 @@ export function EditorSuperDocRibbon() {
           <RibbonDivider />
 
           <label className="sr-only" htmlFor="superdoc-font-family">
-            Fuente
+            Font
           </label>
           <select
             id="superdoc-font-family"
@@ -356,7 +356,7 @@ export function EditorSuperDocRibbon() {
           </select>
 
           <label className="sr-only" htmlFor="superdoc-font-size">
-            Tamaño
+            Size
           </label>
           <select
             id="superdoc-font-size"
@@ -373,14 +373,14 @@ export function EditorSuperDocRibbon() {
           </select>
 
           <IconBtn
-            label="Borrar formato"
+            label="Clear formatting"
             disabled={!ready || cmd['clear-formatting']?.disabled}
             onClick={() => execute('clear-formatting')}
           >
             <span className="text-xs font-semibold">Tx</span>
           </IconBtn>
           <IconBtn
-            label="Copiar formato"
+            label="Copy formatting"
             disabled={!ready || cmd['copy-format']?.disabled}
             onClick={() => execute('copy-format')}
           >
@@ -390,7 +390,7 @@ export function EditorSuperDocRibbon() {
           <RibbonDivider />
 
           <IconBtn
-            label="Negrita"
+            label="Bold"
             pressed={cmd.bold?.active}
             disabled={!ready || cmd.bold?.disabled}
             onClick={() => execute('bold')}
@@ -398,7 +398,7 @@ export function EditorSuperDocRibbon() {
             <Bold className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Cursiva"
+            label="Italic"
             pressed={cmd.italic?.active}
             disabled={!ready || cmd.italic?.disabled}
             onClick={() => execute('italic')}
@@ -406,7 +406,7 @@ export function EditorSuperDocRibbon() {
             <Italic className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Subrayado"
+            label="Underline"
             pressed={cmd.underline?.active}
             disabled={!ready || cmd.underline?.disabled}
             onClick={() => execute('underline')}
@@ -414,7 +414,7 @@ export function EditorSuperDocRibbon() {
             <Underline className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Tachado"
+            label="Strikethrough"
             pressed={cmd.strikethrough?.active}
             disabled={!ready || cmd.strikethrough?.disabled}
             onClick={() => execute('strikethrough')}
@@ -461,7 +461,7 @@ export function EditorSuperDocRibbon() {
           <RibbonDivider />
 
           <IconBtn
-            label="Lista con viñetas"
+            label="Bulleted list"
             pressed={cmd['bullet-list']?.active}
             disabled={!ready || cmd['bullet-list']?.disabled}
             onClick={() => execute('bullet-list')}
@@ -469,7 +469,7 @@ export function EditorSuperDocRibbon() {
             <List className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Lista numerada"
+            label="Numbered list"
             pressed={cmd['numbered-list']?.active}
             disabled={!ready || cmd['numbered-list']?.disabled}
             onClick={() => execute('numbered-list')}
@@ -477,14 +477,14 @@ export function EditorSuperDocRibbon() {
             <ListOrdered className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Disminuir sangría"
+            label="Decrease indent"
             disabled={!ready || cmd['indent-decrease']?.disabled}
             onClick={() => execute('indent-decrease')}
           >
             <IndentDecrease className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Aumentar sangría"
+            label="Increase indent"
             disabled={!ready || cmd['indent-increase']?.disabled}
             onClick={() => execute('indent-increase')}
           >
@@ -498,7 +498,7 @@ export function EditorSuperDocRibbon() {
       {row(
         <>
           <label className="sr-only" htmlFor="superdoc-line-height">
-            Interlineado
+            Line spacing
           </label>
           <select
             id="superdoc-line-height"
@@ -519,7 +519,7 @@ export function EditorSuperDocRibbon() {
           <RibbonDivider />
 
           <IconBtn
-            label="Mostrar marcas de formato"
+            label="Show formatting marks"
             pressed={cmd['formatting-marks']?.active}
             disabled={!ready || cmd['formatting-marks']?.disabled}
             onClick={() => execute('formatting-marks')}
@@ -530,7 +530,7 @@ export function EditorSuperDocRibbon() {
           <RibbonDivider />
 
           <IconBtn
-            label="Alinear a la izquierda"
+            label="Align left"
             pressed={align === 'left'}
             disabled={!ready || cmd['text-align']?.disabled}
             onClick={() => execute('text-align', 'left')}
@@ -538,7 +538,7 @@ export function EditorSuperDocRibbon() {
             <AlignLeft className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Centrar"
+            label="Center"
             pressed={align === 'center'}
             disabled={!ready || cmd['text-align']?.disabled}
             onClick={() => execute('text-align', 'center')}
@@ -546,7 +546,7 @@ export function EditorSuperDocRibbon() {
             <AlignCenter className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Alinear a la derecha"
+            label="Align right"
             pressed={align === 'right'}
             disabled={!ready || cmd['text-align']?.disabled}
             onClick={() => execute('text-align', 'right')}
@@ -554,7 +554,7 @@ export function EditorSuperDocRibbon() {
             <AlignRight className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Justificar"
+            label="Justify"
             pressed={align === 'justify'}
             disabled={!ready || cmd['text-align']?.disabled}
             onClick={() => execute('text-align', 'justify')}
@@ -565,10 +565,10 @@ export function EditorSuperDocRibbon() {
           <RibbonDivider />
 
           <IconBtn
-            label="Insertar enlace"
+            label="Insert link"
             disabled={!ready || cmd.link?.disabled}
             onClick={() => {
-              const href = typeof window !== 'undefined' ? window.prompt('URL del enlace', 'https://') : null
+              const href = typeof window !== 'undefined' ? window.prompt('Link URL', 'https://') : null
               if (href === null) return
               const t = href.trim()
               execute('link', { href: t.length ? t : null })
@@ -577,7 +577,7 @@ export function EditorSuperDocRibbon() {
             <Link2 className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <IconBtn
-            label="Insertar imagen"
+            label="Insert image"
             disabled={!ready || cmd.image?.disabled}
             onClick={() => execute('image')}
           >

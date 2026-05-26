@@ -210,5 +210,5 @@ export async function applyDocumentSnapshotRestore(
 }
 
 export function snapshotLabelFromProject(p: Project | null): string {
-  return p?.name?.trim() ? `Versión: ${p.name.trim().slice(0, 60)}` : 'Versión del documento'
+  return p?.name?.trim() ? `Version: ${p.name.trim().slice(0, 60)}` : 'Document version'
 }

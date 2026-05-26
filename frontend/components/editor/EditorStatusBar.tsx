@@ -131,7 +131,7 @@ function SectionMenuPortal({
             )}
             onClick={() => onSelect(s.id)}
           >
-            {s.title || 'Sin título'}
+            {s.title || 'Untitled'}
           </button>
         </li>
       ))}

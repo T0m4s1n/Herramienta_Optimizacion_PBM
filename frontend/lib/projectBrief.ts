@@ -27,7 +27,7 @@ export function isBriefSection(section: { id?: string; title?: string; body?: st
   return title === 'brief inicial' || section.id === 'brief-inicial' || body.includes(PROJECT_BRIEF_SENTINEL)
 }
 
-/** Secciones de cuerpo que aún necesitan redacción (composición paralela en /preparando). */
+/** Body sections that still need drafting (parallel compose on /preparando). */
 export function sectionsNeedingGeneration(
   project: Pick<Project, 'sections' | 'template'> | null | undefined,
   minWords = 18
@@ -52,7 +52,7 @@ export function projectPrepareCoverage(
   return { filled, total, ratio: filled / total }
 }
 
-/** True solo si las secciones de cuerpo (no portada/índice/biblio) ya tienen texto sustantivo. */
+/** True only when body sections (not cover/TOC/biblio) have substantive text. */
 export function projectHasGeneratedContent(
   project: Pick<Project, 'sections' | 'template'> | null | undefined
 ): boolean {
@@ -66,8 +66,7 @@ export function projectHasGeneratedContent(
 export function projectPrimaryRoute(
   project: Pick<Project, 'id' | 'sections'>
 ): string {
-  // El estado real se resuelve en /proyectos/[id] para evitar abrir una
-  // pantalla incorrecta cuando hay generación en curso.
+  // Actual state is resolved on /proyectos/[id] to avoid opening the wrong screen during generation.
   return `/proyectos/${project.id}`
 }
 

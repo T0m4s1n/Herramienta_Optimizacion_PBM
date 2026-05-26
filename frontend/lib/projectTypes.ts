@@ -51,7 +51,7 @@ export interface ProjectSavedCitation {
   savedAt: string
 }
 
-/** Spec de estilo tipográfico por bloque o sección (producido por la IA durante PrepareJob). */
+/** Typography style spec per block or section (produced by AI during PrepareJob). */
 export interface BlockStyleSpec {
   fontFamily?: string
   fontSizePt?: number
@@ -68,7 +68,7 @@ export interface SectionStyleData {
   block_styles?: (BlockStyleSpec | null)[]
 }
 
-/** Perfil tipográfico global elegido por la IA durante PrepareJob. */
+/** Global typography profile chosen by AI during PrepareJob. */
 export interface EditorStyleProfile {
   baseFontFamily?: string
   baseFontSizePt?: number
@@ -81,14 +81,14 @@ export interface ProjectSection {
   id: string
   title: string
   body: string
-  /** Metadatos de estilo por sección (SectionStyleData con version:1) o JSON PM futuro. */
+  /** Per-section style metadata (SectionStyleData version:1) or future PM JSON. */
   bodyPm?: Record<string, unknown>
 }
 
 export interface Project {
   id: string
   name: string
-  /** propietario del proyecto (correo normalizado en minúsculas). */
+  /** Project owner (normalized lowercase email). */
   ownerEmail?: string
   template: ProjectTemplateRef
   content: string
@@ -103,17 +103,17 @@ export interface Project {
   sections?: ProjectSection[]
   /** Biblioteca APA / referencias persistente. */
   savedCitations?: ProjectSavedCitation[]
-  /** Perfil tipográfico global elegido por la IA durante PrepareJob. */
+  /** Global typography profile chosen by AI during PrepareJob. */
   editorStyleProfile?: EditorStyleProfile
   /** Campos estructurados de portada (thesis). confidence[field]=1.0 → confirmado por usuario. */
   thesisCover?: ThesisCoverWithConfidence
-  /** Formato académico que rige el documento: apa7 | ieee | mla9 | chicago_author_date | vancouver */
+  /** Academic format governing the document: apa7 | ieee | mla9 | chicago_author_date | vancouver */
   documentFormat?: string
   /** Overrides opcionales deep-merged sobre la spec del formato. */
   documentFormatOverrides?: Record<string, unknown>
   /** Historial de acciones en el editor ({id, text, createdAt}). */
   editorChangeHistory?: ChangeHistoryEntry[]
-  /** Versiones restaurables del documento (snapshots con secciones + PM). */
+  /** Restorable document versions (snapshots with sections + PM). */
   editorDocumentSnapshots?: DocumentSnapshot[]
 }
 

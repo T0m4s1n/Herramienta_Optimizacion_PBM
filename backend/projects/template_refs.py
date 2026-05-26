@@ -1,4 +1,4 @@
-"""Resolución de plantillas: integradas y personalizadas (`user:<uuid>`)."""
+"""Template resolution: built-in and custom (`user:<uuid>`)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def parse_user_template_uuid(template: str) -> uuid.UUID | None:
 
 def resolve_initial_section_titles(user, template_id: str) -> list[str] | None:
     """
-    Devuelve los títulos de apartados para crear el proyecto, o None si la plantilla no es válida.
+    Return section titles to create the project, or None if the template is invalid.
     """
     if not template_id or not isinstance(template_id, str):
         return None

@@ -1,5 +1,5 @@
 /**
- * Búsqueda en documento vía Document API de SuperDoc (`editor.doc.query.match` + `replace`).
+ * In-document search via SuperDoc Document API (`editor.doc.query.match` + `replace`).
  * @see https://docs.superdoc.dev/document-api/reference/query/match
  * @see https://docs.superdoc.dev/document-api/reference/replace
  */
@@ -100,7 +100,7 @@ export function validateSearchRegex(pattern: string): string | null {
     new RegExp(pattern)
     return null
   } catch {
-    return 'Expresión regular inválida'
+    return 'Invalid regular expression'
   }
 }
 

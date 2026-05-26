@@ -42,7 +42,7 @@ export function userTemplateToRef(dto: UserDocumentTemplateDto): `user:${string}
   return `user:${dto.id}`
 }
 
-/** Tarjeta del picker (Inicio / nuevo proyecto) a partir de una plantilla guardada en cuenta. */
+/** Picker card (Home / new project) from a template saved on the account. */
 export function userDocumentTemplateToPickerCard(ut: UserDocumentTemplateDto): WordTemplateCard {
   const hint = ut.structureHint?.trim()
   const fromSections = ut.sections?.map((s) => s.title).join(' · ') ?? ''

@@ -18,7 +18,7 @@ export type ReapplyEditorStylesInput = {
   paperSize?: PaperSizeId
 }
 
-/** Orden: plantilla fija → formato académico global → estilos por sección (bodyPm). */
+/** Order: fixed template → global academic format → per-section styles (bodyPm). */
 export function reapplyEditorDocumentStyles(
   inst: InstanceType<typeof SuperDoc> | null,
   input: ReapplyEditorStylesInput

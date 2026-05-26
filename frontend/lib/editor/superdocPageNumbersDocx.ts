@@ -50,7 +50,7 @@ function isTopPosition(position: PageNumbersConfig['position']): boolean {
   return position.startsWith('top-')
 }
 
-/** Parchea el blob .docx con numeración idempotente (reemplaza wordy header/footer). */
+/** Patches the .docx blob with idempotent numbering (replaces wordy header/footer). */
 export async function injectPageNumbersInDocxBlob(
   blob: Blob,
   cfg: PageNumbersConfig

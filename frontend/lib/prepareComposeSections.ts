@@ -26,7 +26,7 @@ export function isTableOfContentsSection(title: string): boolean {
   return key.includes('TABLA DE CONTENIDO') || key === 'INDICE' || key.includes('ÍNDICE')
 }
 
-/** Apartados que no se generan con IA en paralelo (portada, brief, índice local). */
+/** Sections skipped for parallel AI generation (cover, brief, local TOC). */
 export function shouldSkipAiSectionGeneration(
   section: Pick<ProjectSection, 'title' | 'body' | 'id'>,
   template: string
@@ -122,7 +122,7 @@ export function buildParallelSectionPrompt(input: {
     .join('\n')
 }
 
-/** Convierte el cuerpo de BIBLIOGRAFÍA en entradas del panel de referencias. */
+/** Converts BIBLIOGRAFÍA body into reference panel entries. */
 export function parseBibliographyToCitations(body: string): ProjectSavedCitation[] {
   const blocks = body
     .split(/\n{2,}/)

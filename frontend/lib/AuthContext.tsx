@@ -12,7 +12,7 @@ export interface User {
   /** Foto de perfil: `data:image/...` (subida local) o `https://…` (ej. GitHub, Google). */
   avatarUrl?: string | null
   socialProviders?: Array<'google' | 'github'>
-  /** Usuario de GitHub (@login) cuando está vinculado; lo envía la API. */
+  /** GitHub user (@login) when linked; sent by the API. */
   githubLogin?: string | null
   emailEditable?: boolean
   totpEnabled?: boolean
@@ -24,7 +24,7 @@ function normalizeUser(raw: unknown): User | null {
   const email = typeof o.email === 'string' ? o.email : ''
   if (!email) return null
   const name =
-    typeof o.name === 'string' && o.name.trim() ? o.name.trim() : email.split('@')[0] || 'Usuario'
+    typeof o.name === 'string' && o.name.trim() ? o.name.trim() : email.split('@')[0] || 'User'
   const rawAvatar = typeof o.avatarUrl === 'string' ? o.avatarUrl.trim() : ''
   const avatarUrl =
     rawAvatar &&
@@ -49,7 +49,7 @@ function normalizeUser(raw: unknown): User | null {
 
 interface AuthContextType {
   user: User | null
-  /** `false` hasta leer `localStorage` en el cliente; evita redirigir a login antes de hidratar la sesión. */
+  /** `false` until `localStorage` is read on the client; avoids redirecting to login before session hydration. */
   sessionReady: boolean
   login: (user: User, token: string) => void
   logout: () => Promise<void>
@@ -60,7 +60,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  /** Siempre null en el primer render (SSR + hidratación) para evitar mismatch con localStorage. */
+  /** Always null on first render (SSR + hydration) to avoid mismatch with localStorage. */
   const [user, setUser] = useState<User | null>(null)
   const [sessionReady, setSessionReady] = useState(false)
   const router = useRouter()

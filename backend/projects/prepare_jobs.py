@@ -24,30 +24,30 @@ SET_DOCUMENT_SECTIONS_TOOL: dict = {
     "function": {
         "name": "set_document_sections",
         "description": (
-            "OBLIGATORIO cuando el borrador esté listo: guarda el contenido de cada apartado. "
-            "Usa `content_blocks` (formato estructurado, NO markdown libre en el chat). "
-            "No repitas el título del apartado; la plantilla ya lo muestra. "
-            "Cada bloque puede incluir un campo `style` opcional con tipografía. "
-            "Los bloques tipo `image` o `diagram` deben usar la `url` devuelta por "
-            "`find_web_image` o `create_diagram` respectivamente."
+            "REQUIRED when the draft is ready: save each section body. "
+            "Use `content_blocks` (structured format, NOT free markdown in chat). "
+            "Do not repeat the section title; the template already shows it. "
+            "Each block may include an optional `style` typography field. "
+            "`image` or `diagram` blocks must use the `url` returned by "
+            "`find_web_image` or `create_diagram` respectively."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "sections": {
                     "type": "array",
-                    "description": "Un elemento por cada sección de la plantilla, mismo orden (índice 0 = primera).",
+                    "description": "One item per template section, same order (index 0 = first).",
                     "items": {
                         "type": "object",
                         "properties": {
                             "section_index": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "description": "Índice base 0 según la lista ordenada de la plantilla.",
+                                "description": "0-based index per the template ordered list.",
                             },
                             "section_style": {
                                 "type": "object",
-                                "description": "Estilo tipográfico por defecto para todos los bloques de esta sección.",
+                                "description": "Default typography for all blocks in this section.",
                                 "properties": {
                                     "font_family": {"type": "string"},
                                     "font_size_pt": {"type": "number"},
@@ -59,7 +59,7 @@ SET_DOCUMENT_SECTIONS_TOOL: dict = {
                             },
                             "content_blocks": {
                                 "type": "array",
-                                "description": "Bloques de contenido en orden de lectura.",
+                                "description": "Content blocks in reading order.",
                                 "items": {
                                     "type": "object",
                                     "properties": {
@@ -82,17 +82,17 @@ SET_DOCUMENT_SECTIONS_TOOL: dict = {
                                             "type": "integer",
                                             "minimum": 1,
                                             "maximum": 6,
-                                            "description": "Solo para heading.",
+                                            "description": "For heading only.",
                                         },
                                         "items": {
                                             "type": "array",
                                             "items": {"type": "string"},
-                                            "description": "Viñetas o lista numerada.",
+                                            "description": "Bullet or numbered list items.",
                                         },
                                         "headers": {
                                             "type": "array",
                                             "items": {"type": "string"},
-                                            "description": "Encabezados de columna para tipo table.",
+                                            "description": "Column headers for table type.",
                                         },
                                         "rows": {
                                             "type": "array",
@@ -100,17 +100,17 @@ SET_DOCUMENT_SECTIONS_TOOL: dict = {
                                                 "type": "array",
                                                 "items": {"type": "string"},
                                             },
-                                            "description": "Filas de datos para tipo table. Cada elemento es array de celdas.",
+                                            "description": "Data rows for table type. Each item is a cell array.",
                                         },
                                         "url": {
                                             "type": "string",
-                                            "description": "URL devuelta por find_web_image o create_diagram.",
+                                            "description": "URL returned by find_web_image or create_diagram.",
                                         },
-                                        "alt": {"type": "string", "description": "Texto alternativo de la imagen."},
-                                        "caption": {"type": "string", "description": "Pie de imagen."},
+                                        "alt": {"type": "string", "description": "Image alt text."},
+                                        "caption": {"type": "string", "description": "Image caption."},
                                         "style": {
                                             "type": "object",
-                                            "description": "Estilo tipográfico específico de este bloque (anula section_style).",
+                                            "description": "Block-specific typography (overrides section_style).",
                                             "properties": {
                                                 "font_family": {"type": "string"},
                                                 "font_size_pt": {"type": "number"},
@@ -126,7 +126,7 @@ SET_DOCUMENT_SECTIONS_TOOL: dict = {
                             },
                             "body_markdown": {
                                 "type": "string",
-                                "description": "Legacy: solo si no usas content_blocks.",
+                                "description": "Legacy: only if not using content_blocks.",
                             },
                         },
                         "required": ["section_index"],
@@ -143,10 +143,10 @@ SET_STYLE_PROFILE_TOOL: dict = {
     "function": {
         "name": "set_document_style_profile",
         "description": (
-            "Define el perfil tipográfico global del documento. "
-            "Llamar UNA sola vez, antes de set_document_sections. "
-            "El perfil determina los defaults de todo el documento; "
-            "cada sección puede sobreescribir con section_style y cada bloque con style."
+            "Set the document global typography profile. "
+            "Call ONCE, before set_document_sections. "
+            "The profile sets defaults for the whole document; "
+            "each section may override with section_style and each block with style."
         ),
         "parameters": {
             "type": "object",
@@ -157,19 +157,19 @@ SET_STYLE_PROFILE_TOOL: dict = {
                         "Times New Roman", "Arial", "Calibri", "Cambria",
                         "Georgia", "Verdana", "Helvetica", "Courier New",
                     ],
-                    "description": "Fuente base para párrafos del cuerpo.",
+                    "description": "Base font for body paragraphs.",
                 },
                 "base_font_size_pt": {
                     "type": "number",
                     "minimum": 8,
                     "maximum": 36,
-                    "description": "Tamaño de fuente base en puntos.",
+                    "description": "Base font size in points.",
                 },
                 "base_line_height": {
                     "type": "number",
                     "minimum": 1.0,
                     "maximum": 3.0,
-                    "description": "Interlineado (1.5 = 1.5 líneas).",
+                    "description": "Line spacing (1.5 = 1.5 lines).",
                 },
                 "heading_font_family": {
                     "type": "string",
@@ -177,13 +177,13 @@ SET_STYLE_PROFILE_TOOL: dict = {
                         "Times New Roman", "Arial", "Calibri", "Cambria",
                         "Georgia", "Verdana", "Helvetica", "Courier New",
                     ],
-                    "description": "Fuente para encabezados (puede coincidir con base).",
+                    "description": "Heading font (may match base).",
                 },
                 "paragraph_spacing_pt": {
                     "type": "number",
                     "minimum": 0,
                     "maximum": 72,
-                    "description": "Espacio adicional después de cada párrafo en puntos.",
+                    "description": "Extra space after each paragraph in points.",
                 },
             },
             "required": ["base_font_family", "base_font_size_pt"],
@@ -196,25 +196,25 @@ FIND_WEB_IMAGE_TOOL: dict = {
     "function": {
         "name": "find_web_image",
         "description": (
-            "Busca una imagen ilustrativa en Wikimedia Commons (licencias libres CC), "
-            "la descarga y la registra como asset del proyecto. "
-            "Devuelve la URL estable para usar en un bloque `image` dentro de set_document_sections. "
-            "Usar solo cuando la imagen aportaría valor real a la sección (no decorativo)."
+            "Search Wikimedia Commons for an illustrative image (free CC licenses), "
+            "download it, and register as a project asset. "
+            "Returns the stable URL for an `image` block in set_document_sections. "
+            "Use only when the image would add real value (not decorative)."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Términos de búsqueda (inglés o español). Sé específico.",
+                    "description": "Search terms (English or Spanish). Be specific.",
                 },
                 "section_index": {
                     "type": "integer",
-                    "description": "Índice de la sección donde se usará la imagen.",
+                    "description": "Section index where the image will be used.",
                 },
                 "alt": {
                     "type": "string",
-                    "description": "Descripción breve del contenido de la imagen para accesibilidad.",
+                    "description": "Brief image content description for accessibility.",
                 },
             },
             "required": ["query", "section_index", "alt"],
@@ -227,24 +227,24 @@ CREATE_DIAGRAM_TOOL: dict = {
     "function": {
         "name": "create_diagram",
         "description": (
-            "Renderiza un diagrama Mermaid como SVG vía Kroki y lo registra como asset. "
-            "Devuelve la URL estable para usar en un bloque `diagram` dentro de set_document_sections. "
-            "Usar para flujos, arquitecturas, secuencias o relaciones que sean más claros como diagrama."
+            "Render a Mermaid diagram as SVG via Kroki and register as an asset. "
+            "Returns the stable URL for a `diagram` block in set_document_sections. "
+            "Use for flows, architectures, sequences, or relationships clearer as a diagram."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "mermaid_source": {
                     "type": "string",
-                    "description": "Código Mermaid válido (flowchart, sequenceDiagram, classDiagram, etc.).",
+                    "description": "Valid Mermaid code (flowchart, sequenceDiagram, classDiagram, etc.).",
                 },
                 "section_index": {
                     "type": "integer",
-                    "description": "Índice de la sección donde se usará el diagrama.",
+                    "description": "Section index where the diagram will be used.",
                 },
                 "caption": {
                     "type": "string",
-                    "description": "Pie de imagen descriptivo (obligatorio).",
+                    "description": "Descriptive figure caption (required).",
                 },
             },
             "required": ["mermaid_source", "section_index", "caption"],
@@ -263,11 +263,11 @@ def _set_cover_page_tool_for_template(template_id: str) -> dict | None:
         "function": {
             "name": "set_cover_page_fields",
             "description": (
-                "Actualiza la portada del documento según el layout de la plantilla. "
-                "Envía solo campos inferidos del contexto; cadena vacía si no hay dato. "
-                "NUNCA uses placeholders («NOMBRE DEL ESTUDIANTE», etc.). "
-                "Opcionalmente bodyMarkdown para portada libre. "
-                "No sobreescribas campos con confidence = 1.0. Una sola llamada antes de set_document_sections."
+                "Update the document cover per the template layout. "
+                "Send only fields inferred from context; empty string if unknown. "
+                "NEVER use placeholders («STUDENT NAME», etc.). "
+                "Optional bodyMarkdown for freeform cover. "
+                "Do not overwrite fields with confidence = 1.0. Call once before set_document_sections."
             ),
             "parameters": {
                 "type": "object",
@@ -281,22 +281,22 @@ ADD_CITATION_TOOL: dict = {
     "function": {
         "name": "add_citation",
         "description": (
-            "Agrega una referencia bibliográfica al panel de referencias del proyecto. "
-            "Usar para fuentes reales y verificables que refuercen el contenido del documento. "
-            "NO inventar DOIs ni URLs; usar null si no se tiene uno real."
+            "Add a bibliographic reference to the project references panel. "
+            "Use for real, verifiable sources that support document content. "
+            "Do NOT invent DOIs or URLs; use null if none is known."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "apa": {
                     "type": "string",
-                    "description": "Referencia bibliográfica completa en formato APA 7.",
+                    "description": "Full bibliographic reference in APA 7 format.",
                 },
-                "authors": {"type": "string", "description": "Autores en formato APA."},
-                "title": {"type": "string", "description": "Título de la obra."},
-                "year": {"type": "string", "description": "Año de publicación."},
-                "url": {"type": "string", "description": "URL real (null si desconocida)."},
-                "doi": {"type": "string", "description": "DOI real (null si no existe)."},
+                "authors": {"type": "string", "description": "Authors in APA format."},
+                "title": {"type": "string", "description": "Work title."},
+                "year": {"type": "string", "description": "Publication year."},
+                "url": {"type": "string", "description": "Real URL (null if unknown)."},
+                "doi": {"type": "string", "description": "Real DOI (null if none)."},
             },
             "required": ["apa"],
         },
@@ -327,7 +327,7 @@ def prepare_tools_for_project(template_id: str, *, extensive: bool = False) -> l
 
 
 def _draft_is_substantive(draft: str, section_count: int) -> bool:
-    """True si el borrador parece listo (evita bucle lento de tools)."""
+    """True if the draft looks ready (avoids slow tool loop)."""
     cleaned = _clean_draft(draft if isinstance(draft, str) else "")
     n = max(1, int(section_count))
     min_chars = max(160, n * 30)
@@ -346,23 +346,23 @@ def _clip_field(text: str, limit: int = 900) -> str:
 
 
 def _compact_user_prompt_for_prepare(project: Project) -> str:
-    """Prompt de prepare acotado para reducir tokens de entrada y latencia."""
+    """Compact prepare prompt to reduce input tokens and latency."""
     req = getattr(project, "requirements", None)
     section_titles = [
         section.title for section in project.sections.order_by("position", "id").all()
     ]
     parts = [
-        f"Proyecto: {project.name}",
-        f"Plantilla: {project.template}",
-        "Genera TODO el documento en markdown: una línea `## <título>` por sección (títulos exactos abajo) y cuerpo debajo.",
-        "2-4 párrafos por apartado de cuerpo; empieza en el primer `##`.",
-        "Secciones en orden:",
+        f"Project: {project.name}",
+        f"Template: {project.template}",
+        "Generate the ENTIRE document in markdown: one `## <title>` line per section (exact titles below) and body below.",
+        "Write all section body content in Spanish. 2-4 paragraphs per body section; start at the first `##`.",
+        "Sections in order:",
         *[f"- {title}" for title in section_titles],
     ]
     if req is not None:
         parts.extend(
             [
-                "Contexto:",
+                "Context:",
                 f"objetivo: {_clip_field(getattr(req, 'objetivo', ''), 500)}",
                 f"contexto: {_clip_field(getattr(req, 'contexto', ''), 700)}",
                 f"ideas: {_clip_field(getattr(req, 'ideas', ''), 500)}",
@@ -409,9 +409,9 @@ def _set_job_state(
     if finished_at is not None:
         updates["finished_at"] = finished_at
     if updates:
-        # auto_now=True solo se dispara en Model.save(); con QuerySet.update() hay que
-        # tocar updated_at manualmente para que la vista SSE detecte el cambio y emita
-        # el evento de progreso al cliente.
+        # auto_now=True only fires on Model.save(); with QuerySet.update() we must
+        # set updated_at manually so the SSE view detects the change and emits
+        # progress to the client.
         updates["updated_at"] = timezone.now()
         PrepareJob.objects.filter(id=job_id).update(**updates)
 
@@ -424,7 +424,7 @@ _PREPARE_DISALLOWED_EFFORTS = frozenset({"low", "minimal", "none"})
 
 
 def _effective_prepare_reasoning_effort(job_effort: str, cfg) -> str:
-    """Nunca usar modo bajo en preparación de documento (párrafos cortos)."""
+    """Never use low reasoning effort for document prepare (short paragraphs)."""
     effort = (job_effort or cfg.prepare_reasoning_effort or "high").strip().lower()
     if effort in _PREPARE_DISALLOWED_EFFORTS:
         return "medium"
@@ -439,70 +439,69 @@ def _effective_prepare_reasoning_effort(job_effort: str, cfg) -> str:
 def _system_prompt_for_prepare_tools(format_section: str = "") -> str:
     format_block = f"\n\n{format_section}" if format_section else ""
     return (
-        "Eres un redactor académico/profesional en español.\n\n"
-        "FLUJO OBLIGATORIO:\n"
-        "1. Llama `set_document_style_profile` UNA VEZ con el perfil tipográfico coherente con la plantilla y tono:\n"
-        "   - thesis/report académico → Times New Roman 12 pt, interlineado 1.5\n"
-        "   - memo/carta formal corta → Calibri o Arial 11 pt, interlineado 1.15\n"
-        "   - proposal → Cambria o Calibri 11-12 pt\n"
-        "   - No mezcles más de 2 familias tipográficas.\n"
-        "   - Usa solo fuentes dentro de la whitelist del formato académico.\n\n"
-        "1b. Si la plantilla incluye portada (herramienta set_cover_page_fields): llámala UNA VEZ antes de set_document_sections.\n"
-        "   - Solo envía campos inferidos; vacío si no hay dato; sin placeholders genéricos.\n"
-        "   - NO sobreescribas campos con confidence = 1.0 (confirmados por el usuario).\n"
-        "   - Puedes usar bodyMarkdown para una portada distinta si el contexto lo pide (layout freeform).\n\n"
-        "2. Opcionalmente llama `find_web_image` y/o `create_diagram` y/o `add_citation` según el contenido:\n"
-        "   - Usa `find_web_image` cuando una imagen real ilustraría mejor la sección.\n"
-        "   - Usa `create_diagram` para flujos, arquitecturas, secuencias o relaciones complejas.\n"
-        "   - Usa `add_citation` para fuentes reales y verificables (no inventes DOIs/URLs).\n\n"
-        "3. Llama `set_document_sections` con `sections` (section_index 0, 1, 2… alineado a la plantilla).\n"
-        "   - Usa `content_blocks`: array con `type` (paragraph|styled_paragraph|heading|bullet_list|"
-        "numbered_list|blockquote|table|image|diagram), `text` y opcionalmente `level`, `items`, "
-        "`headers`+`rows` (para tabla), `style`.\n"
-        "   - Para tablas: tipo `table` con `headers` (array de strings) y `rows` (array de arrays de strings).\n"
-        "   - Para imágenes/diagramas: tipo `image` o `diagram` con `url` (de find_web_image/create_diagram), "
-        "`alt` y `caption`.\n"
-        "   - Incluye `section_style` por sección y `style` por bloque cuando el estilo difiere del global.\n"
-        "   - PORTADA / portada: NO incluyas en set_document_sections; set_cover_page_fields la gestiona.\n"
-        "   - Cuerpo thesis/report: justificado.\n\n"
-        "RESTRICCIONES:\n"
-        "- NO devuelvas el documento como markdown en el chat; solo en set_document_sections.\n"
-        "- PROHIBIDO en content_blocks.text: narración («Ahora preparo», «Listo», «He identificado la sección», "
-        "«usando la herramienta», tablas Aspecto|Detalle, «pendiente de aprobación», «Aplicar cambios»).\n"
-        "- Solo texto publicable del apartado (párrafos académicos, listas, citas, imágenes). Sin meta ni instrucciones.\n"
-        "- Deja el campo content del mensaje vacío o null; usa únicamente tool_calls.\n"
-        "- No repitas el título del apartado en los bloques.\n"
-        "- No inventes datos citables ni DOIs ficticios.\n"
-        "- Máximo 12 llamadas a herramientas en total.\n"
-        "- EXTENSIÓN: cada apartado de cuerpo (no portada) debe tener al menos 4 párrafos "
-        "sustantivos o equivalente en listas/citas; desarrolla con detalle académico, no resúmenes de una línea.\n"
-        "- PROHIBICIÓN ABSOLUTA: NUNCA escribas código fuente de diagramas (Mermaid, "
-        "GraphViz, PlantUML, ASCII art) como texto del documento. Si una sección necesita "
-        "un diagrama, LLAMA `create_diagram` con el código Mermaid válido. "
-        "El usuario NO debe ver las palabras 'mermaid', 'graph TD', 'flowchart' en su documento.\n"
-        "- PROHIBICIÓN ABSOLUTA: NUNCA escribas URLs de imágenes en content_blocks. "
-        "Si necesitas una imagen, LLAMA `find_web_image` y usa el asset_id devuelto.\n"
-        "- Para METODOLOGIA, PLANTEAMIENTO DEL PROBLEMA, MECANISMO DE ACCIÓN, FLUJO DE PROCESO, "
-        "llama create_diagram SIEMPRE si hay una relación de flujo o proceso que describir.\n"
+        "You are an academic/professional writer. Write all document content in Spanish.\n\n"
+        "MANDATORY FLOW:\n"
+        "1. Call `set_document_style_profile` ONCE with typography aligned to template and tone:\n"
+        "   - thesis/academic report → Times New Roman 12 pt, line spacing 1.5\n"
+        "   - short formal memo/letter → Calibri or Arial 11 pt, line spacing 1.15\n"
+        "   - proposal → Cambria or Calibri 11-12 pt\n"
+        "   - Do not mix more than 2 font families.\n"
+        "   - Use only fonts in the academic format whitelist.\n\n"
+        "1b. If the template includes a cover (set_cover_page_fields): call it ONCE before set_document_sections.\n"
+        "   - Send only inferred fields; empty when unknown; no generic placeholders.\n"
+        "   - Do NOT overwrite fields with confidence = 1.0 (user-confirmed).\n"
+        "   - You may use bodyMarkdown for a custom cover when context requires (freeform layout).\n\n"
+        "2. Optionally call `find_web_image`, `create_diagram`, and/or `add_citation` as needed:\n"
+        "   - Use `find_web_image` when a real image would illustrate the section better.\n"
+        "   - Use `create_diagram` for flows, architectures, sequences, or complex relationships.\n"
+        "   - Use `add_citation` for real, verifiable sources (do not invent DOIs/URLs).\n\n"
+        "3. Call `set_document_sections` with `sections` (section_index 0, 1, 2… aligned to the template).\n"
+        "   - Use `content_blocks`: array with `type` (paragraph|styled_paragraph|heading|bullet_list|"
+        "numbered_list|blockquote|table|image|diagram), `text`, and optionally `level`, `items`, "
+        "`headers`+`rows` (for tables), `style`.\n"
+        "   - For tables: type `table` with `headers` (string array) and `rows` (array of cell arrays).\n"
+        "   - For images/diagrams: type `image` or `diagram` with `url` (from find_web_image/create_diagram), "
+        "`alt`, and `caption`.\n"
+        "   - Include `section_style` per section and `style` per block when style differs from global.\n"
+        "   - COVER / portada: do NOT include in set_document_sections; set_cover_page_fields handles it.\n"
+        "   - Thesis/report body: justified alignment.\n\n"
+        "CONSTRAINTS:\n"
+        "- Do NOT return the document as markdown in chat; only via set_document_sections.\n"
+        "- FORBIDDEN in content_blocks.text: process narration (e.g. «Ahora preparo», «Listo», "
+        "«He identificado la sección», tool narration, Aspecto|Detalle tables, approval prompts).\n"
+        "- Only publishable section text (academic paragraphs, lists, citations, images). No meta or instructions.\n"
+        "- Leave message content empty or null; use tool_calls only.\n"
+        "- Do not repeat the section title in blocks.\n"
+        "- Do not invent citable data or fake DOIs.\n"
+        "- Maximum 12 tool calls total.\n"
+        "- LENGTH: each body section (not cover) needs at least 4 substantive paragraphs "
+        "or equivalent in lists/citations; develop academically, not one-line summaries.\n"
+        "- ABSOLUTE BAN: NEVER write diagram source code (Mermaid, GraphViz, PlantUML, ASCII art) "
+        "as document text. If a section needs a diagram, CALL `create_diagram` with valid Mermaid. "
+        "The user must NOT see 'mermaid', 'graph TD', 'flowchart' in the document.\n"
+        "- ABSOLUTE BAN: NEVER write image URLs in content_blocks. "
+        "If you need an image, CALL `find_web_image` and use the returned asset_id.\n"
+        "- For METODOLOGIA, PLANTEAMIENTO DEL PROBLEMA, MECANISMO DE ACCIÓN, FLUJO DE PROCESO, "
+        "always call create_diagram when describing a flow or process relationship.\n"
         f"{format_block}"
     )
 
 
 def _system_prompt_for_prepare_stream_fallback(*, extensive: bool = False) -> str:
     depth = (
-        "3-5 párrafos sustantivos por apartado de cuerpo."
+        "3-5 substantive paragraphs per body section."
         if extensive
-        else "2-3 párrafos claros por apartado de cuerpo."
+        else "2-3 clear paragraphs per body section."
     )
     return (
-        "Eres un redactor académico en español.\n"
-        "Devuelve SOLO markdown: `## <título exacto>` + cuerpo por cada sección, mismo orden que el usuario.\n"
-        f"{depth} Sin narrar el proceso ni meta-texto. Empieza en el primer `##`."
+        "You are an academic writer. Write all section body content in Spanish.\n"
+        "Return ONLY markdown: `## <exact title>` + body per section, same order as below.\n"
+        f"{depth} No process narration or meta-text. Start at the first `##`."
     )
 
 
 def _user_prompt_for_prepare(project: Project) -> str:
-    """Prompt legado para fallback por streaming (markdown con ## por sección)."""
+    """Legacy prompt for streaming fallback (markdown with ## per section)."""
     req = getattr(project, "requirements", None)
     attachments = []
     if req is not None:
@@ -512,13 +511,14 @@ def _user_prompt_for_prepare(project: Project) -> str:
         section.title for section in project.sections.order_by("position", "id").all()
     ]
     parts = [
-        f"Proyecto: {project.name}",
+        f"Project: {project.name}",
         f"Template: {project.template}",
-        "Genera el documento completo en markdown. Para cada sección usa exactamente una línea:",
-        "`## <título de sección>` (mismo título que abajo), luego el cuerpo en markdown.",
-        "Orden obligatorio de secciones:",
+        "Generate the full document in markdown. Write all section body content in Spanish.",
+        "For each section use exactly one line:",
+        "`## <section title>` (same title as below), then the body in markdown.",
+        "Mandatory section order:",
         *[f"- {title}" for title in section_titles],
-        "Requisitos:",
+        "Requirements:",
         f"- objetivo: {getattr(req, 'objetivo', '')}",
         f"- contexto: {getattr(req, 'contexto', '')}",
         f"- historias: {getattr(req, 'historias', '')}",
@@ -528,16 +528,16 @@ def _user_prompt_for_prepare(project: Project) -> str:
         f"- tono: {getattr(req, 'tono', '')}",
     ]
     if attachments:
-        parts.append("Adjuntos:")
+        parts.append("Attachments:")
         for a in attachments:
             parts.append(f"- {a.filename} ({a.mime_type}, {a.size_bytes} bytes)")
     return "\n".join(parts).strip()
 
 
 def _user_prompt_for_prepare_tools(project: Project, ordered_sections: list[ProjectSection]) -> str:
-    """Instrucciones para tool calling: índices explícitos alineados con la plantilla."""
+    """Tool-calling instructions: explicit indices aligned to the template."""
     base = _user_prompt_for_prepare(project)
-    idx_lines = ["", "Índices para `set_document_sections` (section_index → título exacto):"]
+    idx_lines = ["", "Indices for `set_document_sections` (section_index → exact title):"]
 
     from .cover_page import resolve_cover_layout_id
 
@@ -552,13 +552,13 @@ def _user_prompt_for_prepare_tools(project: Project, ordered_sections: list[Proj
         )
         if managed_cover:
             idx_lines.append(
-                f"  {i}: {s.title}  [gestionado por set_cover_page_fields — omitir en set_document_sections]"
+                f"  {i}: {s.title}  [managed by set_cover_page_fields — omit in set_document_sections]"
             )
             continue
         idx_lines.append(f"  {i}: {s.title}")
         hint = ai_style_hints_for_section(project.template, s.title)
         if hint:
-            idx_lines.append(f"      [estilo] {hint}")
+            idx_lines.append(f"      [style] {hint}")
 
     if cover_layout_id:
         cover = project.thesis_cover if isinstance(project.thesis_cover, dict) else {}
@@ -566,21 +566,21 @@ def _user_prompt_for_prepare_tools(project: Project, ordered_sections: list[Proj
         updatable = [f for f in _THESIS_COVER_FIELDS if float(conf.get(f, 0.0)) < 1.0]
         locked = [f for f in _THESIS_COVER_FIELDS if float(conf.get(f, 0.0)) >= 1.0]
         idx_lines.append("")
-        idx_lines.append(f"PORTADA ACTUAL (layout {cover_layout_id}):")
+        idx_lines.append(f"CURRENT COVER (layout {cover_layout_id}):")
         if cover.get("bodyMarkdown"):
             idx_lines.append(f"  bodyMarkdown: {str(cover.get('bodyMarkdown'))[:200]}…")
         for field in _THESIS_COVER_FIELDS:
             c = float(conf.get(field, 0.0))
             v = cover.get(field, "")
-            lock_str = " [FIJO]" if c >= 1.0 else f" [confianza: {c:.1f}]"
+            lock_str = " [LOCKED]" if c >= 1.0 else f" [confidence: {c:.1f}]"
             idx_lines.append(f"  {field}: {v!r}{lock_str}")
         if updatable:
             idx_lines.append(
-                f"Llama `set_cover_page_fields` para actualizar: {', '.join(updatable)}. "
-                "Infiere del contexto; vacío si no hay dato."
+                f"Call `set_cover_page_fields` to update: {', '.join(updatable)}. "
+                "Infer from context; empty if unknown."
             )
         if locked:
-            idx_lines.append(f"NO modificar (usuario confirmó): {', '.join(locked)}.")
+            idx_lines.append(f"Do NOT modify (user confirmed): {', '.join(locked)}.")
 
     return base + "\n".join(idx_lines)
 
@@ -597,9 +597,9 @@ def _clean_draft(raw: str) -> str:
 
 def split_markdown_draft_into_section_bodies(draft: str, sections: list[ProjectSection]) -> list[str]:
     """
-    Parte un markdown con encabezados ## en cuerpos paralelos a `sections` (mismo orden).
-    Si no hay ##, todo el texto va al primer apartado (compat. respuestas sin estructura).
-    Si hay más bloques ## que secciones, el excedente se concatena al último apartado.
+    Split markdown with ## headings into bodies parallel to `sections` (same order).
+    If no ##, all text goes to the first section (compat. unstructured responses).
+    If there are more ## blocks than sections, excess is appended to the last section.
     """
     raw = draft if isinstance(draft, str) else ""
     t = raw.strip()
@@ -725,9 +725,9 @@ def _apply_draft_to_project(project: Project, draft: str):
 
 def _apply_set_document_tool_message(project: Project, message: dict, *, job_id=None) -> bool:
     """
-    Aplica `set_document_sections` desde un mensaje de assistant con tool_calls.
-    Persiste body (markdown) y body_pm (metadatos de estilo por sección).
-    Devuelve True si se persistió al menos un cuerpo de sección.
+    Apply `set_document_sections` from an assistant message with tool_calls.
+    Persists body (markdown) and body_pm (per-section style metadata).
+    Returns True if at least one section body was saved.
     """
     raw_calls = message.get("tool_calls")
     if not isinstance(raw_calls, list) or not raw_calls:
@@ -787,7 +787,7 @@ def _apply_set_document_tool_message(project: Project, message: dict, *, job_id=
 
 
 def _apply_cover_page_tool_call(project: Project, args: dict) -> bool:
-    """Aplica set_cover_page_fields (o legacy set_thesis_cover_fields)."""
+    """Apply set_cover_page_fields (or legacy set_thesis_cover_fields)."""
     from .cover_page import (
         cover_section_title_for_template,
         merge_cover_from_ai,
@@ -820,7 +820,7 @@ _apply_thesis_cover_tool_call = _apply_cover_page_tool_call
 
 
 def _apply_style_profile(project_id, args: dict) -> None:
-    """Guarda el perfil tipográfico global elegido por la IA en Project.editor_style_profile."""
+    """Save the global typography profile chosen by AI on Project.editor_style_profile."""
     from .document_blocks import _ALLOWED_FONTS
 
     profile: dict = {}
@@ -870,7 +870,7 @@ def _run_blocking_prepare(*, job_id, project: Project, cfg, extensive: bool) -> 
         job_id=job_id,
         phase=PrepareJob.PHASE_DRAFT,
         progress=74,
-        message="Generando borrador",
+        message="Generating draft",
         reasoning_text="",
     )
     result = prepare_chat_completion(
@@ -881,10 +881,10 @@ def _run_blocking_prepare(*, job_id, project: Project, cfg, extensive: bool) -> 
 
 
 def _run_streaming_prepare_fallback(*, job_id, project: Project, cfg, reasoning_effort: str, extensive: bool = False) -> str:
-    """Genera borrador por stream SIN thinking en la API (el razonamiento no va al documento)."""
+    """Generate draft via stream WITHOUT API thinking (reasoning does not go to the document)."""
     from .ai_provider import document_completion_stream
 
-    del reasoning_effort  # no activar thinking en creación de documento
+    del reasoning_effort  # do not enable thinking for document creation
 
     content_chunks: list[str] = []
     last_progress_bump = time.monotonic()
@@ -895,7 +895,7 @@ def _run_streaming_prepare_fallback(*, job_id, project: Project, cfg, reasoning_
         job_id=job_id,
         phase=PrepareJob.PHASE_DRAFT,
         progress=72,
-        message="Generando borrador",
+        message="Generating draft",
         reasoning_text="",
     )
 
@@ -922,7 +922,7 @@ def _run_streaming_prepare_fallback(*, job_id, project: Project, cfg, reasoning_
             _set_job_state(
                 job_id=job_id,
                 progress=progress,
-                message="Generando borrador",
+                message="Generating draft",
             )
 
     if cancelled:
@@ -946,7 +946,7 @@ def _run_tool_calling_loop(
     tools: list[dict] | None = None,
     max_iterations: int = 12,
 ) -> bool:
-    """Loop multi-turno con herramientas. Devuelve True si set_document_sections fue aplicado."""
+    """Multi-turn tool loop. Returns True if set_document_sections was applied."""
     from .prepare_tools import add_citation, create_diagram, find_web_image
 
     extensive = reasoning_effort in ("high", "xhigh")
@@ -985,7 +985,7 @@ def _run_tool_calling_loop(
         except AIProviderError:
             raise
 
-        # No reinyectar narración del asistente en el hilo (solo tool_calls cuenta).
+        # Do not re-inject assistant narration into the thread (only tool_calls matter).
         history_msg = dict(assistant_msg)
         if history_msg.get("tool_calls"):
             history_msg["content"] = None
@@ -1029,7 +1029,7 @@ def _run_tool_calling_loop(
                     ok = _apply_cover_page_tool_call(proj, args)
                 result = {"ok": ok}
                 if ok:
-                    _set_job_state(job_id=job_id, message="Portada actualizada")
+                    _set_job_state(job_id=job_id, message="Cover page updated")
 
             elif fn_name == "find_web_image":
                 if "find_web_image" not in allowed_tool_names:
@@ -1037,14 +1037,14 @@ def _run_tool_calling_loop(
                 else:
                     query = str(args.get("query") or "")[:200]
                     alt = str(args.get("alt") or "imagen")[:200]
-                    _set_job_state(job_id=job_id, message=f"Buscando imagen: {query[:50]}")
+                    _set_job_state(job_id=job_id, message=f"Searching for image: {query[:50]}")
                     result = find_web_image(project=project, query=query, alt=alt)
 
             elif fn_name == "create_diagram":
                 if "create_diagram" not in allowed_tool_names:
                     result = {"skipped": True, "reason": "fast_prepare"}
                 else:
-                    _set_job_state(job_id=job_id, message="Renderizando diagrama Mermaid...")
+                    _set_job_state(job_id=job_id, message="Rendering Mermaid diagram...")
                     result = create_diagram(
                         project=project,
                         mermaid_source=str(args.get("mermaid_source") or ""),
@@ -1057,10 +1057,10 @@ def _run_tool_calling_loop(
                 else:
                     result = add_citation(project=project, reference=args)
                     if "citation_id" in result:
-                        _set_job_state(job_id=job_id, message="Referencia bibliográfica agregada")
+                        _set_job_state(job_id=job_id, message="Bibliographic reference added")
 
             else:
-                result = {"error": f"Herramienta desconocida: {fn_name}"}
+                result = {"error": f"Unknown tool: {fn_name}"}
 
             tool_results.append({
                 "role": "tool",
@@ -1074,7 +1074,7 @@ def _run_tool_calling_loop(
             break
 
         progress_pct = min(93, 68 + iteration * 3)
-        _set_job_state(job_id=job_id, progress=progress_pct, message=f"Procesando contenido (paso {iteration + 1})")
+        _set_job_state(job_id=job_id, progress=progress_pct, message=f"Processing content (step {iteration + 1})")
 
     return tool_ok
 
@@ -1085,7 +1085,7 @@ def _run_tool_calling_loop(
 
 
 def _default_style_profile_args(template_id: str) -> dict:
-    """Perfil tipográfico por defecto sin llamada a la IA."""
+    """Default typography profile without an AI call."""
     if template_id == Project.TEMPLATE_THESIS:
         return {
             "base_font_family": "Times New Roman",
@@ -1114,7 +1114,7 @@ def _is_brief_section_title(title: str) -> bool:
 
 
 def _should_clear_section_body_for_compose(title: str, template: str) -> bool:
-    """Deja portada/brief intactos; el resto lo redacta el frontend en paralelo."""
+    """Leave cover/brief intact; frontend drafts the rest in parallel."""
     from .cover_page import cover_section_title_for_template
 
     if _is_brief_section_title(title):
@@ -1137,8 +1137,8 @@ def _run_light_prepare_setup(
     ordered_sections: list[ProjectSection],
 ) -> None:
     """
-    Prepare rápido: estilos + portada + vaciar cuerpos para que el frontend
-    genere cada apartado en paralelo (sin borrador monolítico de IA).
+    Fast prepare: styles + cover + clear bodies so the frontend
+    drafts each section in parallel (no monolithic AI draft).
     """
     from .cover_page import cover_section_title_for_template, render_cover_body
 
@@ -1146,7 +1146,7 @@ def _run_light_prepare_setup(
         job_id=job_id,
         phase=PrepareJob.PHASE_SECTIONS,
         progress=72,
-        message="Aplicando plantilla y portada",
+        message="Applying template and cover",
     )
 
     _apply_style_profile(project.id, _default_style_profile_args(project.template))
@@ -1182,7 +1182,7 @@ def _run_light_prepare_setup(
     _set_job_state(
         job_id=job_id,
         progress=96,
-        message="Estructura lista; redactando secciones",
+        message="Structure ready; drafting sections",
     )
 
 
@@ -1195,7 +1195,7 @@ def _generate_prepare_draft(
     reasoning_effort: str,
     extensive: bool,
 ) -> None:
-    """Modo normal: solo metadatos. Modo extenso: borrador + herramientas."""
+    """Normal mode: metadata only. Extensive mode: draft + tools."""
     if not extensive:
         _run_light_prepare_setup(
             job_id=job_id,
@@ -1233,7 +1233,7 @@ def _generate_prepare_draft(
         job_id=job_id,
         phase=PrepareJob.PHASE_THINKING,
         progress=82,
-        message="Completando con herramientas (modo extenso)",
+        message="Completing with tools (extensive mode)",
     )
     tool_ok = False
     try:
@@ -1261,7 +1261,7 @@ def _generate_prepare_draft(
 def run_prepare_job(job_id):
     close_old_connections()
     now = timezone.now()
-    _set_job_state(job_id=job_id, status=PrepareJob.STATUS_RUNNING, phase=PrepareJob.PHASE_RECEIVE, progress=0, message="Iniciando", started_at=now)
+    _set_job_state(job_id=job_id, status=PrepareJob.STATUS_RUNNING, phase=PrepareJob.PHASE_RECEIVE, progress=0, message="Starting", started_at=now)
 
     try:
         job = PrepareJob.objects.select_related("project").get(id=job_id)
@@ -1272,12 +1272,12 @@ def run_prepare_job(job_id):
         return
 
     try:
-        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DOCS, progress=40, message="Preparando contexto")
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DOCS, progress=40, message="Preparing context")
 
         if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
             return
 
-        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_SECTIONS, progress=55, message="Generando documento")
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_SECTIONS, progress=55, message="Generating document")
 
         j = PrepareJob.objects.filter(id=job_id).first()
         if j is None or j.status == PrepareJob.STATUS_CANCELLED:
@@ -1303,13 +1303,13 @@ def run_prepare_job(job_id):
         )
 
         finished = timezone.now()
-        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_DONE, phase=PrepareJob.PHASE_DRAFT, progress=100, message="Listo para editar", finished_at=finished, error_code=None)
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_DONE, phase=PrepareJob.PHASE_DRAFT, progress=100, message="Ready to edit", finished_at=finished, error_code=None)
     except AIProviderError as e:
         finished = timezone.now()
-        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, progress=80, message="Error en procesamiento", finished_at=finished, error_code=e.code)
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, progress=80, message="Processing error", finished_at=finished, error_code=e.code)
     except Exception:
         finished = timezone.now()
-        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, progress=80, message="Error en procesamiento", finished_at=finished, error_code="PROCESSING_FAILED")
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, progress=80, message="Processing error", finished_at=finished, error_code="PROCESSING_FAILED")
 
 
 def enqueue_prepare_job(job_id):

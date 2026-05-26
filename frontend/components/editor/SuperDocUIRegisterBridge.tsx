@@ -4,7 +4,7 @@ import { useEffect, type MutableRefObject } from 'react'
 import type { SuperDoc } from 'superdoc'
 import { useSetSuperDoc } from 'superdoc/ui/react'
 
-/** Expone `setSuperDoc` del provider a código que monta `<SuperDoc />` fuera del árbol del ribbon. */
+/** Exposes the provider `setSuperDoc` to code that mounts `<SuperDoc />` outside the ribbon tree. */
 export function SuperDocUIRegisterBridge({
   bridgeRef,
 }: {

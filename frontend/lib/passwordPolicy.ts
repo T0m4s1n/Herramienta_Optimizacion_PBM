@@ -1,6 +1,6 @@
 import * as z from 'zod'
 
-/** Requisitos seguridad básica (local). */
+/** Basic security requirements (local). */
 export const securePasswordSchema = z
  .string()
  .min(8, 'Mínimo 8 caracteres')

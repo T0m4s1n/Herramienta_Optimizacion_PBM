@@ -33,14 +33,14 @@ export function classifySectionWords(wordCount: number): SectionContentStat['sta
 }
 
 /**
- * Vista local del documento antes del análisis con IA — sin llamadas de red.
+ * Local document view before AI analysis — no network calls.
  */
 export function computeSectionContentStats(sections: ProjectSection[]): SectionContentStat[] {
   return sections.map((s) => {
     const wc = countWordsApprox(s.body ?? '')
     return {
       sectionId: s.id,
-      title: (s.title ?? '').trim() || 'Sin título',
+      title: (s.title ?? '').trim() || 'Untitled',
       wordCount: wc,
       chars: (s.body ?? '').trim().length,
       state: classifySectionWords(wc),

@@ -18,7 +18,7 @@ export const apa7Formatter: CitationFormatter = {
     if (citation.apa && citation.apa.trim().length > 3) return citation.apa
     const author = citation.authors || 'Autor, N.'
     const year = citation.year || 's.f.'
-    const title = citation.title || 'Sin título'
+    const title = citation.title || 'Untitled'
     const url = citation.url ? ` ${citation.url}` : ''
     const doi = citation.doi ? ` https://doi.org/${citation.doi}` : url
     return `${author} (${year}). *${title}*.${doi}`

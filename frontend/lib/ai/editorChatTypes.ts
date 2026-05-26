@@ -36,12 +36,12 @@ export type EditorAIChatMessage = {
   scopeLabel?: string
   pending?: boolean
   error?: string
-  /** Compat UI legada (sugerencia genérica). */
+  /** Legacy UI compat (generic suggestion). */
   canApply?: boolean
   proposal?: AIChatProposalRecord | null
   toolCalls?: ChatToolCall[]
   appliedActions?: Array<{ name: string; label: string }>
-  /** Cambios del agente (tools) fusionados; requieren aprobación antes de aplicar al documento. */
+  /** Agent changes (tools) merged; require approval before applying to the document. */
   pendingProjectPatch?: Record<string, unknown> | null
   projectPatchStatus?: ChatProjectPatchApprovalStatus
 }

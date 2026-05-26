@@ -124,7 +124,7 @@ function SortableSectionRow({
                 active ? 'font-semibold text-[#185ABD]' : 'text-[#334155]'
               )}
             >
-              {section.title || 'Sin título'}
+              {section.title || 'Untitled'}
             </span>
             <span className="shrink-0 rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] tabular-nums text-[#64748B]">
               {stats.wordCount.toLocaleString('es-CO')}

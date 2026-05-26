@@ -48,8 +48,8 @@ function imagesFromMarkdownBody(sectionId: string, body: string): ChatImageInser
 }
 
 /**
- * Fusiona parches de varias tool calls del agente (orden cronológico).
- * Evita remontajes intermedios que borran imágenes ya insertadas.
+ * Merges patches from several agent tool calls (chronological order).
+ * Avoids intermediate remounts that wipe already-inserted images.
  */
 export function mergeChatProjectPatches(patches: Record<string, unknown>[]): Record<string, unknown> {
   if (patches.length === 0) return {}

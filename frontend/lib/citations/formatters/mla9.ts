@@ -12,7 +12,7 @@ export const mla9Formatter: CitationFormatter = {
   formatReference(citation: ProjectSavedCitation): string {
     if (citation.apa && citation.apa.trim().length > 3) return citation.apa
     const author = citation.authors || 'Autor, Nombre'
-    const title = citation.title ? `"${citation.title}."` : '"Sin título."'
+    const title = citation.title ? `"${citation.title}."` : '"Untitled."'
     const year = citation.year || 's.f.'
     const url = citation.url ? ` Web. ${citation.url}` : ''
     return `${author}. ${title} ${year}.${url}`

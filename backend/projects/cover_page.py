@@ -1,4 +1,4 @@
-"""Portada flexible por plantilla: perfiles, render sin placeholders y merge para IA."""
+"""Flexible cover per template: profiles, render without placeholders, and AI merge."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-# Campos legacy (thesis_cover JSONField)
+# Legacy fields (thesis_cover JSONField)
 COVER_FIELD_IDS = (
     "title",
     "author1",
@@ -40,29 +40,30 @@ def normalize_section_key(title: str) -> str:
     return ascii_only.upper()
 
 
-# Perfiles de layout (pueden variar por plantilla / sección)
+# Layout profiles (may vary by template / section)
 COVER_LAYOUTS: dict[str, dict[str, Any]] = {
     "thesis_ucc": {
         "id": "thesis_ucc",
-        "label": "Portada de tesis (UCC / académica)",
-        "description": "Título, autores, asesor e institución centrados. Sin texto de relleno.",
+        "label": "Thesis cover (UCC / academic)",
+        "description": "Title, authors, advisor, and institution centered. No filler text.",
         "typography": {"fontFamily": "Times New Roman", "fontSizePt": 12},
         "aiInstructions": (
-            "Portada de tesis: Times New Roman 12 pt, centrado. "
-            "Solo rellena campos que puedas inferir del contexto (nombre del proyecto, requisitos, organización). "
-            "Deja vacío lo desconocido; NUNCA uses «NOMBRE DEL ESTUDIANTE» ni placeholders. "
-            "Título en MAYÚSCULAS; autores en MAYÚSCULAS; «Asesor: …» solo si hay dato; institución solo si aplica."
+            "Thesis cover: Times New Roman 12 pt, centered. "
+            "Only fill fields you can infer from context (project name, requirements, organization). "
+            "Leave unknown fields empty; NEVER use «STUDENT NAME» or placeholders. "
+            "Title in ALL CAPS; authors in ALL CAPS; «Asesor: …» only if known; institution only if applicable. "
+            "Cover text must be in Spanish."
         ),
         "fields": [
-            {"id": "title", "label": "Título del trabajo", "transform": "upper", "group": "main", "required": True},
-            {"id": "author1", "label": "Estudiante 1", "transform": "upper", "group": "authors"},
-            {"id": "author2", "label": "Estudiante 2", "transform": "upper", "group": "authors", "optional": True},
-            {"id": "advisor", "label": "Asesor", "transform": "none", "group": "advisor", "hint": "Prefijo «Asesor:» opcional"},
-            {"id": "university", "label": "Universidad", "transform": "upper", "group": "institution"},
-            {"id": "faculty", "label": "Facultad", "transform": "upper", "group": "institution"},
-            {"id": "program", "label": "Programa", "transform": "upper", "group": "institution"},
-            {"id": "city", "label": "Ciudad", "transform": "upper", "group": "institution"},
-            {"id": "year", "label": "Año", "transform": "none", "group": "institution"},
+            {"id": "title", "label": "Work title", "transform": "upper", "group": "main", "required": True},
+            {"id": "author1", "label": "Student 1", "transform": "upper", "group": "authors"},
+            {"id": "author2", "label": "Student 2", "transform": "upper", "group": "authors", "optional": True},
+            {"id": "advisor", "label": "Advisor", "transform": "none", "group": "advisor", "hint": "Optional «Asesor:» prefix"},
+            {"id": "university", "label": "University", "transform": "upper", "group": "institution"},
+            {"id": "faculty", "label": "Faculty", "transform": "upper", "group": "institution"},
+            {"id": "program", "label": "Program", "transform": "upper", "group": "institution"},
+            {"id": "city", "label": "City", "transform": "upper", "group": "institution"},
+            {"id": "year", "label": "Year", "transform": "none", "group": "institution"},
         ],
         "blocks": [
             {"kind": "field", "field": "title"},
@@ -81,17 +82,17 @@ COVER_LAYOUTS: dict[str, dict[str, Any]] = {
     },
     "report_simple": {
         "id": "report_simple",
-        "label": "Portada de informe",
-        "description": "Título, subtítulo opcional, autor y fecha.",
+        "label": "Report cover",
+        "description": "Title, optional subtitle, author, and date.",
         "typography": {"fontFamily": "Calibri", "fontSizePt": 12},
         "aiInstructions": (
-            "Portada de informe: centrado, título principal, subtítulo opcional si el contexto lo indica, "
-            "autor y fecha. Campos vacíos si no hay dato."
+            "Report cover: centered, main title, optional subtitle if context suggests it, "
+            "author and date. Empty fields when unknown. Cover text must be in Spanish."
         ),
         "fields": [
-            {"id": "title", "label": "Título", "transform": "upper", "group": "main", "required": True},
-            {"id": "author1", "label": "Autor / equipo", "transform": "none", "group": "meta"},
-            {"id": "year", "label": "Fecha o año", "transform": "none", "group": "meta"},
+            {"id": "title", "label": "Title", "transform": "upper", "group": "main", "required": True},
+            {"id": "author1", "label": "Author / team", "transform": "none", "group": "meta"},
+            {"id": "year", "label": "Date or year", "transform": "none", "group": "meta"},
         ],
         "blocks": [
             {"kind": "field", "field": "title"},
@@ -102,13 +103,13 @@ COVER_LAYOUTS: dict[str, dict[str, Any]] = {
     },
     "freeform": {
         "id": "freeform",
-        "label": "Portada libre",
-        "description": "La IA redacta la portada en markdown según la plantilla y el contexto.",
+        "label": "Freeform cover",
+        "description": "AI drafts the cover in markdown per template and context.",
         "typography": {"fontFamily": "Times New Roman", "fontSizePt": 12},
         "aiInstructions": (
-            "Redacta el cuerpo de la portada en markdown (párrafos separados por línea en blanco). "
-            "Centrado visual, sin listas. Adapta estructura al tipo de documento. "
-            "No inventes datos: omite líneas si no hay información."
+            "Draft the cover body in markdown (paragraphs separated by blank lines). "
+            "Visually centered, no lists. Adapt structure to document type. "
+            "Do not invent data: omit lines when unknown. Cover text must be in Spanish."
         ),
         "fields": [],
         "blocks": [],
@@ -129,7 +130,7 @@ def resolve_cover_layout_id(template_id: str, section_title: str) -> str | None:
 
 
 def cover_section_title_for_template(template_id: str) -> str | None:
-    """Título de sección que aloja la portada (PORTADA, RESUMEN, …)."""
+    """Section title that holds the cover (PORTADA, RESUMEN, …)."""
     mapping = SECTION_COVER_LAYOUT.get(template_id) or {}
     if not mapping:
         return None
@@ -210,7 +211,7 @@ def build_cover_seed(
     user_name: str = "",
     user_org: str = "",
 ) -> dict[str, Any]:
-    """Estado inicial: solo título (y año); resto vacío para que la IA o el usuario complete."""
+    """Initial state: title (and year) only; rest empty for AI or user to complete."""
     year = str(datetime.now().year)
     title = _upper(project_name or "")
     layout = get_cover_layout(layout_id) or COVER_LAYOUTS["thesis_ucc"]
@@ -240,7 +241,7 @@ def build_cover_seed(
 
 
 def render_cover_body(cover: dict[str, Any]) -> str:
-    """Genera markdown de portada. Sin placeholders: solo líneas con contenido real."""
+    """Generate cover markdown. No placeholders: only lines with real content."""
     if not isinstance(cover, dict):
         return ""
 
@@ -286,7 +287,7 @@ def _sync_cover_fields(cover: dict) -> None:
 
 
 def merge_cover_from_ai(current: dict, args: dict, *, layout_id: str) -> tuple[dict, bool]:
-    """Merge tool/IA args into cover dict; respeta confidence >= 1.0. Retorna (cover, changed)."""
+    """Merge tool/AI args into cover dict; respects confidence >= 1.0. Returns (cover, changed)."""
     updated = dict(current) if isinstance(current, dict) else {}
     _sync_cover_fields(updated)
     if not updated.get("layoutId"):
@@ -385,15 +386,15 @@ def cover_tool_properties(layout_id: str) -> dict[str, Any]:
     props: dict[str, Any] = {
         "layoutId": {
             "type": "string",
-            "description": f"Layout de portada (usar '{layout_id}' salvo que el contexto pida freeform).",
+            "description": f"Cover layout (use '{layout_id}' unless context requires freeform).",
         },
         "bodyMarkdown": {
             "type": "string",
-            "description": "Alternativa: cuerpo completo en markdown (párrafos con línea en blanco). Omite campos sueltos si usas esto.",
+            "description": "Alternative: full body in markdown (paragraphs with blank lines). Omit separate fields if using this.",
         },
         "confidence": {
             "type": "object",
-            "description": "Confianza 0-1 por campo enviado.",
+            "description": "Confidence 0-1 per field sent.",
             "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1},
         },
     }
@@ -416,19 +417,19 @@ def build_cover_suggest_prompt(
 ) -> tuple[str, str]:
     layout = get_cover_layout(layout_id) or COVER_LAYOUTS["thesis_ucc"]
     system = (
-        "Eres un asistente que completa portadas de documentos académicos en español.\n"
-        "Responde ÚNICAMENTE con un JSON válido (sin markdown fences).\n"
+        "You complete academic document covers. Field values and bodyMarkdown must be in Spanish.\n"
+        "Reply ONLY with valid JSON (no markdown fences).\n"
         f"Layout: {layout_id} — {layout.get('label', '')}\n"
         f"{layout.get('aiInstructions', '')}\n\n"
-        "Estructura de respuesta:\n"
+        "Response shape:\n"
         "{\n"
         '  "layoutId": string,\n'
         '  "fields": { "title": "", "author1": "", ... },\n'
-        '  "bodyMarkdown": null o string (solo si layout freeform o portada muy custom),\n'
+        '  "bodyMarkdown": null or string (only for freeform or highly custom cover),\n'
         '  "confidence": { "title": 0.0-1.0, ... }\n'
         "}\n"
-        "Reglas: no inventes nombres ni instituciones; cadena vacía si no hay dato; "
-        "confidence alta solo con evidencia en el contexto."
+        "Rules: do not invent names or institutions; empty string when unknown; "
+        "high confidence only with evidence in context."
     )
     user = json.dumps(
         {

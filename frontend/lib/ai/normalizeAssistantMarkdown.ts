@@ -35,13 +35,13 @@ export function normalizeAssistantMarkdown(content: string): string {
   // Separadores visuales del modelo → regla horizontal markdown
   s = s.replace(/^[\s─\-_]{8,}\s*$/gm, '---')
 
-  // Viñetas con guión largo (– / —) → lista markdown
+  // Long-dash bullets (– / —) → markdown list
   s = s.replace(/^[\u2013\u2014]\s+/gm, '- ')
 
   // Tablas sin fila separadora: inserta |---|---| tras la cabecera
   s = insertGfmTableSeparators(s)
 
-  // Evita párrafos gigantes por saltos triples
+  // Avoid huge paragraphs from triple line breaks
   s = s.replace(/\n{3,}/g, '\n\n')
 
   return s

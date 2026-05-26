@@ -121,9 +121,8 @@ def _serialize_job(job: PrepareJob) -> dict:
 
 
 def _synthetic_cancelled_job(*, project_id, error_code: str, message: str) -> dict:
-    """Job sintético en estado cancelled para responder al polling cuando el
-    proyecto o el job ya no existen. Permite que clientes en bucle de polling
-    detengan su setInterval sin romper el contrato (no requiere status==404)."""
+    """Synthetic cancelled job for polling when the project or job no longer exists.
+    Lets polling clients stop setInterval without breaking the contract (no status==404)."""
     now_iso = _iso(timezone.now())
     return {
         "id": None,
@@ -411,14 +410,14 @@ class ProjectCoverSuggestView(APIView):
         if not cover_section:
             return error_response(
                 "VALIDATION_ERROR",
-                "Esta plantilla no tiene portada configurable.",
+                "This template has no configurable cover page.",
                 status.HTTP_400_BAD_REQUEST,
             )
         layout_id = resolve_cover_layout_id(project.template, cover_section)
         if not layout_id:
             return error_response(
                 "VALIDATION_ERROR",
-                "Esta plantilla no tiene portada configurable.",
+                "This template has no configurable cover page.",
                 status.HTTP_400_BAD_REQUEST,
             )
 
@@ -460,7 +459,7 @@ class ProjectCoverSuggestView(APIView):
         if not parsed:
             return error_response(
                 "AI_PARSE_ERROR",
-                "No se pudo interpretar la sugerencia de portada.",
+                "Could not parse the cover page suggestion.",
                 status.HTTP_502_BAD_GATEWAY,
             )
 
@@ -544,7 +543,7 @@ class ProjectPrepareView(APIView):
         if not status_info["hasRequirements"]:
             return error_response(
                 "REQUIREMENTS_REQUIRED",
-                "Completa requisitos antes de iniciar la preparacion IA.",
+                "Complete requirements before starting AI prepare.",
                 status.HTTP_400_BAD_REQUEST,
                 details=status_info,
             )
@@ -573,7 +572,7 @@ class ProjectPrepareView(APIView):
             status=PrepareJob.STATUS_QUEUED,
             phase=PrepareJob.PHASE_RECEIVE,
             progress=0,
-            message="En cola",
+            message="Queued",
             reasoning_effort=reasoning_effort or "",
         )
         enqueue_prepare_job(job.id)
@@ -587,19 +586,16 @@ class ProjectPrepareStatusView(APIView):
     def get(self, request, id):
         project = get_project_for_user(user=request.user, project_id=id)
         if not project:
-            # En lugar de 404, devolvemos un "job sintético" en estado cancelled.
-            # Razón: si un cliente con la página de preparación abierta entra a
-            # polear este endpoint y el proyecto fue borrado, devolver 404 hace
-            # que el frontend (especialmente versiones viejas en pestañas no
-            # recargadas) entre en bucle infinito de reintentos. Devolver un
-            # cancelled hace que el cliente limpie su setInterval y libere
-            # recursos sin tener que recargar manualmente.
+            # Instead of 404, return a synthetic cancelled job.
+            # If a client with the prepare page open polls after the project was
+            # deleted, 404 can trap old frontends in infinite retries. Returning
+            # cancelled lets the client clear setInterval without a manual reload.
             return Response(
                 {
                     "job": _synthetic_cancelled_job(
                         project_id=id,
                         error_code="NOT_FOUND",
-                        message="El proyecto ya no existe o no es accesible.",
+                        message="The project no longer exists or is not accessible.",
                     )
                 },
                 status=status.HTTP_200_OK,
@@ -607,14 +603,14 @@ class ProjectPrepareStatusView(APIView):
 
         job = PrepareJob.objects.filter(project=project).order_by("-updated_at").first()
         if not job:
-            # Mismo razonamiento: sin job activo, marcamos cancelled para que el
-            # cliente deje de polear; si quiere uno nuevo debe POST /prepare.
+            # Same reasoning: no active job → cancelled so the client stops polling;
+            # POST /prepare to start a new one.
             return Response(
                 {
                     "job": _synthetic_cancelled_job(
                         project_id=project.id,
                         error_code="PROCESSING_NOT_FOUND",
-                        message="No hay preparación activa para este proyecto.",
+                        message="No active prepare job for this project.",
                     )
                 },
                 status=status.HTTP_200_OK,
@@ -645,7 +641,7 @@ class ProjectPrepareCancelView(APIView):
         finished = timezone.now()
         PrepareJob.objects.filter(id=job.id).update(
             status=PrepareJob.STATUS_CANCELLED,
-            message="Cancelado por el usuario",
+            message="Cancelled by user",
             finished_at=finished,
             error_code=None,
         )
@@ -904,24 +900,24 @@ class ProjectAIMessageEventsView(APIView):
 
 _INLINE_EDIT_ACTION_INSTRUCTIONS = {
     "improve": (
-        "Reescribe el texto con mayor claridad, fluidez y precisión. Mantén el mismo idioma, "
-        "el mismo significado y un tono coherente con el contexto. No cambies la longitud sustancialmente."
+        "Rewrite for clarity, flow, and precision. Keep the same language, "
+        "meaning, and tone consistent with context. Do not change length substantially."
     ),
     "shorten": (
-        "Acorta el texto eliminando redundancias y palabras vacías. Mantén las ideas clave y el "
-        "mismo idioma. Devuelve aproximadamente el 60–80% de la longitud original."
+        "Shorten by removing redundancy and filler. Keep key ideas and the "
+        "same language. Return roughly 60–80% of the original length."
     ),
     "expand": (
-        "Expande el texto con mayor detalle y precisión. Añade contexto, ejemplos o matices que "
-        "enriquezcan las ideas. Mantén el mismo idioma y registro."
+        "Expand with more detail and precision. Add context, examples, or nuance "
+        "that enrich the ideas. Keep the same language and register."
     ),
     "proofread": (
-        "Corrige ortografía, gramática y puntuación SIN cambiar el estilo, las ideas ni el tono. "
-        "No reescribas: solo limpia errores."
+        "Fix spelling, grammar, and punctuation WITHOUT changing style, ideas, or tone. "
+        "Do not rewrite—only clean errors."
     ),
     "translate": (
-        "Traduce el texto al idioma objetivo indicado en el contexto. Si no se indica idioma "
-        "objetivo, traduce al inglés. Mantén el sentido, registro y estructura. No comentes."
+        "Translate to the target language indicated in context. If none is given, "
+        "translate to English. Preserve meaning, register, and structure. No commentary."
     ),
 }
 
@@ -954,13 +950,13 @@ def _inline_edit_stream_delta(chunk: AIProviderStreamChunk) -> str:
 
 
 def _sanitize_inline_edit_response(text: str, selected_text: str) -> str:
-    """Elimina meta-razonamiento en inglés que algunos modelos devuelven en lugar del reemplazo."""
+    """Strip meta-reasoning some models return instead of the replacement text."""
     cleaned = text.strip()
     if cleaned.startswith("```") and cleaned.endswith("```"):
         cleaned = re.sub(r"^```\w*\n?", "", cleaned)
         cleaned = re.sub(r"\n?```$", "", cleaned).strip()
 
-    # Cortar todo lo anterior a delimitadores de eco del prompt.
+    # Cut everything before prompt-echo delimiters.
     for pattern in (
         r"(?is)^.*?(?:the original selected text is:|texto seleccionado:)\s*",
         r"(?is)^.*?(?:we need to output only[^.]*\.\s*)+",
@@ -1015,22 +1011,22 @@ def _build_inline_edit_user_prompt(
     selected_text: str,
     context: dict,
 ) -> str:
-    """Prompt mínimo → menos tokens y menos eco de instrucciones en la salida."""
+    """Minimal prompt → fewer tokens and less instruction echo in output."""
     target_lang = (context.get("targetLanguage") or "").strip()
     if action == "translate" and target_lang:
-        return f"{instruction} (idioma: {target_lang})\n\n{selected_text}"
+        return f"{instruction} (language: {target_lang})\n\n{selected_text}"
     return f"{instruction}\n\n{selected_text}"
 
 
 class ProjectAIInlineEditView(APIView):
-    """Endpoint optimizado para edits de selección rápidos.
+    """Optimized endpoint for fast selection edits.
 
-    A diferencia de `ProjectAIDocumentSelectionView`:
-    - No persiste ningún `AIMessage` (cero writes a DB → menos latencia).
-    - Devuelve SSE en streaming: el frontend pinta el reemplazo a medida que la IA lo genera.
-    - Usa `chat_completion_stream` (sin reasoning) por defecto: time-to-first-token ~1–2 s.
-    - Prompt cortos y específicos por acción (improve/shorten/expand/proofread/translate/custom).
-    - Recorta `context.before`/`after` a 240 caracteres para no perder tiempo en tokens irrelevantes.
+    Unlike `ProjectAIDocumentSelectionView`:
+    - Does not persist any `AIMessage` (zero DB writes → lower latency).
+    - Returns streaming SSE: the frontend paints the replacement as the AI generates it.
+    - Uses `chat_completion_stream` (no reasoning) by default: time-to-first-token ~1–2 s.
+    - Short, action-specific prompts (improve/shorten/expand/proofread/translate/custom).
+    - Trims `context.before`/`after` to 240 chars to avoid irrelevant tokens.
     """
 
     permission_classes = [IsAuthenticated, Session2FAVerified]
@@ -1046,7 +1042,7 @@ class ProjectAIInlineEditView(APIView):
         action = (payload.get("action") or "").strip().lower()
         context = payload.get("context") or {}
         custom_instruction = (payload.get("customInstruction") or "").strip()
-        # mode: 'insert' → FIM (Fill In the Middle, ~30–50% más rápido al primer token);
+        # mode: 'insert' → FIM (Fill In the Middle, ~30–50% faster time-to-first-token);
         # 'replace' → chat completion (necesita instruction-following).
         # Default 'replace' por backward-compat con la firma original.
         edit_mode = (payload.get("mode") or "replace").strip().lower()
@@ -1071,8 +1067,8 @@ class ProjectAIInlineEditView(APIView):
             custom_instruction if action == "custom" else _INLINE_EDIT_ACTION_INSTRUCTIONS[action]
         )
         system_prompt = (
-            "Editor de documentos. Responde ÚNICAMENTE con el texto que reemplaza la selección. "
-            "Mismo idioma que el fragmento. Prohibido: explicar, meta-texto en inglés, repetir "
+            "Document editor. Reply ONLY with text that replaces the selection. "
+            "Same language as the fragment. Forbidden: explain, English meta-text, repeat "
             "instrucciones, comillas envolventes, encabezados o etiquetas."
         )
         user_prompt = _build_inline_edit_user_prompt(
@@ -1084,8 +1080,8 @@ class ProjectAIInlineEditView(APIView):
 
         # ---- FIM prompt para mode='insert' ----
         # Para "insert" no tenemos texto a transformar: el `selectedText` es el bloque actual
-        # y el modelo debe generar contenido que continúe naturalmente. FIM brilla aquí porque:
-        # - No necesita instruction-following ("escribe esto"), solo continúa el contexto.
+        # and the model should continue naturally. FIM works well here because:
+        # - No instruction-following needed ("write this")—just continue context.
         # - El proveedor optimiza el TTFT para FIM (objetivo: code/text completion).
         # Construimos prefix = before + selectedText, suffix = after; FIM rellena entre ambos.
         fim_prefix = ""
@@ -1098,7 +1094,7 @@ class ProjectAIInlineEditView(APIView):
             if section_title:
                 header_lines.append(f"# {section_title}")
             if action == "custom" and custom_instruction:
-                # Comentario inline que guía al modelo sin atravesar la frontera prefix→suffix.
+                # Inline comment guides the model without crossing the prefix→suffix boundary.
                 header_lines.append(f"<!-- {custom_instruction} -->")
             header = ("\n".join(header_lines) + "\n\n") if header_lines else ""
             fim_prefix = header + (before + ("\n\n" if before else "") + selected_text).rstrip() + " "
@@ -1122,8 +1118,8 @@ class ProjectAIInlineEditView(APIView):
                                 {"delta": chunk.delta, "text": full_response},
                             )
                     except AIProviderError as fim_err:
-                        # Fallback silencioso a chat si FIM no está disponible (otro provider).
-                        # Solo aplicamos fallback cuando aún NO hemos emitido deltas.
+                        # Silent fallback to chat if FIM is unavailable (other provider).
+                        # Only fallback when we have NOT emitted deltas yet.
                         if fim_err.code == "AI_FIM_UNAVAILABLE" and not full_response:
                             yield _sse("connecting", {"provider": "ai", "engine": "chat_fallback"})
                             for chunk in chat_completion_stream(
@@ -1163,7 +1159,7 @@ class ProjectAIInlineEditView(APIView):
                 if not cleaned:
                     yield _sse(
                         "failed",
-                        {"errorCode": "AI_PROVIDER_ERROR", "message": "Respuesta vacía del proveedor."},
+                        {"errorCode": "AI_PROVIDER_ERROR", "message": "Empty response from provider."},
                     )
                     return
                 yield _sse("completed", {"text": cleaned})
@@ -1175,15 +1171,15 @@ class ProjectAIInlineEditView(APIView):
             except Exception:
                 yield _sse(
                     "failed",
-                    {"errorCode": "AI_PROVIDER_ERROR", "message": "Error inesperado durante el stream."},
+                    {"errorCode": "AI_PROVIDER_ERROR", "message": "Unexpected error during stream."},
                 )
 
         resp = StreamingHttpResponse(stream(), content_type="text/event-stream")
         resp["Cache-Control"] = "no-cache"
-        # X-Accel-Buffering=no: estándar para deshabilitar buffering en nginx/Railway/Cloudflare.
+        # X-Accel-Buffering=no: standard to disable buffering on nginx/Railway/Cloudflare.
         resp["X-Accel-Buffering"] = "no"
-        # Content-Encoding identity: evita que algún middleware intente comprimir y, al hacerlo,
-        # acumule el stream completo antes de mandarlo.
+        # Content-Encoding identity: prevents middleware from compressing and buffering
+        # the full stream before sending.
         resp["Content-Encoding"] = "identity"
         return resp
 
@@ -1214,11 +1210,11 @@ class ProjectAIDocumentSelectionView(APIView):
             return error_response("VALIDATION_ERROR", "context must be an object", status.HTTP_400_BAD_REQUEST)
 
         action_instruction_map = {
-            "improve": "Mejora claridad y fluidez manteniendo el significado original.",
-            "shorten": "Acorta el texto manteniendo las ideas clave.",
-            "expand": "Expande el texto con mayor detalle y precision.",
-            "proofread": "Corrige ortografia y gramatica, manteniendo el estilo.",
-            "translate": "Traduce el texto al idioma objetivo del documento.",
+            "improve": "Improve clarity and flow while keeping the original meaning.",
+            "shorten": "Shorten the text while keeping key ideas.",
+            "expand": "Expand the text with more detail and precision.",
+            "proofread": "Fix spelling and grammar while keeping the style.",
+            "translate": "Translate the text to the document target language.",
             "custom": custom_instruction,
         }
         action_instruction = action_instruction_map[action]
@@ -1230,18 +1226,18 @@ class ProjectAIDocumentSelectionView(APIView):
         paper_size = (context.get("paperSize") or "").strip()
         prompt = "\n".join(
             [
-                "Eres un asistente de redaccion para edicion de texto seleccionado.",
-                "Devuelve SOLO el texto final para reemplazar la seleccion, sin explicaciones ni encabezados.",
-                f"Accion: {action}",
-                f"Instruccion: {action_instruction}",
-                f"Documento: {document_name or 'N/A'}",
-                f"Seccion: {section_title or 'N/A'}",
+                "You are a writing assistant for selected-text editing.",
+                "Return ONLY the final replacement text, no explanations or headings.",
+                f"Action: {action}",
+                f"Instruction: {action_instruction}",
+                f"Document: {document_name or 'N/A'}",
+                f"Section: {section_title or 'N/A'}",
                 f"BlockIndex: {block_index}",
                 f"SectionId: {section_id or 'N/A'}",
-                f"Papel: {paper_size or 'N/A'}",
-                f"Contexto antes: {before}",
-                f"Texto seleccionado: {selected_text}",
-                f"Contexto despues: {after}",
+                f"Paper: {paper_size or 'N/A'}",
+                f"Context before: {before}",
+                f"Selected text: {selected_text}",
+                f"Context after: {after}",
             ]
         )
 

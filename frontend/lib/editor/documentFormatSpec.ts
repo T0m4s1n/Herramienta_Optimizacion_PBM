@@ -1,5 +1,5 @@
 /**
- * Resuelve tipografía de cuerpo según formato académico + overrides del chat/backend.
+ * Resolves body typography from academic format + chat/backend overrides.
  * Espejo simplificado de backend/projects/document_formats.py (get_format_spec).
  */
 

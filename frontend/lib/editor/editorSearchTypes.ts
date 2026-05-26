@@ -1,4 +1,4 @@
-/** Opciones y resultados del panel Buscar del editor. */
+/** Options and results for the editor Find panel. */
 
 export type EditorSearchOptions = {
   matchCase: boolean

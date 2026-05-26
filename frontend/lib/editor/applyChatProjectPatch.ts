@@ -1,5 +1,5 @@
 /**
- * Aplica en cliente los cambios que el agente de chat persiste vía tools (projectPatch).
+ * Applies on the client changes the chat agent persists via tools (projectPatch).
  */
 import type { SuperDoc } from 'superdoc'
 
@@ -41,11 +41,11 @@ export type ApplyChatProjectPatchResult = {
   savedCitations?: ProjectSavedCitation[]
   thesisCover?: ThesisCoverWithConfidence
   remountEditor: boolean
-  /** Insertar figuras en el editor (en vivo o tras remount). */
+  /** Insert figures in the editor (live or after remount). */
   imageInserts: ChatImageInsertPatch[]
   /** Si true, remontar desde markdown de secciones (no reutilizar PM viejo). */
   remountFromMarkdown: boolean
-  /** Insertar nodos imagen en PM (false si la figura ya va en markdown del remount). */
+  /** Insert image nodes in PM (false if figure is already in remount markdown). */
   applyPmImageInserts: boolean
   editorDocumentPm?: Record<string, unknown>
 }

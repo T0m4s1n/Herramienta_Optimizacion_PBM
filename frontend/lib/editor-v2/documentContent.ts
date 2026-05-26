@@ -1,7 +1,7 @@
 import { combineSectionsToMarkdown } from '@/lib/editor-v2/sectionMarkdown'
 import type { ProjectSection } from '@/lib/projectTypes'
 
-/** ¿Hay texto sustantivo en las secciones (p. ej. tras prepare)? */
+/** Whether sections have substantive text (e.g. after prepare). */
 export function sectionsHaveSubstantiveBody(
   sections: ReadonlyArray<{ body?: string }>,
   minChars = 40
@@ -10,7 +10,7 @@ export function sectionsHaveSubstantiveBody(
   return total >= minChars
 }
 
-/** Extrae texto visible de un árbol ProseMirror JSON. */
+/** Extracts visible text from a ProseMirror JSON tree. */
 export function extractPmPlainText(node: unknown): string {
   if (node == null) return ''
   if (typeof node === 'string') return node
@@ -34,8 +34,8 @@ export function pmPlainTextLength(pm: Record<string, unknown> | null | undefined
 }
 
 /**
- * PM guardado con contenido legible (no solo metadatos OOXML de un blank.docx vacío).
- * Un doc vacío suele pesar miles de caracteres en JSON pero ~0 texto.
+ * Saved PM with readable content (not only OOXML metadata from an empty blank.docx).
+ * An empty doc often weighs thousands of JSON characters but ~0 text.
  */
 export function isSubstantivePmJson(
   pm: Record<string, unknown> | null | undefined,
@@ -53,8 +53,8 @@ export type EditorBootstrapSource =
   | { kind: 'markdown'; markdown: string }
 
 /**
- * Qué debe recibir SuperDoc al montar: JSON solo si hay texto real en PM;
- * si no, markdown combinado de secciones.
+ * What SuperDoc should receive on mount: JSON only if PM has real text;
+ * otherwise combined section markdown.
  */
 export function resolveEditorBootstrap(
   sections: ProjectSection[],
@@ -66,7 +66,7 @@ export function resolveEditorBootstrap(
   return { kind: 'markdown', markdown: combineSectionsToMarkdown(sections) }
 }
 
-/** PM persistido que ocupa espacio pero no tiene texto (autosave de plantilla vacía). */
+/** Persisted PM that takes space but has no text (autosave of empty template). */
 export function isStaleEmptyEditorPm(
   editorDocumentPm: Record<string, unknown> | null | undefined,
   sections: ReadonlyArray<{ body?: string }>

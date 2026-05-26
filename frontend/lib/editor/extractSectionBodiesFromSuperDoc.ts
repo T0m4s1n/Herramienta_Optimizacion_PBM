@@ -22,7 +22,7 @@ function pickLongest(...candidates: Array<string | undefined | null>): string {
   return best
 }
 
-/** Texto por apartado desde `doc.extract()` (bloques del documento abierto). */
+/** Per-section text from `doc.extract()` (open document blocks). */
 export function extractSectionBodiesFromSuperDoc(
   instance: InstanceType<typeof SuperDoc> | null | undefined,
   sections: ReadonlyArray<Pick<ProjectSection, 'id' | 'title'>>
@@ -83,7 +83,7 @@ export function extractSectionBodiesFromSuperDoc(
   return out.size > 0 ? out : null
 }
 
-/** Mejor cuerpo por apartado: markdown exportado, extract o body previo. */
+/** Best body per section: exported markdown, extract, or previous body. */
 export async function resolveSectionBodiesFromLiveEditor(
   instance: InstanceType<typeof SuperDoc> | null | undefined,
   sections: ProjectSection[]

@@ -14,7 +14,7 @@ export async function listAvailableTemplateIds(): Promise<ProjectTemplateId[]> {
       .map((x) => x.id)
       .filter((id): id is ProjectTemplateId => isProjectTemplateId(id))
     // Mantiene visibilidad de plantillas frontend (p. ej. thesis)
-    // aunque el backend aún no las publique en /api/templates.
+    // even when the backend does not yet publish them on /api/templates.
     const merged = Array.from(new Set<ProjectTemplateId>([...idsFromBackend, ...DEFAULT_TEMPLATE_IDS]))
     return merged.length > 0 ? merged : DEFAULT_TEMPLATE_IDS
   } catch {
