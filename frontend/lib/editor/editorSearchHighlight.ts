@@ -12,7 +12,28 @@ const HIT_CLASS = 'wordy-find-hit'
 const ACTIVE_CLASS = 'wordy-find-active'
 const HIT_HL = 'wordy-find-hit'
 const ACTIVE_HL = 'wordy-find-active'
+const HIGHLIGHT_STYLE_ID = 'wordy-find-highlight-css'
 const MAX_HIGHLIGHTS = 300
+
+/** PostCSS in globals.css cannot parse ::highlight(); inject once on the client. */
+function ensureHighlightStyles(): void {
+  if (typeof document === 'undefined' || document.getElementById(HIGHLIGHT_STYLE_ID)) return
+  const style = document.createElement('style')
+  style.id = HIGHLIGHT_STYLE_ID
+  style.textContent = `
+::highlight(${HIT_HL}) {
+  background-color: rgba(250, 204, 21, 0.45);
+}
+::highlight(${ACTIVE_HL}) {
+  background-color: rgba(251, 146, 60, 0.7);
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-decoration-color: #ea580c;
+  text-decoration-thickness: 2px;
+}
+`
+  document.head.appendChild(style)
+}
 
 function editorHost(): HTMLElement | null {
   const el = document.querySelector('.editor-superdoc-editor-host')
@@ -43,6 +64,7 @@ function clearCssHighlights(): void {
 }
 
 function applyCssHighlights(matches: EditorSearchMatch[], activeIndex: number): void {
+  ensureHighlightStyles()
   const api = getHighlightApi()
   if (!api) return
   const host = editorHost()
