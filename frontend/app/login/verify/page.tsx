@@ -13,7 +13,7 @@ function VerifyTwoFactorContent() {
   const { login } = useAuth()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const next = searchParams.get('next') || '/proyectos/nuevo'
+  const next = searchParams.get('next') || '/projects/new'
 
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)

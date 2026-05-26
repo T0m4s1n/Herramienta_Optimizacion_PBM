@@ -5,7 +5,7 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-/** True en el navegador cuando se sirve desde localhost (desarrollo local). */
+/** True in the browser when served from localhost (local development). */
 export function isLocalhost(): boolean {
   if (typeof window === 'undefined') return false
   const h = window.location.hostname

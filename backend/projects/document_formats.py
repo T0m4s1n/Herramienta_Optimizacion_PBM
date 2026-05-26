@@ -1,9 +1,9 @@
-"""Especificaciones completas de formatos académicos (tipografía, headings, citas, portada).
+"""Full academic format specs (typography, headings, citations, cover).
 
-Consumido por:
-- prepare_jobs.py  → inyección en system prompt y validación de set_document_style_profile
-- views.py         → default por plantilla al crear proyecto
-- ai_views.py      → endpoint GET /api/formats
+Used by:
+- prepare_jobs.py  → system prompt injection and set_document_style_profile validation
+- views.py         → default per template when creating a project
+- ai_views.py      → GET /api/formats endpoint
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import copy
 from typing import Any
 
 # ---------------------------------------------------------------------------
-# Specs por formato
+# Per-format specs
 # ---------------------------------------------------------------------------
 
 APA7: dict[str, Any] = {
@@ -216,7 +216,7 @@ VANCOUVER: dict[str, Any] = {
 }
 
 # ---------------------------------------------------------------------------
-# Índices
+# Indices
 # ---------------------------------------------------------------------------
 
 FORMATS: dict[str, dict[str, Any]] = {
@@ -255,7 +255,7 @@ def get_page_numbers_config(
     *,
     author_last_name: str = "",
 ) -> dict[str, Any]:
-    """Numeración por formato académico (campo PAGE en export .docx)."""
+    """Page numbering per academic format (PAGE field in .docx export)."""
     spec = FORMATS.get(format_id) or FORMATS["apa7"]
     page = spec.get("page") or {}
     position = page.get("page_number_position") or "top-right"
@@ -280,7 +280,7 @@ def get_page_numbers_config(
 
 
 def get_format_spec(format_id: str, overrides: dict | None = None) -> dict[str, Any]:
-    """Devuelve la spec del formato con overrides mergeados (deep-merge no destructivo)."""
+    """Return format spec with merged overrides (non-destructive deep-merge)."""
     base = copy.deepcopy(FORMATS.get(format_id) or FORMATS["apa7"])
     if overrides:
         _deep_merge(base, overrides)
@@ -298,7 +298,7 @@ def _deep_merge(base: dict, patch: dict) -> None:
 
 
 def build_format_prompt_section(format_id: str, overrides: dict | None = None) -> str:
-    """Genera el bloque de instrucciones de formato para inyectar en el system prompt."""
+    """Build format instruction block for the system prompt."""
     spec = get_format_spec(format_id, overrides)
     label = spec.get("label", format_id)
     body = spec.get("body", {})
@@ -314,33 +314,33 @@ def build_format_prompt_section(format_id: str, overrides: dict | None = None) -
     def _hdesc(h: dict) -> str:
         parts: list[str] = []
         if h.get("all_caps"):
-            parts.append("MAYÚSCULAS")
+            parts.append("ALL CAPS")
         if h.get("bold"):
-            parts.append("negrita")
+            parts.append("bold")
         if h.get("italic"):
-            parts.append("cursiva")
+            parts.append("italic")
         style = " ".join(parts) or "normal"
         ps = h.get("prefix_style", "")
-        ps_str = f" (prefijo: {ps})" if ps else ""
-        tp = " (termina en punto)" if h.get("trailing_period") else ""
-        ind = " [sangrado]" if h.get("indent") else ""
-        return f"Nivel {h['level']}: {h.get('alignment','left')}, {style}{ps_str}{ind}{tp}"
+        ps_str = f" (prefix: {ps})" if ps else ""
+        tp = " (trailing period)" if h.get("trailing_period") else ""
+        ind = " [indent]" if h.get("indent") else ""
+        return f"Level {h['level']}: {h.get('alignment','left')}, {style}{ps_str}{ind}{tp}"
 
-    hdesc = "; ".join(_hdesc(h) for h in headings) if headings else "jerarquía estándar"
+    hdesc = "; ".join(_hdesc(h) for h in headings) if headings else "standard hierarchy"
 
     in_text = cit.get("in_text_pattern", "")
     in_text_ex = cit.get("in_text_example", "")
     etal = cit.get("in_text_etal_threshold")
-    etal_str = f"; et al. desde {etal} autores" if etal else ""
+    etal_str = f"; et al. from {etal} authors" if etal else ""
     ref_title = cit.get("reference_list_title", "Referencias")
-    ref_order_map = {"alphabetic": "alfabético por apellido", "first_cited": "orden de aparición"}
-    ref_order = ref_order_map.get(cit.get("reference_list_order", "alphabetic"), "alfabético")
+    ref_order_map = {"alphabetic": "alphabetic by surname", "first_cited": "order of appearance"}
+    ref_order = ref_order_map.get(cit.get("reference_list_order", "alphabetic"), "alphabetic")
 
     return (
-        f"FORMATO ACADÉMICO OBLIGATORIO: {label}\n"
-        f"- Tipografía: {font} {size}pt (whitelist: {whitelist}); interlineado {lh}; alineación {align}.\n"
+        f"MANDATORY ACADEMIC FORMAT: {label}\n"
+        f"- Typography: {font} {size}pt (whitelist: {whitelist}); line spacing {lh}; alignment {align}.\n"
         f"- Headings: {hdesc}.\n"
-        f"- Citas in-text: patrón '{in_text}' (ej.: {in_text_ex}){etal_str}.\n"
-        f"- Lista de referencias: título '{ref_title}', orden {ref_order}, sangría francesa.\n"
-        f"- Coherencia total: NO combines con otro formato en ninguna sección."
+        f"- In-text citations: pattern '{in_text}' (e.g.: {in_text_ex}){etal_str}.\n"
+        f"- Reference list: title '{ref_title}', order {ref_order}, hanging indent.\n"
+        f"- Stay consistent: do NOT mix another format in any section."
     )

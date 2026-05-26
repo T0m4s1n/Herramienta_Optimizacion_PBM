@@ -71,12 +71,12 @@ export default function RegisterPage() {
       return
     }
     login(saved.user, saved.token)
-    router.push('/proyectos/nuevo')
+    router.push('/projects/new')
   }
 
   const registerWithOAuth = (provider: 'google' | 'github') => {
     const ok =
-      provider === 'google' ? startGoogleOAuth('/proyectos/nuevo') : startGithubOAuth('/proyectos/nuevo')
+      provider === 'google' ? startGoogleOAuth('/projects/new') : startGithubOAuth('/projects/new')
     if (!ok) {
       setError('root', {
         message:

@@ -95,7 +95,7 @@ type SelectionUi = Parameters<typeof readSelectionAnchorRect>[0]
 export function readWordySelectionContext(input: {
   sections: ProjectSection[]
   activeSectionId: string | null
-  /** Texto desde `useSuperDocSelection().quotedText` cuando el DOM no expone `getSelection()`. */
+  /** Text from `useSuperDocSelection().quotedText` when the DOM does not expose `getSelection()`. */
   selectedTextOverride?: string
   selectionUi?: SelectionUi
 }): WordySelectionContext | null {

@@ -4,7 +4,7 @@ function normalizeTitle(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
-/** Etiqueta h2 del editor con el id de apartado (orden = orden de secciones). */
+/** Editor h2 label with section id (order = section order). */
 export function tagSectionHeadingsInEditor(sections: ReadonlyArray<{ id: string; title: string }>): void {
   const host = document.querySelector('.editor-superdoc-editor-host')
   if (!host) return

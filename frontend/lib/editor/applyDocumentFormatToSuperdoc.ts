@@ -1,5 +1,5 @@
 /**
- * Aplica tipografía global (formato académico + overrides) a todos los bloques del documento.
+ * Applies global typography (academic format + overrides) to all document blocks.
  */
 import type { SuperDoc } from 'superdoc'
 
@@ -148,7 +148,7 @@ function applyLineHeightToAllBlocks(
 }
 
 /**
- * Aplica fuente, tamaño, interlineado y alineación de párrafos/encabezados según formato activo.
+ * Applies font, size, line spacing, and paragraph/heading alignment per active format.
  */
 export function applyDocumentFormatToSuperdoc(
   inst: InstanceType<typeof SuperDoc> | null,

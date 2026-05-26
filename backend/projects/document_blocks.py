@@ -1,4 +1,4 @@
-"""Convierte bloques estructurados de la IA a markdown para persistencia y SuperDoc."""
+"""Convert structured AI blocks to markdown for persistence and SuperDoc."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ _ALLOWED_ALIGN: frozenset[str] = frozenset(["left", "center", "right", "justify"
 
 
 def normalize_block_style(raw: Any) -> dict[str, Any] | None:
-    """Valida y normaliza un dict de estilo tipográfico por bloque o sección.
+    """Validate and normalize a typography style dict per block or section.
 
-    Descarta valores fuera de whitelist/rango. Devuelve None si el resultado es vacío.
-    Las claves de salida usan camelCase para que el serializer JSON del frontend no necesite transformación.
+    Drop values outside whitelist/range. Returns None if the result is empty.
+    Output keys use camelCase so the frontend JSON serializer needs no transformation.
     """
     if not isinstance(raw, dict) or not raw:
         return None
@@ -57,9 +57,9 @@ def normalize_block_style(raw: Any) -> dict[str, Any] | None:
 
 
 def extract_section_style_data(item: dict[str, Any]) -> dict[str, Any]:
-    """Extrae metadatos de estilo del payload de set_document_sections para persistir en body_pm.
+    """Extract style metadata from set_document_sections payload for body_pm persistence.
 
-    Solo escribe datos de estilo (no markdown). Devuelve {} si no hay estilos.
+    Writes style metadata only (not markdown). Returns {} if there are no styles.
     """
     result: dict[str, Any] = {"version": 1}
 
@@ -82,13 +82,13 @@ def extract_section_style_data(item: dict[str, Any]) -> dict[str, Any]:
         if has_any:
             result["block_styles"] = block_styles
 
-    if len(result) == 1:  # solo version, nada útil
+    if len(result) == 1:  # only version, nothing useful
         return {}
     return result
 
 
 def blocks_to_markdown(blocks: list[Any]) -> str:
-    """Serializa bloques del tool `set_document_sections` a markdown legible."""
+    """Serialize `set_document_sections` tool blocks to readable markdown."""
     from .ai_output_sanitize import sanitize_section_markdown
 
     if not isinstance(blocks, list) or not blocks:
@@ -143,7 +143,7 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
 
         if kind in ("image", "diagram"):
             url = str(block.get("url") or "").strip()
-            alt = str(block.get("alt") or block.get("text") or "imagen").strip()
+            alt = str(block.get("alt") or block.get("text") or "image").strip()
             caption = str(block.get("caption") or "").strip()
             if url:
                 img_md = f"![{alt}]({url})"

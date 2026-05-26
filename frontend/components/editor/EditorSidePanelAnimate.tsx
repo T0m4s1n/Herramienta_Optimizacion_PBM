@@ -10,7 +10,7 @@ type EditorSidePanelAnimateProps = {
   children: ReactNode
 }
 
-/** Entrada/salida al cambiar pestaña del panel lateral (análisis, búsqueda, recursos, historial). */
+/** Enter/exit when switching the side panel tab (analysis, search, resources, history). */
 export function EditorSidePanelAnimate({ panelKey, children }: EditorSidePanelAnimateProps) {
   return (
     <motion.div

@@ -1,4 +1,4 @@
-/** Config Wordy: sin panel de comentarios nativo al seleccionar texto. */
+/** Wordy config: no native comment panel on text selection. */
 export const WORDY_SUPERDOC_MODULES = {
   comments: false,
 } as const

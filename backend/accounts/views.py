@@ -121,7 +121,7 @@ def _finalize_login(user: User) -> Response:
 
 
 def _apply_social_identity_to_user(user: User, identity: SocialIdentity, provider: str) -> bool:
-    """Marca proveedor vinculado y rellena perfil sin pisar datos al fusionar el segundo OAuth."""
+    """Mark provider linked and fill profile without overwriting data when merging a second OAuth."""
     updated = False
     if identity.avatar_url and not (user.avatar_url or "").strip():
         user.avatar_url = identity.avatar_url
@@ -336,7 +336,7 @@ class OAuthExchangeView(APIView):
 
 
 class OAuthLinkProviderView(APIView):
-    """Vincula Google o GitHub a la sesión actual (mismo correo); no inicia sesión como otro usuario."""
+    """Link Google or GitHub to the current session (same email); does not log in as another user."""
 
     permission_classes = [IsAuthenticated]
 

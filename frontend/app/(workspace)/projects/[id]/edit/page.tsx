@@ -1,0 +1,46 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import { Loader2 } from 'lucide-react'
+import { ProjectEditorWorkspace } from '@/components/ProjectEditorWorkspace'
+import { getProject } from '@/lib/projectsStorage'
+import { resolveProjectFlowRoute } from '@/lib/projectRouting'
+
+export default function EditarProyectoPage() {
+  const params = useParams()
+  const router = useRouter()
+  const id = typeof params.id === 'string' ? params.id : ''
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    const validateBrief = async () => {
+      if (!id) {
+        router.replace('/projects')
+        return
+      }
+      const project = await getProject(id)
+      if (!project) {
+        router.replace('/projects')
+        return
+      }
+      const next = await resolveProjectFlowRoute(project)
+      if (next !== `/projects/${id}/edit`) {
+        router.replace(next)
+        return
+      }
+      setReady(true)
+    }
+    void validateBrief()
+  }, [id, router])
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center bg-[#F3F3F3]">
+        <Loader2 className="h-7 w-7 animate-spin text-primary" />
+      </div>
+    )
+  }
+
+  return <ProjectEditorWorkspace projectId={id} />
+}

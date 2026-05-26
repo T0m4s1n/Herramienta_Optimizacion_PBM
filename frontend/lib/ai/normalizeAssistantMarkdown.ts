@@ -1,5 +1,5 @@
 /**
- * Normaliza markdown que devuelve el modelo para que remark-gfm lo interprete bien.
+ * Normalizes model markdown so remark-gfm parses it correctly.
  */
 
 const PROPOSAL_FOOTER_RE =
@@ -10,7 +10,7 @@ export type AssistantDisplayParts = {
   proposalFooter: string | null
 }
 
-/** Separa el cuerpo markdown del aviso "Propuesta lista …" (UI aparte). */
+/** Splits markdown body from the "Proposal ready …" notice (separate UI). */
 export function splitAssistantDisplayParts(content: string): AssistantDisplayParts {
   const trimmed = content.trim()
   if (!trimmed) return { markdown: '', proposalFooter: null }
@@ -32,16 +32,16 @@ export function normalizeAssistantMarkdown(content: string): string {
   let s = content.replace(/\r\n/g, '\n').trim()
   if (!s) return ''
 
-  // Separadores visuales del modelo → regla horizontal markdown
+  // Model visual separators → markdown horizontal rule
   s = s.replace(/^[\s─\-_]{8,}\s*$/gm, '---')
 
-  // Viñetas con guión largo (– / —) → lista markdown
+  // Long-dash bullets (– / —) → markdown list
   s = s.replace(/^[\u2013\u2014]\s+/gm, '- ')
 
-  // Tablas sin fila separadora: inserta |---|---| tras la cabecera
+  // Tables missing separator row: insert |---|---| after the header
   s = insertGfmTableSeparators(s)
 
-  // Evita párrafos gigantes por saltos triples
+  // Avoid huge paragraphs from triple line breaks
   s = s.replace(/\n{3,}/g, '\n\n')
 
   return s

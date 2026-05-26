@@ -25,7 +25,7 @@ const supportOptions = [
     title: 'Inicio del workspace',
     description: 'Vuelve a tus documentos, plantillas y el listado de trabajo.',
     cta: 'Ir a Inicio',
-    href: '/proyectos',
+    href: '/projects',
     icon: LayoutGrid,
   },
 ]

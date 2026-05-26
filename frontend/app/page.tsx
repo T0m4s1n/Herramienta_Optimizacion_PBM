@@ -90,13 +90,13 @@ export default function LandingPage() {
 
  const navItems = sessionReady && isAuthenticated
   ? [
-    { label: 'Proyectos', href: '/proyectos' },
-    { label: 'Nuevo', href: '/proyectos/nuevo' },
-    { label: 'Cuenta', href: '/cuenta' },
+    { label: 'Proyectos', href: '/projects' },
+    { label: 'Nuevo', href: '/projects/new' },
+    { label: 'Cuenta', href: '/account' },
     { label: 'Soporte', href: '/support' },
    ]
   : [
-    { label: 'Explorar', href: '/explorar' },
+    { label: 'Explorar', href: '/explore' },
     { label: 'Características', href: '#caracteristicas' },
     { label: 'Integraciones', href: '#ecosistema' },
     { label: 'Ayuda', href: '/help' },
@@ -299,7 +299,7 @@ export default function LandingPage() {
         className={cn('text-5xl lg:text-7xl font-black tracking-[-0.03em] leading-[1.1] text-balance', isDark ? 'text-white' : 'text-slate-900')}
        >
         Tus ideas merecen <br/>
-        <span className="bg-gradient-to-r from-primary via-[#42b883] to-vue-dark bg-clip-text text-transparent italic font-serif">
+        <span className="bg-gradient-to-r from-primary via-[#185abd] to-vue-dark bg-clip-text text-transparent italic font-serif">
          ser extraordinarias.
         </span>
        </motion.h1>
@@ -324,7 +324,7 @@ export default function LandingPage() {
       >
        <motion.div whileHover={{ scale: 1.05, y: -2 }} whileTap={{ scale: 0.98 }} className="w-full sm:w-auto">
         <Link
-         href={sessionReady && isAuthenticated ? '/proyectos/nuevo' : '/register'}
+         href={sessionReady && isAuthenticated ? '/projects/new' : '/register'}
          className="flex w-full items-center justify-center rounded-2xl bg-primary px-10 py-4 text-lg font-bold text-white shadow-xl shadow-primary/20 transition-all sm:w-auto"
         >
          {sessionReady && isAuthenticated ? 'Nuevo proyecto' : 'Empieza gratis'}
@@ -368,7 +368,7 @@ export default function LandingPage() {
         </p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
          <Link
-          href={sessionReady && isAuthenticated ? '/proyectos' : '/register'}
+          href={sessionReady && isAuthenticated ? '/projects' : '/register'}
           className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-slate-900 transition hover:bg-slate-100"
          >
           {sessionReady && isAuthenticated ? 'Abrir proyectos' : 'Probar Wordy'}
@@ -449,7 +449,7 @@ export default function LandingPage() {
         <Lottie animationData={introAnimation} loop className="mt-6 h-[180px] w-full max-w-[320px]" />
         <div className="mt-8">
          <Link
-          href={sessionReady && isAuthenticated ? '/proyectos' : '/register'}
+          href={sessionReady && isAuthenticated ? '/projects' : '/register'}
           className={cn(
             "inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition",
             isDark ? "bg-primary text-white hover:brightness-105" : "bg-slate-900 text-white hover:bg-slate-800"
@@ -535,7 +535,7 @@ export default function LandingPage() {
        </p>
       </div>
       <Link
-       href="/proyectos"
+       href="/projects"
        className="group inline-flex shrink-0 items-center gap-2 self-start rounded-2xl border border-slate-200 bg-white px-6 py-3.5 text-base font-bold text-slate-900 shadow-sm transition hover:border-primary/30 hover:text-primary lg:self-auto"
       >
        Probar el editor
@@ -606,8 +606,8 @@ export default function LandingPage() {
       <div>
        <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-500">Producto</p>
        <div className="mt-3 flex flex-col gap-2 text-sm font-medium text-slate-700">
-        <Link href="/proyectos" className="hover:text-primary">Proyectos</Link>
-        <Link href="/proyectos/nuevo" className="hover:text-primary">Nuevo proyecto</Link>
+        <Link href="/projects" className="hover:text-primary">Proyectos</Link>
+        <Link href="/projects/new" className="hover:text-primary">Nuevo proyecto</Link>
         <Link href="/register" className="hover:text-primary">Crear cuenta</Link>
        </div>
       </div>
@@ -616,8 +616,8 @@ export default function LandingPage() {
        <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-500">Cuenta</p>
        <div className="mt-3 flex flex-col gap-2 text-sm font-medium text-slate-700">
         <Link href="/login" className="hover:text-primary">Iniciar sesión</Link>
-        <Link href="/cuenta" className="hover:text-primary">Perfil</Link>
-        <Link href="/cuenta/ajustes" className="hover:text-primary">Ajustes</Link>
+        <Link href="/account" className="hover:text-primary">Perfil</Link>
+        <Link href="/account/settings" className="hover:text-primary">Ajustes</Link>
        </div>
       </div>
 

@@ -170,7 +170,7 @@ function TableRibbonGroup({
         >
           <p className="mb-2 font-semibold tracking-tight">Insertar tabla</p>
           <p className="mb-2 text-[11px] leading-snug text-[#605E5C]">
-            Pasa por la cuadrícula y haz clic donde quieras (máximo {TABLE_PICK_ROWS}×{TABLE_PICK_COLS}), como en Word.
+            Pasá el cursor sobre la cuadrícula y elegí el tamaño (hasta {TABLE_PICK_ROWS}×{TABLE_PICK_COLS}), como en Word.
           </p>
 
           <div
@@ -291,17 +291,11 @@ export function EditorSuperDocRibbon() {
   const selectCls =
     'h-8 max-w-[128px] shrink-0 rounded-md border border-[#D1D1D1] bg-white px-2 text-xs text-[#323130] outline-none focus-visible:ring-2 focus-visible:ring-[#185ABD]/35'
 
-  const row = (children: ReactNode) => (
-    <div className="flex min-w-0 flex-wrap items-center gap-y-1">{children}</div>
-  )
-
   return (
     <div
-      className="flex min-w-0 flex-col gap-1.5 rounded-none bg-transparent px-2 py-1.5 sm:px-3"
+      className="flex min-w-0 flex-nowrap items-center gap-0 overflow-x-auto rounded-none bg-transparent px-2 py-1.5 [-ms-overflow-style:none] [scrollbar-width:none] sm:px-3 [&::-webkit-scrollbar]:hidden"
       data-superdoc-ribbon="true"
     >
-      {row(
-        <>
           <IconBtn
             label="Deshacer"
             disabled={!ready || cmd.undo?.disabled}
@@ -490,13 +484,9 @@ export function EditorSuperDocRibbon() {
           >
             <IndentIncrease className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
-        </>
-      )}
 
-      <div className="h-px w-full bg-black/[0.06]" aria-hidden />
+          <RibbonDivider />
 
-      {row(
-        <>
           <label className="sr-only" htmlFor="superdoc-line-height">
             Interlineado
           </label>
@@ -584,8 +574,6 @@ export function EditorSuperDocRibbon() {
             <ImageIcon className="h-4 w-4" strokeWidth={1.75} />
           </IconBtn>
           <TableRibbonGroup ready={ready} cmd={cmd} execute={execute} />
-        </>
-      )}
     </div>
   )
 }

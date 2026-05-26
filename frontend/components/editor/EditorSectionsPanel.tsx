@@ -39,7 +39,7 @@ type PanelMode = 'compact' | 'expanded'
 
 type EditorSectionsPanelProps = {
   sections: ProjectSection[]
-  /** Si se omite, se usa el conteo de `section.body` (puede quedar en 0 con SuperDoc). */
+  /** When omitted, uses `section.body` word count (may stay 0 with SuperDoc). */
   sectionContentStats?: SectionContentStat[]
   activeSectionId: string | null
   onSelectSection: (id: string) => void
@@ -124,7 +124,7 @@ function SortableSectionRow({
                 active ? 'font-semibold text-[#185ABD]' : 'text-[#334155]'
               )}
             >
-              {section.title || 'Sin título'}
+              {section.title || 'Untitled'}
             </span>
             <span className="shrink-0 rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] tabular-nums text-[#64748B]">
               {stats.wordCount.toLocaleString('es-CO')}

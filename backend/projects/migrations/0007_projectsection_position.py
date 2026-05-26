@@ -1,24 +1,23 @@
-"""Agrega `position` a ProjectSection.
+"""Add `position` to ProjectSection.
 
-Antes, las secciones se servían y persistían por orden de UUID (aleatorio), por lo
-que la PORTADA de una tesis podía aparecer en cualquier lugar. Ahora todas las
-queries ordenan por (position, id) y los proyectos nuevos asignan `position` según
-el orden de la plantilla.
+Previously sections were served and persisted in UUID order (random), so a thesis
+PORTADA could appear anywhere. All queries now order by (position, id) and new
+projects assign `position` from the template order.
 
-Esta migración rellena `position` para datos existentes:
-  - Si el título coincide (case-insensitive) con un título de la plantilla del
-    proyecto, usa el índice de la plantilla.
-  - Las secciones huérfanas (sin match) se agregan al final en orden de UUID
-    estable, sin perder datos.
+This migration backfills `position` for existing data:
+  - If the title matches (case-insensitive) a template title for the project,
+    use the template index.
+  - Orphan sections (no match) are appended at the end in stable UUID order
+    without data loss.
 """
 
 from __future__ import annotations
 
 from django.db import migrations, models
 
-# Snapshot de las plantillas integradas en el momento de esta migración.
-# No importamos desde projects.templates para que la migración sea
-# autocontenida y reproducible aunque el módulo cambie en el futuro.
+# Snapshot of built-in templates at migration time.
+# We do not import from projects.templates so this migration stays
+# self-contained and reproducible if the module changes later.
 _BUILTIN_TEMPLATES: dict[str, list[str]] = {
     "blank": [],
     "report": ["Resumen", "Objetivo", "Metodología", "Resultados", "Conclusiones"],
@@ -70,7 +69,7 @@ def backfill_positions(apps, schema_editor):
         normalized_expected = [t.strip().lower() for t in expected]
 
         sections = list(ProjectSection.objects.filter(project=project))
-        # Orden estable previo a esta migración (orden por UUID).
+        # Stable order before this migration (UUID order).
         sections.sort(key=lambda s: str(s.id))
 
         assigned: list[tuple[int, object]] = []
@@ -89,22 +88,21 @@ def backfill_positions(apps, schema_editor):
             else:
                 unmatched.append(s)
 
-        # Rellena las posiciones restantes (después del último índice de la plantilla)
-        # con las secciones que no matchearon, preservando su orden anterior.
+        # Fill remaining positions (after the last template index)
+        # with unmatched sections, preserving their previous order.
         next_pos = (max(used_template_indexes) + 1) if used_template_indexes else 0
         for s in unmatched:
             assigned.append((next_pos, s))
             next_pos += 1
 
-        # Persiste posiciones; usamos un offset temporal para evitar choques con
-        # el unique implícito en backends que tengan índices estrictos (no hay
-        # unique aquí, pero el patrón es defensivo y barato).
+        # Persist positions; a temporary offset avoids clashes with implicit
+        # unique constraints on strict backends (none here, but cheap and defensive).
         for pos, s in assigned:
             ProjectSection.objects.filter(id=s.id).update(position=pos)
 
 
 def reverse_noop(apps, schema_editor):
-    # No es necesario revertir nada: la columna se eliminará con el rollback del schema.
+    # Nothing to revert: the column is dropped on schema rollback.
     return None
 
 

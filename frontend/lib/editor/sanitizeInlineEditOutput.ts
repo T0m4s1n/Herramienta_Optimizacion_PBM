@@ -51,7 +51,7 @@ function stillHasMeta(text: string): boolean {
   return META_MARKERS.some((m) => low.includes(m))
 }
 
-/** Quita razonamiento/thinking del stream; solo el reemplazo final para el usuario. */
+/** Strips reasoning/thinking from the stream; only the final replacement for the user. */
 export function sanitizeInlineEditOutput(raw: string, selectedText: string): string {
   let text = stripCodeFence(raw)
   if (!text) return ''

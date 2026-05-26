@@ -70,7 +70,7 @@ class OAuthExchangeSerializer(serializers.Serializer):
 
 
 class OAuthLinkProviderSerializer(serializers.Serializer):
-    """Vincular Google/GitHub a la cuenta autenticada (ajustes), sin cambiar de usuario."""
+    """Link Google/GitHub to the authenticated account (settings), without switching users."""
 
     provider = serializers.ChoiceField(choices=("google", "github"))
     code = serializers.CharField()

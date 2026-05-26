@@ -63,7 +63,7 @@ function parseSection(raw: unknown): DocumentAnalysisSectionResult | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
   const sectionId = typeof o.sectionId === 'string' ? o.sectionId.trim() : ''
-  const sectionTitle = typeof o.sectionTitle === 'string' ? o.sectionTitle.trim() : 'Sección'
+  const sectionTitle = typeof o.sectionTitle === 'string' ? o.sectionTitle.trim() : 'Section'
   if (!sectionId) return null
   const score = typeof o.score === 'number' && Number.isFinite(o.score) ? o.score : 50
   return {
@@ -81,7 +81,7 @@ function asReadiness(x: unknown): DocumentReadinessLevel | undefined {
 }
 
 /**
- * Interpreta texto de modelo (idealmente solo JSON).
+ * Parses model text (ideally JSON only).
  */
 export function parseDocumentAnalysisResponse(text: string): DocumentAnalysisResult | null {
   const jsonStr = pickJsonObjectSubstring(text)
@@ -130,6 +130,6 @@ function averageScores(sections: DocumentAnalysisSectionResult[]): number {
 
 function summaryFromSectionsFallback(sections: DocumentAnalysisSectionResult[]): string {
   const nIssues = sections.reduce((a, s) => a + s.issues.length, 0)
-  if (sections.length === 0) return 'No se encontraron secciones en la respuesta del modelo.'
-  return `Hallazgos en ${sections.length} sección(es), ${nIssues} observaciones en total.`
+  if (sections.length === 0) return 'No sections found in the model response.'
+  return `Findings in ${sections.length} section(s), ${nIssues} observations in total.`
 }

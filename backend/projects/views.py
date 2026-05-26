@@ -39,7 +39,7 @@ _THESIS_COVER_FIELDS = ("title", "author1", "author2", "advisor", "university", 
 
 
 def _build_default_thesis_cover(user, project) -> dict:
-    """Portada inicial: título + año; resto vacío o inferido mínimo (sin placeholders)."""
+    """Initial cover: title + year; rest empty or minimally inferred (no placeholders)."""
     layout_id = resolve_cover_layout_id(project.template, "PORTADA") or "thesis_ucc"
     name = (getattr(user, "name", "") or "").strip()
     org = (getattr(user, "organization", "") or "").strip()
@@ -138,7 +138,7 @@ class ProjectsListCreateView(APIView):
                 document_format=default_format,
             )
             sections = []
-            # `position` preserva el orden de la plantilla (p. ej. PORTADA siempre primero).
+            # `position` preserves template order (e.g. PORTADA first in thesis).
             for idx, title in enumerate(titles):
                 initial_body = seed_section_body(
                     template_id=template,
@@ -267,8 +267,8 @@ class ProjectDetailView(APIView):
                     return error_response("VALIDATION_ERROR", "Invalid sections", status.HTTP_400_BAD_REQUEST)
 
                 incoming_ids = set()
-                # El cliente manda las secciones en el orden visual; cada índice se
-                # persiste como `position` para que el backend respete ese orden.
+                # Client sends sections in visual order; each index is
+                # persisted as `position` so the backend keeps client visual order.
                 for index, s in enumerate(sections_payload):
                     sid = s.get("id", None)
                     title = s.get("title", "")

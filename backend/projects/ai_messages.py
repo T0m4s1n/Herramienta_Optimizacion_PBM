@@ -9,18 +9,18 @@ from .models import AIMessage
 
 def _system_prompt_for_chat() -> str:
     return (
-        "Eres un asistente de redacción. Responde en español, con claridad y concisión.\n"
-        "No inventes datos. Si falta contexto, pide aclaraciones."
+        "You are a writing assistant. Respond in Spanish, clearly and concisely.\n"
+        "Do not invent facts. If context is missing, ask for clarification."
     )
 
 
 def _user_prompt_for_message(message: AIMessage) -> str:
     scope = message.scope_mode
     if scope == AIMessage.SCOPE_SELECTION:
-        return f"Texto seleccionado:\n{message.selected_text}\n\nInstrucción:\n{message.prompt}".strip()
+        return f"Selected text:\n{message.selected_text}\n\nInstruction:\n{message.prompt}".strip()
 
     project = message.project
-    return f"Documento actual:\n{project.content}\n\nInstrucción:\n{message.prompt}".strip()
+    return f"Current document:\n{project.content}\n\nInstruction:\n{message.prompt}".strip()
 
 
 def run_ai_message(message_id):

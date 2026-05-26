@@ -1,4 +1,4 @@
-"""Validación/normalización para `Project.saved_citations`."""
+"""Validation/normalization for `Project.saved_citations`."""
 
 from __future__ import annotations
 
@@ -13,20 +13,20 @@ APA_MAX = 3800
 
 def normalize_saved_citations_from_request(raw: Any) -> tuple[list[dict[str, Any]] | None, str | None]:
     """
-    Lista vacía = borrar todas las citas.
-    Cuando NO se debe tocar la biblioteca no se llama a esta función.
-    Segundo valor = mensaje de error de negocio.
+    Empty list = delete all citations.
+    When the bibliography must not be touched, do not call this function.
+    Second return value = business error message.
     """
     if raw is None:
         return [], None
     if not isinstance(raw, list):
         return None, "savedCitations must be a JSON array"
     if len(raw) > MAX_ITEMS:
-        return None, f"savedCitations: máximo {MAX_ITEMS} elementos"
+        return None, f"savedCitations: at most {MAX_ITEMS} items"
     out: list[dict[str, Any]] = []
     for idx, row in enumerate(raw):
         if not isinstance(row, dict):
-            return None, f"Cita índice {idx}: objeto inválido"
+            return None, f"Citation index {idx}: invalid object"
         cid = row.get("id")
         apa = row.get("apa")
         source = row.get("source", "user")
@@ -35,12 +35,12 @@ def normalize_saved_citations_from_request(raw: Any) -> tuple[list[dict[str, Any
             try:
                 cid = str(uuid.uuid4())
             except Exception:
-                return None, f"Cita índice {idx}: id inválido"
+                return None, f"Citation index {idx}: invalid id"
         if not isinstance(apa, str) or len(apa.strip()) < 3:
-            return None, f"Cita índice {idx}: falta apa (cadena APA legible)"
+            return None, f"Citation index {idx}: missing apa (readable APA string)"
         apa_s = apa.strip()
         if len(apa_s) > APA_MAX:
-            return None, f"Cita índice {idx}: apa demasiado larga"
+            return None, f"Citation index {idx}: apa too long"
 
         authors = row.get("authors") or ""
         title = row.get("title") or ""
@@ -69,5 +69,5 @@ def normalize_saved_citations_from_request(raw: Any) -> tuple[list[dict[str, Any
 
     ids = [x["id"] for x in out]
     if len(set(ids)) != len(ids):
-        return None, "savedCitations: ids duplicados"
+        return None, "savedCitations: duplicate ids"
     return out, None

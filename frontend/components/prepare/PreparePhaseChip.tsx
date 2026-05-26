@@ -51,9 +51,9 @@ const PHASE_MAP: Record<string, PhaseConfig> = {
   draft: {
     label: 'Redactando borrador',
     icon: PenLine,
-    color: 'text-emerald-700',
-    bg: 'bg-emerald-50',
-    border: 'border-emerald-200',
+    color: 'text-blue-700',
+    bg: 'bg-blue-50',
+    border: 'border-blue-200',
   },
 }
 

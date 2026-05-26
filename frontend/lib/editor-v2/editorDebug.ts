@@ -1,4 +1,4 @@
-/** Logs de depuración del editor (activos en dev o con NEXT_PUBLIC_EDITOR_DEBUG=1). */
+/** Editor debug logs (active in dev or with NEXT_PUBLIC_EDITOR_DEBUG=1). */
 export function editorDebugEnabled(): boolean {
   if (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_EDITOR_DEBUG === '1') {
     return true

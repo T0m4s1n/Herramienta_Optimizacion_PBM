@@ -1,8 +1,9 @@
 /**
- * Aplica en cliente los cambios que el agente de chat persiste vía tools (projectPatch).
+ * Applies on the client changes the chat agent persists via tools (projectPatch).
  */
 import type { SuperDoc } from 'superdoc'
 
+import { isProjectAssetProxyUrl, normalizeAssetProxyUrl } from '@/lib/editor/assetProxyUrl'
 import { exportLiveEditorSnapshot } from '@/lib/editor/exportLiveEditorSnapshot'
 import { mergeLiveSectionsForRemount } from '@/lib/editor/mergeLiveSectionsForRemount'
 import { getCoverSectionTitle } from '@/lib/editor/documentTemplateStyles'
@@ -41,11 +42,11 @@ export type ApplyChatProjectPatchResult = {
   savedCitations?: ProjectSavedCitation[]
   thesisCover?: ThesisCoverWithConfidence
   remountEditor: boolean
-  /** Insertar figuras en el editor (en vivo o tras remount). */
+  /** Insert figures in the editor (live or after remount). */
   imageInserts: ChatImageInsertPatch[]
-  /** Si true, remontar desde markdown de secciones (no reutilizar PM viejo). */
+  /** When true, remount from section markdown (do not reuse stale PM). */
   remountFromMarkdown: boolean
-  /** Insertar nodos imagen en PM (false si la figura ya va en markdown del remount). */
+  /** Insert image nodes in PM (false if figure is already in remount markdown). */
   applyPmImageInserts: boolean
   editorDocumentPm?: Record<string, unknown>
 }
@@ -54,7 +55,8 @@ function normalizeImageInsert(raw: unknown): ChatImageInsertPatch | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
   const sectionId = typeof o.sectionId === 'string' ? o.sectionId.trim() : ''
-  const url = typeof o.url === 'string' ? o.url.trim() : ''
+  const urlRaw = typeof o.url === 'string' ? o.url.trim() : ''
+  const url = normalizeAssetProxyUrl(urlRaw) ?? (isProjectAssetProxyUrl(urlRaw) ? urlRaw : null)
   const alt = typeof o.alt === 'string' ? o.alt.trim() : 'imagen'
   if (!sectionId || !url) return null
   return {

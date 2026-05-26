@@ -1,4 +1,4 @@
-"""Tests de herramientas del agente de chat del editor."""
+"""Tests for the editor chat agent tools."""
 import json
 from unittest.mock import patch
 
@@ -51,8 +51,8 @@ class ChatToolsImageTestCase(TestCase):
                 },
             )
 
-        self.assertIn("insertará", text)
-        self.assertIn("Imagen", label)
+        self.assertIn("Will insert", text)
+        self.assertIn("Image", label)
         self.assertIn("imageInsert", project_patch)
         ii = project_patch["imageInsert"]
         self.assertEqual(ii["sectionId"], str(self.section.id))

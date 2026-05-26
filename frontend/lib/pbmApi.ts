@@ -1,6 +1,6 @@
 const TOKEN_KEY = 'wordy_api_token_v1'
 
-/** Usado si `NEXT_PUBLIC_PBM_API_BASE` no está definido (p. ej. preview/prod sin .env). */
+/** Used when `NEXT_PUBLIC_PBM_API_BASE` is unset (e.g. preview/prod without .env). */
 export const DEFAULT_PBM_API_BASE = 'https://impartial-cooperation-production-3e2b.up.railway.app'
 
 export function getPbmApiBaseUrl(): string {
@@ -56,7 +56,7 @@ export type ApiErrorCode =
 export class ApiError extends Error {
   code: ApiErrorCode
   status: number
-  /** Campos extra del JSON `error` (p. ej. `providers`). */
+  /** Extra fields from the JSON `error` (e.g. `providers`). */
   details?: Record<string, unknown>
 
   constructor(message: string, code: ApiErrorCode = 'UNKNOWN', status = 500, details?: Record<string, unknown>) {
@@ -86,7 +86,7 @@ export function setStoredToken(token: string | null) {
 
 let sessionExpiredNotified = false
 
-/** Llamar tras login exitoso para permitir un nuevo aviso de sesión expirada. */
+/** Call after successful login to allow a new session-expired notice. */
 export function resetSessionExpiredGuard() {
   sessionExpiredNotified = false
 }
@@ -130,11 +130,11 @@ export async function pbmFetch<T>(
     })
   } catch (error) {
     if (controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError') {
-      throw new ApiError('La solicitud tardó demasiado en responder.', 'TIMEOUT', 408, undefined)
+      throw new ApiError('The request took too long to respond.', 'TIMEOUT', 408, undefined)
     }
     if (error instanceof TypeError) {
       throw new ApiError(
-        'No se pudo conectar con el servidor. Verifica red/CORS o disponibilidad del backend.',
+        'Could not connect to the server. Check network/CORS or backend availability.',
         'NETWORK',
         0,
         undefined
@@ -142,7 +142,7 @@ export async function pbmFetch<T>(
     }
     throw error instanceof ApiError
       ? error
-      : new ApiError(error instanceof Error ? error.message : 'Error de red inesperado.', 'UNKNOWN', 0, undefined)
+      : new ApiError(error instanceof Error ? error.message : 'Unexpected network error.', 'UNKNOWN', 0, undefined)
   } finally {
     globalThis.clearTimeout(timeout)
   }

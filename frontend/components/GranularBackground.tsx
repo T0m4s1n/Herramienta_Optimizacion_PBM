@@ -138,11 +138,11 @@ const GranularBackground = () => {
         ? [
             rootStyles.getPropertyValue('--deluge-150').trim() || '#d1f0e1',
             rootStyles.getPropertyValue('--deluge-300').trim() || '#85d7b5',
-            rootStyles.getPropertyValue('--deluge-500').trim() || '#42b883',
+            rootStyles.getPropertyValue('--deluge-500').trim() || '#185abd',
           ]
         : [
             rootStyles.getPropertyValue('--deluge-300').trim() || '#85d7b5',
-            rootStyles.getPropertyValue('--deluge-500').trim() || '#42b883',
+            rootStyles.getPropertyValue('--deluge-500').trim() || '#185abd',
             rootStyles.getPropertyValue('--deluge-700').trim() || '#35495e',
           ]
 

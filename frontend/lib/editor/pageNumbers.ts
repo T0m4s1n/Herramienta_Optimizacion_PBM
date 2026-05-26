@@ -1,5 +1,5 @@
 /**
- * Numeración de páginas en el editor (overlay) y en export .docx (campo PAGE).
+ * Page numbers in the editor (overlay) and in .docx export (PAGE field).
  * SuperDoc Document API: headers/footers en https://docs.superdoc.dev/document-api/available-operations
  */
 import type { SuperDoc } from 'superdoc'
@@ -61,7 +61,7 @@ function clearPageNumberOverlays(root: HTMLElement): void {
   root.querySelectorAll(`.${OVERLAY_CLASS}, .${OVERLAY_LAYER_CLASS}`).forEach((el) => el.remove())
 }
 
-/** Posición dentro de una ranura de página (esquina / centro del área de hoja). */
+/** Position within a page slot (corner / center of sheet area). */
 function applyOverlayPosition(
   el: HTMLElement,
   cfg: PageNumbersConfig,
@@ -104,9 +104,9 @@ function countPages(host: HTMLElement, pageHeight: number): number {
 }
 
 /**
- * Detecta el factor de escala aplicado al wrapper del editor (transform:scale).
- * El scale wrapper está dentro de .editor-superdoc-editor-host y tiene transform:scale(N)
- * con origin:top. Si no se encuentra, devuelve 1.
+ * Detects the scale factor applied to the editor wrapper (transform:scale).
+ * The scale wrapper is inside .editor-superdoc-editor-host and has transform:scale(N)
+ * with origin:top. Returns 1 if not found.
  */
 function getEditorScale(pageFrame: HTMLElement): number {
   const host = pageFrame.querySelector('.editor-superdoc-editor-host')
@@ -125,9 +125,9 @@ function getEditorScale(pageFrame: HTMLElement): number {
 }
 
 /**
- * Overlay visual: una ranura fija por página dentro del marco `.editor-superdoc-page`.
- * Cada slot tiene altura = pageHeight × editorScale para alinearse con las páginas
- * visuales del documento (el wrapper interno aplica transform:scale con origin:top).
+ * Visual overlay: one fixed slot per page inside `.editor-superdoc-page`.
+ * Each slot height = pageHeight × editorScale to align with
+ * document visuals (inner wrapper applies transform:scale with origin:top).
  */
 export function applyPageNumbersOverlay(
   shell: HTMLElement | null,
@@ -149,8 +149,8 @@ export function applyPageNumbersOverlay(
     shell
   const total = countPages(host, pageHeight)
 
-  // Slot height en px del page-frame (sin escalar) para que coincida con el espacio
-  // visual que ocupa cada página del editor escalado.
+  // Slot height in px for the page-frame (unscaled) to match the
+  // visual area of each scaled editor page.
   const editorScale = getEditorScale(pageFrame)
   const slotHeight = Math.round(pageHeight * editorScale)
 

@@ -1,64 +1,21 @@
 /**
- * Búsqueda en documento vía Document API de SuperDoc (`editor.doc.query.match` + `replace`).
- * @see https://docs.superdoc.dev/document-api/reference/query/match
- * @see https://docs.superdoc.dev/document-api/reference/replace
+ * SuperDoc search integration using the native Search extension commands:
+ *   editor.commands.setSearchSession(query, options)
+ *   editor.commands.nextSearchMatch / previousSearchMatch
+ *   editor.commands.replaceSearchMatch / replaceAllSearchMatches
+ *   editor.commands.clearSearchSession / goToSearchResult
+ *
+ * The Search extension stores results in editor.storage.Search.searchResults
+ * and tracks the active index in editor.storage.Search.activeMatchIndex.
  */
 import type { SuperDoc } from 'superdoc'
 
 import type { EditorSearchMatch, EditorSearchOptions } from '@/lib/editor/editorSearchTypes'
 import type { ProjectSection } from '@/lib/projectTypes'
 
-const PAGE_SIZE = 200
-
-type QueryMatchItem = {
-  id: string
-  handle?: { ref?: string }
-  matchKind?: string
-  snippet?: string
-  highlightRange?: { start: number; end: number }
-  blocks?: Array<{
-    blockId: string
-    range: { start: number; end: number }
-    text?: string
-  }>
-}
-
-type QueryMatchOutput = {
-  total: number
-  items: QueryMatchItem[]
-}
-
-type DocumentQueryApi = {
-  match?: (input: {
-    select: {
-      type: 'text'
-      pattern: string
-      mode?: 'contains' | 'regex'
-      caseSensitive?: boolean
-    }
-    limit?: number
-    offset?: number
-  }) => QueryMatchOutput
-}
-
-type DocumentReplaceApi = {
-  replace?: (input: { ref: string; text: string }) => { success?: boolean; failure?: { message?: string } }
-}
-
-type PmNode = {
-  type: { name: string }
-  attrs?: Record<string, unknown>
-}
-
-type ActiveEditor = {
-  doc?: {
-    query?: DocumentQueryApi
-    replace?: DocumentReplaceApi['replace']
-  }
-  state?: {
-    doc: { descendants: (fn: (node: PmNode, pos: number) => boolean | void) => void }
-  }
-}
+// ---------------------------------------------------------------------------
+// Persistence helpers
+// ---------------------------------------------------------------------------
 
 export function readPersistedSearchOptions(): EditorSearchOptions {
   if (typeof window === 'undefined') {
@@ -83,11 +40,7 @@ export function persistSearchOptions(opts: EditorSearchOptions): void {
   try {
     localStorage.setItem(
       'wordy_editor_search_opts_v1',
-      JSON.stringify({
-        matchCase: opts.matchCase,
-        wholeWord: opts.wholeWord,
-        regex: opts.regex,
-      })
+      JSON.stringify({ matchCase: opts.matchCase, wholeWord: opts.wholeWord, regex: opts.regex })
     )
   } catch {
     /* ignore */
@@ -100,83 +53,135 @@ export function validateSearchRegex(pattern: string): string | null {
     new RegExp(pattern)
     return null
   } catch {
-    return 'Expresión regular inválida'
+    return 'Expresión regular no válida'
   }
 }
 
-function escapeRegexLiteral(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
+// ---------------------------------------------------------------------------
+// SuperDoc editor access
+// ---------------------------------------------------------------------------
 
-export function buildSearchPattern(term: string, opts: EditorSearchOptions): {
-  pattern: string
-  mode: 'contains' | 'regex'
-  caseSensitive: boolean
-  regexError: string | null
-} {
-  const trimmed = term.trim()
-  if (opts.regex) {
-    return {
-      pattern: trimmed,
-      mode: 'regex',
-      caseSensitive: opts.matchCase,
-      regexError: validateSearchRegex(trimmed),
+type TipTapEditor = {
+  commands: Record<string, (...args: unknown[]) => unknown>
+  storage?: Record<string, unknown>
+  state?: {
+    doc: {
+      descendants: (fn: (node: PmNode, pos: number) => boolean | void) => void
     }
   }
-  let pattern = escapeRegexLiteral(trimmed)
-  if (opts.wholeWord && trimmed) {
-    pattern = `\\b${pattern}\\b`
-    return { pattern, mode: 'regex', caseSensitive: opts.matchCase, regexError: validateSearchRegex(pattern) }
+}
+
+type PmNode = {
+  type: { name: string }
+  attrs?: Record<string, unknown>
+}
+
+type SuperDocSearchMatch = {
+  from: number
+  to: number
+  text: string
+  id: string
+  ranges: Array<{ from: number; to: number }>
+  trackerIds: string[]
+}
+
+function getEditor(inst: InstanceType<typeof SuperDoc> | null): TipTapEditor | null {
+  if (!inst) return null
+  return (inst.activeEditor as TipTapEditor | null | undefined) ?? null
+}
+
+// ---------------------------------------------------------------------------
+// Query building
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns the query to pass to setSearchSession plus metadata.
+ * For plain text: returns the string (ignoreDiacritics enabled for accent-insensitive).
+ * For wholeWord: returns a RegExp so SuperDoc matches whole words.
+ * For regex: returns a RegExp object built from the user pattern.
+ */
+function buildQuery(
+  term: string,
+  opts: EditorSearchOptions
+): { query: string | RegExp; caseSensitive: boolean; ignoreDiacritics: boolean; regexError: string | null } {
+  const trimmed = term.trim()
+
+  if (opts.regex) {
+    const err = validateSearchRegex(trimmed)
+    if (err) return { query: trimmed, caseSensitive: !opts.matchCase, ignoreDiacritics: false, regexError: err }
+    const flags = opts.matchCase ? 'g' : 'gi'
+    return { query: new RegExp(trimmed, flags), caseSensitive: opts.matchCase, ignoreDiacritics: false, regexError: null }
   }
+
+  if (opts.wholeWord && trimmed) {
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const pattern = `\\b${escaped}\\b`
+    const err = validateSearchRegex(pattern)
+    if (err) return { query: trimmed, caseSensitive: opts.matchCase, ignoreDiacritics: false, regexError: err }
+    const flags = opts.matchCase ? 'g' : 'gi'
+    return { query: new RegExp(pattern, flags), caseSensitive: opts.matchCase, ignoreDiacritics: false, regexError: null }
+  }
+
   return {
-    pattern: trimmed,
-    mode: 'contains',
+    query: trimmed,
     caseSensitive: opts.matchCase,
+    ignoreDiacritics: !opts.matchCase,
     regexError: null,
   }
 }
 
-function getActiveEditor(inst: InstanceType<typeof SuperDoc> | null): ActiveEditor | null {
-  return (inst?.activeEditor as ActiveEditor | null | undefined) ?? null
-}
+// ---------------------------------------------------------------------------
+// Section boundary mapping
+// ---------------------------------------------------------------------------
 
-/** Mapea blockId → sectionId siguiendo h2 en orden del PM (alineado con tagSectionHeadingsInEditor). */
-export function buildBlockToSectionMap(
-  inst: InstanceType<typeof SuperDoc> | null,
+/**
+ * Traverses the ProseMirror document to find h2 heading positions.
+ * Returns a sorted list of { boundary, sectionId } pairs used to map
+ * a match's `from` position to the section it belongs to.
+ */
+function buildSectionBoundaries(
+  editor: TipTapEditor | null,
   sections: ProjectSection[]
-): Map<string, string> {
-  const map = new Map<string, string>()
+): Array<{ boundary: number; sectionId: string }> {
   const sectionIds = sections.map((s) => s.id)
-  if (!sectionIds.length) return map
+  if (!sectionIds.length) return []
 
-  const editor = getActiveEditor(inst)
   const doc = editor?.state?.doc
-  if (!doc) return map
+  if (!doc) return []
+
+  const boundaries: Array<{ boundary: number; sectionId: string }> = [
+    { boundary: 0, sectionId: sectionIds[0]! },
+  ]
 
   let sectionIndex = 0
-  doc.descendants((node) => {
+  doc.descendants((node, pos) => {
     const name = node.type?.name ?? ''
     const level = Number(node.attrs?.level ?? 0)
     if (name === 'heading' && level === 2 && sectionIndex < sectionIds.length - 1) {
       sectionIndex += 1
-    }
-    const blockId = String(node.attrs?.id ?? node.attrs?.blockId ?? '').trim()
-    if (blockId) {
-      map.set(blockId, sectionIds[sectionIndex] ?? sectionIds[0]!)
+      boundaries.push({ boundary: pos, sectionId: sectionIds[sectionIndex]! })
     }
   })
-  return map
+
+  return boundaries
 }
 
-function matchTextFromItem(item: QueryMatchItem): string {
-  const hr = item.highlightRange
-  const snippet = item.snippet ?? ''
-  if (hr && typeof hr.start === 'number' && typeof hr.end === 'number') {
-    return snippet.slice(hr.start, hr.end)
+function sectionIdForPosition(
+  from: number,
+  boundaries: Array<{ boundary: number; sectionId: string }>
+): string | null {
+  if (!boundaries.length) return null
+  let result = boundaries[0]!.sectionId
+  for (const b of boundaries) {
+    if (b.boundary <= from) result = b.sectionId
+    else break
   }
-  const block = item.blocks?.[0]
-  return block?.text ?? snippet
+  return result
 }
+
+// ---------------------------------------------------------------------------
+// Core search — run setSearchSession
+// ---------------------------------------------------------------------------
 
 export function discoverDocumentMatches(
   inst: InstanceType<typeof SuperDoc> | null,
@@ -184,80 +189,155 @@ export function discoverDocumentMatches(
   opts: EditorSearchOptions,
   sections: ProjectSection[]
 ): { matches: EditorSearchMatch[]; regexError: string | null } {
-  const editor = getActiveEditor(inst)
-  const query = editor?.doc?.query
-  if (!query?.match || !term.trim()) {
+  const editor = getEditor(inst)
+  if (!editor || !term.trim()) {
     return { matches: [], regexError: null }
   }
 
-  const built = buildSearchPattern(term, opts)
-  if (built.regexError) {
-    return { matches: [], regexError: built.regexError }
+  const { query, caseSensitive, ignoreDiacritics, regexError } = buildQuery(term, opts)
+  if (regexError) return { matches: [], regexError }
+
+  let rawMatches: SuperDocSearchMatch[]
+  try {
+    const result = editor.commands.setSearchSession(query, {
+      caseSensitive,
+      ignoreDiacritics,
+      highlight: true,
+    }) as { matches: SuperDocSearchMatch[]; activeMatchIndex: number } | null
+    rawMatches = result?.matches ?? []
+  } catch {
+    return { matches: [], regexError: null }
   }
 
-  const blockSection = buildBlockToSectionMap(inst, sections)
-  const collected: EditorSearchMatch[] = []
-  let offset = 0
-  let total = Infinity
+  const boundaries = buildSectionBoundaries(editor, sections)
 
-  while (offset < total) {
-    let page: QueryMatchOutput
-    try {
-      page = query.match({
-        select: {
-          type: 'text',
-          pattern: built.pattern,
-          mode: built.mode,
-          caseSensitive: built.caseSensitive,
-        },
-        limit: PAGE_SIZE,
-        offset,
-      })
-    } catch {
-      break
-    }
+  const editorMatches: EditorSearchMatch[] = rawMatches.map((m, i) => ({
+    index: i,
+    text: m.text,
+    ref: m.id,
+    blockId: m.id,
+    sectionId: sectionIdForPosition(m.from, boundaries),
+    scrollTarget: {
+      kind: 'text' as const,
+      blockId: m.id,
+      range: { start: m.from, end: m.to },
+    },
+  }))
 
-    total = page.total ?? page.items.length
-    for (const item of page.items) {
-      if (item.matchKind && item.matchKind !== 'text') continue
-      const block = item.blocks?.[0]
-      const ref = item.handle?.ref
-      if (!block?.blockId || !ref) continue
-      const text = matchTextFromItem(item)
-      if (!text) continue
-      collected.push({
-        index: collected.length,
-        text,
-        ref,
-        blockId: block.blockId,
-        sectionId: blockSection.get(block.blockId) ?? null,
-        scrollTarget: {
-          kind: 'text',
-          blockId: block.blockId,
-          range: { start: block.range.start, end: block.range.end },
-        },
-      })
-    }
-
-    if (!page.items.length || page.items.length < PAGE_SIZE) break
-    offset += PAGE_SIZE
-  }
-
-  return { matches: collected.map((m, i) => ({ ...m, index: i })), regexError: null }
+  return { matches: editorMatches, regexError: null }
 }
 
-export function replaceMatch(
-  inst: InstanceType<typeof SuperDoc> | null,
-  ref: string,
-  text: string
-): boolean {
-  const editor = getActiveEditor(inst)
-  const replace = editor?.doc?.replace
-  if (!replace) return false
+// ---------------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------------
+
+/** Advance to next match. Returns new activeMatchIndex or -1. */
+export function superdocNextMatch(inst: InstanceType<typeof SuperDoc> | null): number {
+  const editor = getEditor(inst)
+  if (!editor) return -1
   try {
-    const result = replace({ ref, text })
-    return result?.success !== false
+    const result = editor.commands.nextSearchMatch() as { activeMatchIndex: number } | null
+    return result?.activeMatchIndex ?? -1
   } catch {
-    return false
+    return -1
+  }
+}
+
+/** Go back to previous match. Returns new activeMatchIndex or -1. */
+export function superdocPrevMatch(inst: InstanceType<typeof SuperDoc> | null): number {
+  const editor = getEditor(inst)
+  if (!editor) return -1
+  try {
+    const result = editor.commands.previousSearchMatch() as { activeMatchIndex: number } | null
+    return result?.activeMatchIndex ?? -1
+  } catch {
+    return -1
+  }
+}
+
+/** Scroll to a specific match by its storage index. */
+export function superdocGoToMatchIndex(
+  inst: InstanceType<typeof SuperDoc> | null,
+  index: number
+): number {
+  const editor = getEditor(inst)
+  if (!editor) return -1
+  try {
+    const storage = editor.storage as { Search?: { searchResults?: SuperDocSearchMatch[]; activeMatchIndex?: number } } | undefined
+    const results = storage?.Search?.searchResults ?? []
+    const match = results[index]
+    if (!match) return -1
+    if (storage?.Search) storage.Search.activeMatchIndex = index
+    editor.commands.goToSearchResult(match)
+    return index
+  } catch {
+    return -1
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Replace
+// ---------------------------------------------------------------------------
+
+/** Replace the currently active match. Refreshes search and returns new match list. */
+export function superdocReplaceMatch(
+  inst: InstanceType<typeof SuperDoc> | null,
+  replaceTerm: string
+): { matches: EditorSearchMatch[]; activeMatchIndex: number } | null {
+  const editor = getEditor(inst)
+  if (!editor) return null
+  try {
+    const result = editor.commands.replaceSearchMatch(replaceTerm) as {
+      matches: SuperDocSearchMatch[]
+      activeMatchIndex: number
+    } | null
+    if (!result) return null
+    return { matches: result.matches.map((m, i) => rawToEditorMatch(m, i)), activeMatchIndex: result.activeMatchIndex }
+  } catch {
+    return null
+  }
+}
+
+/** Replace all matches. Returns replaced count. */
+export function superdocReplaceAll(
+  inst: InstanceType<typeof SuperDoc> | null,
+  replaceTerm: string
+): number {
+  const editor = getEditor(inst)
+  if (!editor) return 0
+  try {
+    const result = editor.commands.replaceAllSearchMatches(replaceTerm) as { replacedCount?: number } | null
+    return result?.replacedCount ?? 0
+  } catch {
+    return 0
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Clear
+// ---------------------------------------------------------------------------
+
+export function superdocClearSearch(inst: InstanceType<typeof SuperDoc> | null): void {
+  const editor = getEditor(inst)
+  if (!editor) return
+  try {
+    editor.commands.clearSearchSession()
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function rawToEditorMatch(m: SuperDocSearchMatch, i: number): EditorSearchMatch {
+  return {
+    index: i,
+    text: m.text,
+    ref: m.id,
+    blockId: m.id,
+    sectionId: null,
+    scrollTarget: { kind: 'text' as const, blockId: m.id, range: { start: m.from, end: m.to } },
   }
 }

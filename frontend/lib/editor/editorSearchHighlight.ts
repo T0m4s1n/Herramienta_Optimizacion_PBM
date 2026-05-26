@@ -1,27 +1,91 @@
 /**
- * Resaltado DOM de coincidencias de búsqueda (amarillo / naranja activo).
+ * DOM highlight for search matches (yellow / active orange).
+ *
+ * Primary path: CSS Custom Highlight API — zero DOM mutations, no normalize().
+ *   Chrome 105+, Firefox 117+, Safari 17.2+.
+ * Fallback: <mark> wrapping with targeted per-parent normalize() (much faster
+ *   than host.normalize() on the entire document).
  */
 import type { EditorSearchMatch } from '@/lib/editor/editorSearchTypes'
 
 const HIT_CLASS = 'wordy-find-hit'
 const ACTIVE_CLASS = 'wordy-find-active'
+const HIT_HL = 'wordy-find-hit'
+const ACTIVE_HL = 'wordy-find-active'
+const MAX_HIGHLIGHTS = 300
 
 function editorHost(): HTMLElement | null {
   const el = document.querySelector('.editor-superdoc-editor-host')
   return el instanceof HTMLElement ? el : null
 }
 
-/** Quita marcas previas sin romper el árbol de forma agresiva. */
-export function clearSearchHighlights(): void {
+// ---------------------------------------------------------------------------
+// CSS Custom Highlight API — no DOM mutations, no reflow
+// ---------------------------------------------------------------------------
+
+type HighlightRegistry = {
+  set: (name: string, highlight: object) => void
+  delete: (name: string) => void
+  clear: () => void
+}
+type HighlightCtor = new (...ranges: Range[]) => object
+
+function getHighlightApi(): { registry: HighlightRegistry; Ctor: HighlightCtor } | null {
+  if (typeof window === 'undefined' || typeof CSS === 'undefined') return null
+  const registry = (CSS as unknown as { highlights?: HighlightRegistry }).highlights
+  const Ctor = (window as unknown as { Highlight?: HighlightCtor }).Highlight
+  if (!registry || !Ctor) return null
+  return { registry, Ctor }
+}
+
+function clearCssHighlights(): void {
+  getHighlightApi()?.registry.clear()
+}
+
+function applyCssHighlights(matches: EditorSearchMatch[], activeIndex: number): void {
+  const api = getHighlightApi()
+  if (!api) return
   const host = editorHost()
   if (!host) return
+
+  api.registry.delete(HIT_HL)
+  api.registry.delete(ACTIVE_HL)
+
+  const nodes = collectTextNodes(host)
+  const hitRanges: Range[] = []
+  let activeRange: Range | null = null
+  let cursor: TextCursor = { nodeIndex: 0, offset: 0 }
+  const limit = Math.min(matches.length, MAX_HIGHLIGHTS)
+
+  for (let mi = 0; mi < limit; mi++) {
+    const hit = findFromCursor(nodes, cursor, matches[mi]!.text)
+    if (!hit) { cursor = { nodeIndex: cursor.nodeIndex, offset: cursor.offset }; continue }
+    if (mi === activeIndex) activeRange = hit.range
+    else hitRanges.push(hit.range)
+    cursor = hit.next
+  }
+
+  if (hitRanges.length > 0) api.registry.set(HIT_HL, new api.Ctor(...hitRanges))
+  if (activeRange) api.registry.set(ACTIVE_HL, new api.Ctor(activeRange))
+}
+
+// ---------------------------------------------------------------------------
+// DOM fallback — <mark> wrapping with targeted normalize
+// ---------------------------------------------------------------------------
+
+function clearDomHighlights(): void {
+  const host = editorHost()
+  if (!host) return
+  const affectedParents = new Set<Node>()
   host.querySelectorAll(`mark.${HIT_CLASS}, mark.${ACTIVE_CLASS}`).forEach((mark) => {
     const parent = mark.parentNode
     if (!parent) return
-    const text = mark.textContent ?? ''
-    parent.replaceChild(document.createTextNode(text), mark)
+    parent.replaceChild(document.createTextNode(mark.textContent ?? ''), mark)
+    affectedParents.add(parent)
   })
-  host.normalize()
+  // Targeted normalize: only the direct parents of replaced marks,
+  // not the entire host (which is very expensive on large documents).
+  for (const p of affectedParents) p.normalize()
 }
 
 function wrapRange(range: Range, className: string): void {
@@ -31,9 +95,36 @@ function wrapRange(range: Range, className: string): void {
     mark.setAttribute('aria-hidden', 'true')
     range.surroundContents(mark)
   } catch {
-    /* span cruza nodos: ignorar este match en DOM */
+    // Range crosses node boundaries: skip — no partial wrapping
   }
 }
+
+function applyDomHighlights(matches: EditorSearchMatch[], activeIndex: number): void {
+  clearDomHighlights()
+  const host = editorHost()
+  if (!host || matches.length === 0) return
+
+  const nodes = collectTextNodes(host)
+  let cursor: TextCursor = { nodeIndex: 0, offset: 0 }
+  const limit = Math.min(matches.length, MAX_HIGHLIGHTS)
+
+  for (let mi = 0; mi < limit; mi++) {
+    const hit = findFromCursor(nodes, cursor, matches[mi]!.text)
+    if (!hit) continue
+    wrapRange(hit.range, mi === activeIndex ? ACTIVE_CLASS : HIT_CLASS)
+    cursor = hit.next
+  }
+
+  const activeMark = host.querySelector(`mark.${ACTIVE_CLASS}`)
+  if (activeMark instanceof HTMLElement) {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    activeMark.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center', inline: 'nearest' })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared text-node helpers
+// ---------------------------------------------------------------------------
 
 type TextCursor = { nodeIndex: number; offset: number }
 
@@ -63,44 +154,21 @@ function findFromCursor(
     const range = document.createRange()
     range.setStart(textNode, idx)
     range.setEnd(textNode, idx + needle.length)
-    return {
-      range,
-      next: { nodeIndex: ni, offset: idx + needle.length },
-    }
+    return { range, next: { nodeIndex: ni, offset: idx + needle.length } }
   }
   return null
 }
 
-/**
- * Resalta coincidencias en orden de documento (misma secuencia que `query.match`).
- */
-export function applySearchHighlights(
-  matches: EditorSearchMatch[],
-  activeIndex: number
-): void {
-  clearSearchHighlights()
-  const host = editorHost()
-  if (!host || matches.length === 0) return
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
 
-  const nodes = collectTextNodes(host)
-  let cursor: TextCursor = { nodeIndex: 0, offset: 0 }
+export function clearSearchHighlights(): void {
+  if (getHighlightApi()) clearCssHighlights()
+  else clearDomHighlights()
+}
 
-  for (let mi = 0; mi < matches.length; mi++) {
-    const hit = findFromCursor(nodes, cursor, matches[mi]!.text)
-    if (!hit) continue
-    wrapRange(hit.range, mi === activeIndex ? ACTIVE_CLASS : HIT_CLASS)
-    cursor = hit.next
-  }
-
-  const activeMark = host.querySelector(`mark.${ACTIVE_CLASS}`)
-  if (activeMark instanceof HTMLElement) {
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    activeMark.scrollIntoView({
-      behavior: reduced ? 'auto' : 'smooth',
-      block: 'center',
-      inline: 'nearest',
-    })
-  }
+export function applySearchHighlights(matches: EditorSearchMatch[], activeIndex: number): void {
+  if (getHighlightApi()) applyCssHighlights(matches, activeIndex)
+  else applyDomHighlights(matches, activeIndex)
 }

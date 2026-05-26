@@ -1,5 +1,5 @@
 /**
- * Estadísticas del documento vía Document API de SuperDoc.
+ * Document stats via SuperDoc Document API.
  * @see https://docs.superdoc.dev/document-api/available-operations — doc.info
  */
 import type { SuperDoc } from 'superdoc'
@@ -28,7 +28,7 @@ export type SuperdocDocumentStats = DocumentTotals & {
   currentPage: number
 }
 
-/** Solo conteo (doc.info). Evitar extract/getText en el hot path. */
+/** Count only (doc.info). Avoid extract/getText on the hot path. */
 export function readDocumentTotals(
   inst: InstanceType<typeof SuperDoc> | null | undefined,
   sectionsFallback?: ProjectSection[]
@@ -80,7 +80,7 @@ function resolvePresentationDocumentId(
   return sd?.config?.documentId ?? sd?.superdocId ?? null
 }
 
-/** Página actual por layout (más preciso que scroll). */
+/** Current page by layout (more accurate than scroll). */
 export function readCurrentPageFromLayout(
   inst: InstanceType<typeof SuperDoc> | null | undefined,
   totalPages: number
@@ -100,7 +100,7 @@ export function readCurrentPageFromLayout(
   }
 }
 
-/** Estimación por scroll del lienzo (barato, sin Document API). */
+/** Scroll-based canvas estimate (cheap, no Document API). */
 export function measureCurrentPageFromScroll(
   paperSize: PaperSizeId,
   totalPages: number

@@ -369,9 +369,9 @@ class StreamCompletionTestCase(TestCase):
 
 
 class FimEndpointHelpersTestCase(TestCase):
-    """`_endpoint_for_fim_completions` debe enrutar a `/beta/completions` para todas las formas
-    razonables de `AI_API_URL`. Si esto falla, FIM caería por defecto a la URL incorrecta y el
-    proveedor devolvería 404 silenciosamente."""
+    """`_endpoint_for_fim_completions` must route to `/beta/completions` for all reasonable
+    `AI_API_URL` shapes. If this fails, FIM would fall back to the wrong URL and the
+    provider would return 404 silently."""
 
     def test_v1_swap(self):
         self.assertEqual(
@@ -405,13 +405,13 @@ class FimEndpointHelpersTestCase(TestCase):
 
 
 class FimStreamDeltaTestCase(TestCase):
-    """El endpoint `/completions` usa `choices[0].text` (no `delta.content`)."""
+    """The `/completions` endpoint uses `choices[0].text` (not `delta.content`)."""
 
     def test_text_field(self):
         self.assertEqual(_extract_fim_stream_delta({"choices": [{"text": "hola"}]}), "hola")
 
     def test_falls_back_to_delta_content(self):
-        # Algunos proveedores devuelven el delta con la shape de chat aunque sea /completions.
+        # Some providers return the delta with chat shape even on /completions.
         ev = {"choices": [{"delta": {"content": "x"}}]}
         self.assertEqual(_extract_fim_stream_delta(ev), "x")
 
@@ -450,10 +450,10 @@ class FimStreamTestCase(TestCase):
         self.assertEqual([c.delta for c in chunks], ["Hola", " mundo"])
 
         req: Request = mock_urlopen.call_args.args[0]
-        # Debe pegarle al endpoint FIM, no al de chat.
+        # Must hit the FIM endpoint, not chat.
         self.assertEqual(req.full_url, "https://example.com/beta/completions")
         body = json.loads(req.data.decode("utf-8"))
-        # Payload de /completions: prompt + suffix, NO `messages`.
+        # /completions payload: prompt + suffix, NOT `messages`.
         self.assertEqual(body.get("prompt"), "pre")
         self.assertEqual(body.get("suffix"), "suf")
         self.assertNotIn("messages", body)
@@ -463,7 +463,7 @@ class FimStreamTestCase(TestCase):
     @patch("projects.ai_provider.urlopen")
     def test_fim_caps_max_tokens_at_4096(self, mock_urlopen, mock_cfg):
         cfg = self._config()
-        cfg.max_tokens = 100_000  # Aunque el caller pida un cap absurdo, FIM Beta tope 4096.
+        cfg.max_tokens = 100_000  # Even if caller asks for a huge cap, FIM Beta caps at 4096.
         mock_cfg.return_value = cfg
         mock_urlopen.return_value = _StreamResponse([b"data: [DONE]\n"])
 
@@ -480,7 +480,7 @@ class FimStreamTestCase(TestCase):
 
         with self.assertRaises(AIProviderError) as ctx:
             list(fim_completion_stream(prefix="p", suffix="s"))
-        # Código distinto al genérico permite al caller fallback silente a chat.
+        # A code other than the generic one lets the caller fall back silently to chat.
         self.assertEqual(ctx.exception.code, "AI_FIM_UNAVAILABLE")
 
     @patch("projects.ai_provider.get_ai_config")

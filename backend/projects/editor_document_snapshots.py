@@ -1,4 +1,4 @@
-"""Versiones restaurables del documento (snapshots en Project)."""
+"""Restorable document versions (snapshots on Project)."""
 from __future__ import annotations
 
 import uuid

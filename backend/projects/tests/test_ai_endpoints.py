@@ -377,7 +377,7 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertEqual(payload["message"]["scope"]["mode"], "selection")
 
     def test_ai_inline_edit_stream_success(self):
-        """Endpoint nuevo SSE para edits rápidos: sin AIMessage en DB, streaming chunks."""
+        """New SSE endpoint for fast edits: no AIMessage in DB, streaming chunks."""
         from projects.models import AIMessage
 
         project = self.create_project()
@@ -407,10 +407,10 @@ class ProjectAIEndpointsTestCase(TestCase):
             )
             self.assertEqual(res.status_code, status.HTTP_200_OK)
             self.assertEqual(res["content-type"], "text/event-stream")
-            # `Content-Encoding: identity` evita que algún middleware comprima y bufferee el stream.
+            # `Content-Encoding: identity` prevents middleware from compressing/buffering the stream.
             self.assertEqual(res["content-encoding"], "identity")
             payload = "".join(c.decode("utf-8") for c in res.streaming_content)
-            # Pre-flush de ~2KB para deshabilitar buffering de proxies/CDN.
+            # Pre-flush ~2KB to disable proxy/CDN buffering.
             self.assertIn(":", payload[:64])
             self.assertIn("event: started", payload)
             self.assertIn("event: connecting", payload)
@@ -418,11 +418,11 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertIn("event: completed", payload)
             self.assertIn('"text":"Texto mejorado."', payload)
             self.assertEqual(stream.call_count, 1)
-            # CRÍTICO: el endpoint nuevo NO persiste AIMessage en DB.
+            # CRITICAL: the new endpoint does NOT persist AIMessage in DB.
             self.assertEqual(AIMessage.objects.count(), messages_before)
 
     def test_ai_inline_edit_stream_ignores_thinking_chunks(self):
-        """No debe filtrar reasoning_content al cliente (pensamientos en inglés)."""
+        """Must not leak reasoning_content to the client."""
         project = self.create_project()
         pid = project["id"]
 
@@ -501,8 +501,8 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertIn("AI_PROVIDER_TIMEOUT", payload)
 
     def test_ai_inline_edit_stream_insert_mode_uses_fim(self):
-        """mode='insert' rutea a FIM en vez de chat. FIM tiene TTFT más bajo (~30–50%) porque
-        no procesa instruction-following: solo continúa el contexto entre prefix y suffix."""
+        """mode='insert' routes to FIM instead of chat. FIM has lower TTFT (~30–50%) because
+        it does not do instruction-following: it only continues context between prefix and suffix."""
         project = self.create_project()
         pid = project["id"]
         with (
@@ -532,18 +532,18 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertIn('"text":"texto FIM"', payload)
             fim.assert_called_once()
             chat.assert_not_called()
-            # El prefix de FIM debe incluir el `before` y el `selectedText` para que el modelo
-            # continúe naturalmente; el suffix debe contener el `after`.
+            # FIM prefix must include `before` and `selectedText` so the model
+            # continues naturally; suffix must contain `after`.
             kwargs = fim.call_args.kwargs
             self.assertIn("Antes del cursor.", kwargs.get("prefix", ""))
             self.assertIn("bloque actual", kwargs.get("prefix", ""))
             self.assertIn("Después del cursor.", kwargs.get("suffix", ""))
-            # La instrucción custom va como comentario HTML (no atraviesa la frontera FIM).
+            # Custom instruction goes as an HTML comment (does not cross the FIM boundary).
             self.assertIn("continúa el párrafo", kwargs.get("prefix", ""))
 
     def test_ai_inline_edit_stream_insert_mode_falls_back_to_chat_on_fim_unavailable(self):
-        """Si el proveedor no expone /beta/completions, FIM lanza AI_FIM_UNAVAILABLE y la vista
-        degrada a chat completion sin que el usuario lo perciba (solo se emite un evento extra)."""
+        """When the provider lacks /beta/completions, FIM raises AI_FIM_UNAVAILABLE and the view
+        degrades to chat completion transparently (only an extra event is emitted)."""
         project = self.create_project()
         pid = project["id"]
 
@@ -573,8 +573,8 @@ class ProjectAIEndpointsTestCase(TestCase):
             chat.assert_called_once()
 
     def test_ai_inline_edit_stream_replace_mode_keeps_chat(self):
-        """mode='replace' (default) sigue usando chat porque las quick actions necesitan
-        instruction-following ("mejora esto"), cosa que FIM puro no maneja."""
+        """mode='replace' (default) still uses chat because quick actions need
+        instruction-following, which pure FIM does not handle."""
         project = self.create_project()
         pid = project["id"]
         with (
@@ -625,7 +625,7 @@ class ProjectAIEndpointsTestCase(TestCase):
                 format="json",
             )
             self.assertEqual(res.status_code, status.HTTP_200_OK)
-            # Forzamos a consumir el generador SSE para que el mock se invoque.
+            # Force consumption of the SSE generator so the mock runs.
             b"".join(res.streaming_content)
             self.assertIsNotNone(stream.call_args)
             kwargs = stream.call_args.kwargs
@@ -633,7 +633,7 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertIn("Formaliza el lenguaje", user_prompt)
 
     def test_ai_inline_edit_unauthorized_project(self):
-        # Proyecto de otro usuario → 404 NOT_FOUND.
+        # Another user's project → 404 NOT_FOUND.
         res = self.auth.post(
             f"/api/projects/{uuid.uuid4()}/ai/inline-edit",
             {"selectedText": "x", "action": "improve", "context": {}},
@@ -725,13 +725,12 @@ class ProjectAIEndpointsTestCase(TestCase):
             self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND, msg=path)
 
     def test_prepare_status_foreign_project_returns_synthetic_cancelled(self):
-        """Caso especial de /prepare/status: en vez de 404 (como en otros
-        endpoints) devolvemos 200 con un job sintético cancelled. Razón: este
-        endpoint es polled en bucle por la UI; un 404 atrapado por un cliente
-        viejo provoca spam infinito. El cancelled hace que el cliente limpie
-        su interval. Como get_project_for_user devuelve None tanto para
-        proyectos inexistentes como para proyectos ajenos, esto no filtra
-        información (la respuesta es idéntica en ambos casos)."""
+        """Special case for /prepare/status: instead of 404 (like other
+        endpoints) we return 200 with a synthetic cancelled job. This endpoint
+        is polled in a loop by the UI; 404 on old clients causes infinite spam.
+        cancelled lets the client clear its interval. get_project_for_user returns
+        None for missing and foreign projects alike, so this does not leak
+        information (the response is identical in both cases)."""
         fid = self._foreign_project_id()
         res = self.auth.get(f"/api/projects/{fid}/prepare/status")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -860,9 +859,8 @@ class ProjectAIEndpointsTestCase(TestCase):
         self.assertEqual(data["contexto"], "Ctx fijo")
 
     def test_prepare_status_without_job_returns_synthetic_cancelled(self):
-        """Sin un PrepareJob activo, devolvemos un job sintético en estado
-        cancelled (en vez de 404) para que el cliente deje de polear sin
-        entrar en un bucle de reintentos."""
+        """With no active PrepareJob, return a synthetic job in cancelled
+        state (instead of 404) so the client stops polling without a retry loop."""
         project = self.create_project()
         pid = project["id"]
         res = self.auth.get(f"/api/projects/{pid}/prepare/status")

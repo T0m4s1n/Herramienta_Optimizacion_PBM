@@ -1,16 +1,17 @@
 /**
- * Prepara `storage.image.media` para `SuperDoc.export()`.
+ * Prepares `storage.image.media` for `SuperDoc.export()`.
  *
- * SuperDoc convierte imágenes con `fetch(url)` (`getFileObject` en el bundle).
- * Las URLs `/raw` hacen 302 a R2 o `/media/` sin CORS desde el origen del
- * frontend → `TypeError: Failed to fetch` y DOCX vacío o sin imágenes.
+ * SuperDoc converts images with `fetch(url)` (`getFileObject` in the bundle).
+ * `/raw` URLs 302 to R2 or `/media/` without CORS from the
+ * frontend origin → `TypeError: Failed to fetch` and empty DOCX or missing images.
  *
- * Antes de exportar: descargamos vía `/raw?inline=1` (bytes en la API con CORS)
- * y sustituimos temporalmente por `data:` en el media store.
+ * Before export: download via `/raw?inline=1` (bytes on API with CORS)
+ * and temporarily substitute `data:` URLs in the media store.
  */
 
 import type { SuperDoc } from 'superdoc'
 
+import { withInlineAssetRaw } from '@/lib/editor/assetProxyUrl'
 import {
   mediaKeyFromSrc,
   readSuperdocMedia,
@@ -60,24 +61,16 @@ function collectEditors(instance: InstanceType<typeof SuperDoc> | null | undefin
   return editors
 }
 
-/** Añade `?inline=1` a URLs del proxy `/raw` de assets del proyecto. */
+/** Adds `?inline=1` to project asset `/raw` proxy URLs. */
 export function assetRawUrlForExportFetch(url: string): string {
-  try {
-    const parsed = new URL(url)
-    if (!parsed.pathname.endsWith('/raw')) return url
-    if (parsed.searchParams.get('inline') === '1') return url
-    parsed.searchParams.set('inline', '1')
-    return parsed.toString()
-  } catch {
-    return url
-  }
+  return withInlineAssetRaw(url)
 }
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('No se pudo leer la imagen'))
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the image'))
     reader.readAsDataURL(blob)
   })
 }
@@ -86,7 +79,7 @@ async function httpUrlToDataUrl(url: string): Promise<string> {
   const fetchUrl = assetRawUrlForExportFetch(url)
   const res = await fetch(fetchUrl)
   if (!res.ok) {
-    throw new Error(`No se pudo descargar la imagen para exportar (${res.status})`)
+    throw new Error(`Could not download image for export (${res.status})`)
   }
   return blobToDataUrl(await res.blob())
 }
@@ -132,8 +125,8 @@ export type InlineMediaSnapshot = {
 }
 
 /**
- * Sustituye URLs HTTP del media store por `data:` para que SuperDoc exporte sin
- * `fetch` cross-origin. Devuelve función que restaura el estado anterior.
+ * Replaces HTTP URLs in the media store with `data:` so SuperDoc can export without
+ * cross-origin `fetch`. Returns a function that restores prior state.
  */
 export async function inlineMediaForDocxExport(
   instance: InstanceType<typeof SuperDoc> | null | undefined
@@ -183,7 +176,7 @@ export async function inlineMediaForDocxExport(
   }
 }
 
-/** Media actual del editor (útil si el export falla y hay que diagnosticar). */
+/** Current editor media (useful if export fails and you need to diagnose). */
 export function readExportMediaDebug(instance: InstanceType<typeof SuperDoc> | null | undefined): SuperdocMediaMap {
   return sanitizeMediaMap(readSuperdocMedia(instance))
 }

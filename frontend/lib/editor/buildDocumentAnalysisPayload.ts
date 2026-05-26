@@ -23,13 +23,13 @@ export function buildDocumentSliceForAnalysis(
     sliceMode: scope,
     sections: list.map((s) => ({
       sectionId: s.id,
-      sectionTitle: (s.title ?? '').trim() || 'Sin título',
+      sectionTitle: (s.title ?? '').trim() || 'Untitled',
       bodyMarkdown: s.body ?? '',
     })),
   }
 }
 
-/** JSON estable para prompts de IA — sin formato bonito para ahorrar tokens. */
+/** Stable JSON for AI prompts — no pretty formatting to save tokens. */
 export function serializeDocumentSliceForPrompt(slice: DocumentSliceForAnalysis): string {
   return JSON.stringify(slice)
 }

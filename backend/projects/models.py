@@ -45,25 +45,25 @@ class Project(models.Model):
     template = models.CharField(max_length=48)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
     content = models.TextField(blank=True)
-    # Documento SuperDoc (ProseMirror JSON) para el editor v2. Vacío = usar solo secciones markdown.
+    # SuperDoc document (ProseMirror JSON) for editor v2. Empty = markdown sections only.
     editor_document_pm = models.JSONField(default=dict, blank=True)
     editor_schema_version = models.PositiveSmallIntegerField(default=1)
-    # Biblioteca citasAPA u otros guardadas por usuario o IA (lista de dicts serializados en JSON).
+    # Citation library (APA etc.) saved by user or AI (list of dicts in JSON).
     saved_citations = models.JSONField(default=list, blank=True)
-    # Perfil tipográfico global elegido por la IA durante PrepareJob.
-    # Vacío = usar el bundle fijo de la plantilla (comportamiento legacy sin regresión).
+    # Global typography profile chosen by AI during PrepareJob.
+    # Empty = use template fixed bundle (legacy behavior, no regression).
     editor_style_profile = models.JSONField(default=dict, blank=True)
-    # Campos estructurados de portada (solo tesis). Incluye dict `confidence` (0-1) por campo.
-    # confidence=1.0 → confirmado por usuario, la IA no lo sobreescribe.
+    # Structured cover fields (thesis only). Includes per-field `confidence` (0-1).
+    # confidence=1.0 → user-confirmed; AI must not overwrite.
     thesis_cover = models.JSONField(default=dict, blank=True)
-    # Formato académico que rige el documento (tipografía, headings, citas).
-    # Opciones: apa7 | ieee | mla9 | chicago_author_date | vancouver
+    # Academic format governing the document (typography, headings, citations).
+    # Values: apa7 | ieee | mla9 | chicago_author_date | vancouver
     document_format = models.CharField(max_length=32, default="apa7")
-    # Overrides opcionales sobre la spec del formato (deep-merged en tiempo de uso).
+    # Optional overrides on the format spec (deep-merged at read time).
     document_format_overrides = models.JSONField(default=dict, blank=True)
-    # Historial de acciones en el editor (lista de {id, text, createdAt}).
+    # Editor action history (list of {id, text, createdAt}).
     editor_change_history = models.JSONField(default=list, blank=True)
-    # Versiones restaurables del documento (snapshots con secciones + PM).
+    # Restorable document versions (snapshots with sections + PM).
     editor_document_snapshots = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -74,7 +74,7 @@ class Project(models.Model):
 
 
 class UserDocumentTemplate(models.Model):
-    """Plantilla guardada por el usuario (secciones + metadatos para la IA)."""
+    """User-saved template (sections + metadata for AI)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(
@@ -95,11 +95,11 @@ class ProjectSection(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="sections")
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True)
-    # JSON ProseMirror por sección (reservado / futuro). El editor v2 usa `Project.editor_document_pm` unificado.
+    # Per-section ProseMirror JSON (reserved / future). Editor v2 uses unified `Project.editor_document_pm`.
     body_pm = models.JSONField(default=dict, blank=True)
-    # Posición 0-indexed dentro del proyecto. Sin este campo, las secciones quedaban
-    # ordenadas por UUID (aleatorio), rompiendo el orden de la plantilla (p. ej.
-    # PORTADA debe ir primero en tesis). Toda la API ordena por (position, id).
+    # 0-indexed position within the project. Without this field, sections were
+    # ordered by UUID (random), breaking template order (e.g.
+    # PORTADA must be first in thesis). All API ordering uses (position, id).
     position = models.PositiveIntegerField(default=0, db_index=True)
 
     class Meta:
@@ -147,11 +147,11 @@ class RequirementAttachment(models.Model):
 
 def _project_asset_upload_to(instance: "ProjectAsset", filename: str) -> str:
     """
-    Path en el bucket: `projects/<project_id>/assets/<asset_id>/<safe_filename>`.
+    Bucket path: `projects/<project_id>/assets/<asset_id>/<safe_filename>`.
 
-    Mantenemos `safe_filename` (sanitizado) para que la URL pública conserve
-    el nombre original visible en el navegador (UX) — el `<asset_id>` en el
-    path garantiza unicidad aunque dos archivos compartan nombre.
+    We keep `safe_filename` (sanitized) so the public URL preserves the
+    original name visible in the browser (UX) — `<asset_id>` in the
+    path guarantees uniqueness even when two files share a name.
     """
     project_id = str(instance.project_id)
     asset_id = str(instance.id)
@@ -161,14 +161,13 @@ def _project_asset_upload_to(instance: "ProjectAsset", filename: str) -> str:
 
 class ProjectAsset(models.Model):
     """
-    Archivo binario (típicamente una imagen) embebido en un documento.
+    Binary file (typically an image) embedded in a document.
 
-    A diferencia de `RequirementAttachment` (que vive ligado a `ProjectRequirements`
-    y se usa para alimentar a la IA), `ProjectAsset` representa media que aparece
-    visualmente en el cuerpo de un `ProjectSection`. La referencia desde el HTML
-    del editor es vía `data-asset-id` en el `<img>`, y la URL pública la genera
-    el backend (`asset.proxy_url`) para que no expire aunque el bucket use URLs
-    firmadas con TTL corto.
+    Unlike `RequirementAttachment` (tied to `ProjectRequirements` and used to
+    feed the AI), `ProjectAsset` is media shown in a `ProjectSection` body.
+    The editor HTML references it via `data-asset-id` on `<img>`; the backend
+    generates the public URL (`asset.proxy_url`) so it does not expire when the
+    bucket uses short-TTL signed URLs.
     """
 
     KIND_IMAGE = "image"
@@ -192,8 +191,8 @@ class ProjectAsset(models.Model):
     original_filename = models.CharField(max_length=255)
     mime_type = models.CharField(max_length=120)
     size_bytes = models.BigIntegerField()
-    # Dimensiones solo aplican a imágenes; el frontend las envía opcionalmente
-    # via FormData (detectadas con `new Image()` antes del upload).
+    # Dimensions apply to images only; frontend may send them optionally
+    # via FormData (detected with `new Image()` before upload).
     width = models.PositiveIntegerField(null=True, blank=True)
     height = models.PositiveIntegerField(null=True, blank=True)
     alt_text = models.CharField(max_length=300, blank=True)
@@ -217,7 +216,7 @@ def _project_docx_export_upload_to(instance: "ProjectDocxExport", filename: str)
 
 
 class ProjectDocxExport(models.Model):
-    """Snapshot .docx generado en cliente y guardado en object storage."""
+    """Client-generated .docx snapshot stored in object storage."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="docx_exports")
@@ -279,7 +278,7 @@ class PrepareJob(models.Model):
     error_code = models.CharField(max_length=80, null=True, blank=True)
     reasoning_effort = models.CharField(max_length=20, blank=True)
     reasoning_text = models.TextField(blank=True, default="")
-    # Índice 0-based de la sección que se está escribiendo actualmente (actualizado por el loop de tools).
+    # 0-based index of the section currently being written (updated by the tool loop).
     current_section_index = models.PositiveSmallIntegerField(null=True, blank=True)
 
 

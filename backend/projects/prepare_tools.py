@@ -1,7 +1,7 @@
-"""Herramientas auxiliares ejecutadas durante el PrepareJob multi-turno.
+"""Helper tools run during the multi-turn PrepareJob.
 
-Cada función recibe el proyecto y argumentos del tool_call y devuelve un dict
-que se serializa como content del mensaje `role:"tool"` hacia el modelo.
+Each function receives the project and tool_call arguments and returns a dict
+serialized as the `role:"tool"` message content back to the model.
 """
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from .asset_urls import build_asset_raw_url
 from .models import Project, ProjectAsset
 
 _WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
+_SEMANTIC_SCHOLAR_API = "https://api.semanticscholar.org/graph/v1/paper/search"
+_CROSSREF_API = "https://api.crossref.org/works"
 _KROKI_URL = "https://kroki.io"
 _MAX_BYTES = 10 * 1024 * 1024  # 10 MB
 _MIN_WIDTH_PX = 400
@@ -58,7 +60,7 @@ def _pick_wikimedia_image(pages: dict) -> tuple[str, str, str] | None:
         if not image_url:
             continue
         artist = (extmeta.get("Artist") or {}).get("value", "").strip()
-        title = page.get("title", "imagen")
+        title = page.get("title", "image")
         attribution = f"{title} ({artist})" if artist else title
         if license_str:
             attribution = f"{attribution} ({license_str})"
@@ -100,18 +102,18 @@ def _wikimedia_search(query: str) -> tuple[str, str, str] | None:
     return None
 
 
-def find_web_image(project: Project, query: str, alt: str) -> dict:
-    """Busca una imagen en Wikimedia Commons, la descarga y crea un ProjectAsset.
+def find_web_image(project: Project, query: str, alt: str, request=None) -> dict:
+    """Search Wikimedia Commons, download the image, and create a ProjectAsset.
 
-    Devuelve {asset_id, url, attribution} si tuvo éxito, o {error} si falló.
-    La URL devuelta es el proxy estable del backend (/api/projects/.../assets/.../raw).
+    Returns {asset_id, url, attribution} on success, or {error} on failure.
+    The URL is the stable backend proxy (/api/projects/.../assets/.../raw).
     """
     if not query.strip():
-        return {"error": "query vacía"}
+        return {"error": "empty query"}
 
     picked = _wikimedia_search(query)
     if not picked:
-        return {"error": "No se encontró imagen adecuada en Wikimedia Commons para esa búsqueda"}
+        return {"error": "No suitable image found on Wikimedia Commons for that search"}
     image_url, image_mime, image_attribution = picked
 
     try:
@@ -119,10 +121,10 @@ def find_web_image(project: Project, query: str, alt: str) -> dict:
         with urlopen(img_req, timeout=12) as resp:
             image_bytes = resp.read()
     except (HTTPError, URLError, OSError):
-        return {"error": "No se pudo descargar la imagen desde Wikimedia"}
+        return {"error": "Could not download the image from Wikimedia"}
 
     if len(image_bytes) > _MAX_BYTES:
-        return {"error": "Imagen demasiado grande (>10 MB)"}
+        return {"error": "Image too large (>10 MB)"}
 
     ext = _MIME_EXT.get(image_mime, "jpg")
     filename = f"wikimedia_{uuid.uuid4().hex[:8]}.{ext}"
@@ -140,17 +142,17 @@ def find_web_image(project: Project, query: str, alt: str) -> dict:
     asset.file.save(filename, ContentFile(image_bytes), save=False)
     asset.save()
 
-    proxy_url = build_asset_raw_url(project.id, asset.id)
+    proxy_url = build_asset_raw_url(project.id, asset.id, request=request)
     return {"asset_id": str(asset.id), "url": proxy_url, "attribution": attribution}
 
 
-def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
-    """Renderiza código Mermaid a SVG vía Kroki y lo persiste como ProjectAsset.
+def create_diagram(project: Project, mermaid_source: str, caption: str, request=None) -> dict:
+    """Render Mermaid source to SVG via Kroki and persist as ProjectAsset.
 
-    Devuelve {asset_id, url} si tuvo éxito, o {error} si falló.
+    Returns {asset_id, url} on success, or {error} on failure.
     """
     if not mermaid_source.strip():
-        return {"error": "mermaid_source vacío"}
+        return {"error": "empty mermaid_source"}
 
     kroki_url = f"{_KROKI_URL}/mermaid/svg"
     encoded = mermaid_source.encode("utf-8")
@@ -164,16 +166,16 @@ def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
         with urlopen(req, timeout=20) as resp:
             svg_bytes = resp.read()
     except (HTTPError, URLError, OSError) as e:
-        return {"error": f"No se pudo renderizar el diagrama con Kroki: {e}"}
+        return {"error": f"Could not render diagram with Kroki: {e}"}
 
     if len(svg_bytes) > _MAX_BYTES:
-        return {"error": "SVG del diagrama demasiado grande (>10 MB)"}
+        return {"error": "Diagram SVG too large (>10 MB)"}
 
     if not svg_bytes.strip().startswith(b"<"):
-        return {"error": "Kroki devolvió una respuesta no SVG"}
+        return {"error": "Kroki returned a non-SVG response"}
 
     filename = f"diagram_{uuid.uuid4().hex[:8]}.svg"
-    alt_text = (caption or "Diagrama").strip()[:300]
+    alt_text = (caption or "Diagram").strip()[:300]
 
     asset = ProjectAsset(
         project=project,
@@ -186,18 +188,20 @@ def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
     asset.file.save(filename, ContentFile(svg_bytes), save=False)
     asset.save()
 
-    proxy_url = build_asset_raw_url(project.id, asset.id)
+    proxy_url = build_asset_raw_url(project.id, asset.id, request=request)
     return {"asset_id": str(asset.id), "url": proxy_url}
 
 
 def add_citation(project: Project, reference: dict) -> dict:
-    """Agrega una cita bibliográfica a Project.saved_citations.
+    """Add a bibliographic citation to Project.saved_citations.
 
-    Devuelve {citation_id} si tuvo éxito. Ignora duplicados (misma APA normalizada).
+    Returns {citation_id} on success. Ignores duplicates (same normalized APA).
+    The reference should have been found via search_scholar; scholar_id is stored
+    as proof of origin to distinguish verified from invented entries.
     """
     apa = (reference.get("apa") or "").strip()
     if len(apa) < 3:
-        return {"error": "Campo 'apa' vacío o demasiado corto"}
+        return {"error": "Field 'apa' is empty or too short"}
 
     fresh = Project.objects.only("saved_citations").get(pk=project.pk)
     existing: list[dict] = list(fresh.saved_citations) if isinstance(fresh.saved_citations, list) else []
@@ -208,7 +212,7 @@ def add_citation(project: Project, reference: dict) -> dict:
             return {"citation_id": c.get("id", ""), "duplicate": True}
 
     if len(existing) >= 160:
-        return {"error": "Límite de 160 citas alcanzado"}
+        return {"error": "Limit of 160 citations reached"}
 
     cite_id = str(uuid.uuid4())
     new_entry: dict = {
@@ -219,9 +223,172 @@ def add_citation(project: Project, reference: dict) -> dict:
         "year": str(reference.get("year") or "")[:32],
         "url": str(reference.get("url") or "")[:2048],
         "doi": str(reference.get("doi") or "")[:256],
+        "scholar_id": str(reference.get("scholar_id") or "")[:128],
         "notes": str(reference.get("notes") or "")[:600],
         "source": "ai",
         "savedAt": timezone.now().replace(microsecond=0).isoformat(),
     }
     Project.objects.filter(pk=project.pk).update(saved_citations=existing + [new_entry])
     return {"citation_id": cite_id}
+
+
+# ---------------------------------------------------------------------------
+# Scholar search — Semantic Scholar API (fallback: CrossRef)
+# ---------------------------------------------------------------------------
+
+_S2_FIELDS = "title,authors,year,externalIds,journal,venue,publicationTypes"
+_S2_TIMEOUT = 10
+_CR_TIMEOUT = 10
+
+
+def _format_apa_authors(raw_authors: list[dict]) -> str:
+    """Convert Semantic Scholar author objects to APA author string (max 5 + et al.)."""
+    names = [a.get("name", "").strip() for a in raw_authors if a.get("name")]
+    if not names:
+        return ""
+    if len(names) > 5:
+        return ", ".join(names[:5]) + " et al."
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + ", & " + names[-1]
+
+
+def _build_apa_from_s2(paper: dict) -> str:
+    """Build a simplified APA 7 citation string from a Semantic Scholar paper dict."""
+    authors = _format_apa_authors(paper.get("authors") or [])
+    year = paper.get("year")
+    title = (paper.get("title") or "").strip()
+    journal_obj = paper.get("journal") or {}
+    journal = (journal_obj.get("name") or paper.get("venue") or "").strip()
+    doi = (paper.get("externalIds") or {}).get("DOI", "")
+
+    parts: list[str] = []
+    if authors:
+        parts.append(authors)
+    parts.append(f"({year})" if year else "(s.f.)")
+    if title:
+        parts.append(f"{title}.")
+    if journal:
+        parts.append(f"{journal}.")
+    if doi:
+        parts.append(f"https://doi.org/{doi}")
+    return " ".join(parts)
+
+
+def _search_semantic_scholar(query: str, limit: int) -> list[dict]:
+    params = f"query={quote_plus(query)}&limit={limit}&fields={_S2_FIELDS}"
+    req = Request(
+        f"{_SEMANTIC_SCHOLAR_API}?{params}",
+        headers={"User-Agent": _UA},
+    )
+    with urlopen(req, timeout=_S2_TIMEOUT) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    results = []
+    for p in data.get("data") or []:
+        if not p.get("title") or not p.get("year"):
+            continue
+        doi = (p.get("externalIds") or {}).get("DOI", "")
+        journal_obj = p.get("journal") or {}
+        journal = (journal_obj.get("name") or p.get("venue") or "").strip()
+        authors_str = _format_apa_authors(p.get("authors") or [])
+        results.append({
+            "scholar_id": str(p.get("paperId") or ""),
+            "title": (p.get("title") or "").strip()[:600],
+            "authors": authors_str[:400],
+            "year": str(p.get("year") or ""),
+            "doi": doi[:256],
+            "url": (f"https://doi.org/{doi}" if doi else ""),
+            "journal": journal[:300],
+            "apa": _build_apa_from_s2(p),
+        })
+    return results
+
+
+def _search_crossref_fallback(query: str, limit: int) -> list[dict]:
+    """CrossRef fallback when Semantic Scholar fails or returns empty."""
+    params = f"query={quote_plus(query)}&rows={limit}&select=DOI,title,author,published,container-title"
+    req = Request(
+        f"{_CROSSREF_API}?{params}",
+        headers={"User-Agent": _UA},
+    )
+    with urlopen(req, timeout=_CR_TIMEOUT) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    results = []
+    for item in (data.get("message") or {}).get("items") or []:
+        title_list = item.get("title") or []
+        title = title_list[0].strip() if title_list else ""
+        if not title:
+            continue
+        doi = (item.get("DOI") or "").strip()
+        year_parts = (item.get("published") or item.get("published-print") or {}).get("date-parts")
+        year = str(year_parts[0][0]) if year_parts and year_parts[0] else ""
+        if not year:
+            continue
+        container = ((item.get("container-title") or [""])[0]).strip()
+        raw_authors = item.get("author") or []
+        apa_authors_parts = []
+        for a in raw_authors[:5]:
+            family = a.get("family", "")
+            given_init = a.get("given", "")[:1]
+            apa_authors_parts.append(f"{family}, {given_init}." if given_init else family)
+        if len(raw_authors) > 5:
+            apa_authors_parts.append("et al.")
+        authors_str = (
+            ", ".join(apa_authors_parts[:-1]) + ", & " + apa_authors_parts[-1]
+            if len(apa_authors_parts) > 1
+            else (apa_authors_parts[0] if apa_authors_parts else "")
+        )
+        apa_parts = [
+            authors_str,
+            f"({year})",
+            f"{title}.",
+        ]
+        if container:
+            apa_parts.append(f"{container}.")
+        if doi:
+            apa_parts.append(f"https://doi.org/{doi}")
+        results.append({
+            "scholar_id": "",
+            "title": title[:600],
+            "authors": authors_str[:400],
+            "year": year,
+            "doi": doi[:256],
+            "url": (f"https://doi.org/{doi}" if doi else ""),
+            "journal": container[:300],
+            "apa": " ".join(apa_parts),
+        })
+    return results
+
+
+def search_scholar(query: str, limit: int = 6) -> dict:
+    """Search for real academic papers via Semantic Scholar (fallback: CrossRef).
+
+    Returns a list of verified papers with title, authors, year, DOI, and APA citation.
+    The AI should use these results to populate add_citation — never invent references.
+    """
+    q = (query or "").strip()
+    if not q:
+        return {"error": "empty query", "results": []}
+    limit = max(1, min(int(limit), 8))
+
+    try:
+        results = _search_semantic_scholar(q, limit)
+    except (HTTPError, URLError, json.JSONDecodeError, OSError):
+        results = []
+
+    if not results:
+        try:
+            results = _search_crossref_fallback(q, limit)
+        except (HTTPError, URLError, json.JSONDecodeError, OSError):
+            results = []
+
+    if not results:
+        return {
+            "results": [],
+            "count": 0,
+            "note": "No academic papers found. Do not invent references — write the section without citations.",
+        }
+
+    return {"results": results, "count": len(results)}

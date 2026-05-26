@@ -1,5 +1,5 @@
 /**
- * Entrada inicial para SuperDoc cuando aún no hay `editorDocumentPm` guardado:
- * se usa markdown combinado desde las secciones del proyecto.
+ * Initial input for SuperDoc when no saved `editorDocumentPm` yet:
+ * uses combined markdown from project sections.
  */
 export { combineSectionsToMarkdown as sectionsToSuperdocMarkdown } from './sectionMarkdown'

@@ -356,7 +356,7 @@ def main() -> int:
     (EVID / "ejecucion-completa" / "npm-lint.txt").write_text((proc_lint.stdout or "") + (proc_lint.stderr or ""), encoding="utf-8")
 
     # Pages smoke = exploratory + compat partial
-    pages = ["/login", "/register", "/proyectos", "/legal"]
+    pages = ["/login", "/register", "/projects", "/legal"]
     page_ok = all(fetch_html(f"{WEB}{p}")[0] in (200, 308, 307) for p in pages)
     record(
         "TC-EXP-001",

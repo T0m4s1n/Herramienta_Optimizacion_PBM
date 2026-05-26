@@ -110,13 +110,13 @@ export default function ForgotPasswordPage() {
               <p className="mt-2 leading-relaxed">
                 Esta pantalla es para <strong>recuperar</strong> el acceso cuando no recuerdas la contraseña (enlace por
                 correo). Si la conoces y solo quieres cambiarla, usa{' '}
-                <Link href="/cuenta/contrasena" className="font-bold text-primary underline-offset-2 hover:underline">
+                <Link href="/account/password" className="font-bold text-primary underline-offset-2 hover:underline">
                   Cambiar contraseña
                 </Link>
                 .
               </p>
               <Link
-                href="/proyectos"
+                href="/projects"
                 className="mt-3 inline-block text-xs font-bold text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
               >
                 Volver a la app sin cerrar sesión

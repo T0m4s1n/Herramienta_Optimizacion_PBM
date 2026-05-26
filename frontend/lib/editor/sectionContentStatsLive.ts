@@ -1,5 +1,5 @@
 /**
- * Estadísticas de apartados desde el documento abierto en SuperDoc (no solo `section.body`).
+ * Section stats from the open SuperDoc document (not only `section.body`).
  */
 import type { SuperDoc } from 'superdoc'
 
@@ -66,7 +66,7 @@ function statsFromDom(
     const bodyForChars = domWords >= bodyWords ? domText : (section.body ?? '')
     return {
       sectionId: section.id,
-      title: (section.title ?? '').trim() || 'Sin título',
+      title: (section.title ?? '').trim() || 'Untitled',
       wordCount,
       chars: bodyForChars.trim().length,
       state: classifySectionWords(wordCount),
@@ -131,7 +131,7 @@ function statsFromExtract(
     const wordCount = Math.max(fromDoc, fromBody)
     return {
       sectionId: section.id,
-      title: (section.title ?? '').trim() || 'Sin título',
+      title: (section.title ?? '').trim() || 'Untitled',
       wordCount,
       chars: (section.body ?? '').trim().length,
       state: classifySectionWords(wordCount),
@@ -168,7 +168,7 @@ async function statsFromMarkdown(
     const wordCount = Math.max(mdWords, bodyWords)
     return {
       sectionId: section.id,
-      title: (section.title ?? '').trim() || 'Sin título',
+      title: (section.title ?? '').trim() || 'Untitled',
       wordCount,
       chars: (slice || section.body || '').trim().length,
       state: classifySectionWords(wordCount),
@@ -194,7 +194,7 @@ function mergeSectionStats(
     }
     return {
       sectionId: section.id,
-      title: (section.title ?? '').trim() || 'Sin título',
+      title: (section.title ?? '').trim() || 'Untitled',
       wordCount,
       chars,
       state: classifySectionWords(wordCount),
@@ -202,7 +202,7 @@ function mergeSectionStats(
   })
 }
 
-/** Combina DOM, extract, markdown y `section.body` (máximo por apartado). */
+/** Merges DOM, extract, markdown, and `section.body` (max per section). */
 export async function computeSectionContentStatsLive(
   sections: ProjectSection[],
   inst: InstanceType<typeof SuperDoc> | null
@@ -219,7 +219,7 @@ export async function computeSectionContentStatsLive(
       const wc = countWordsApprox(s.body ?? '')
       return {
         sectionId: s.id,
-        title: (s.title ?? '').trim() || 'Sin título',
+        title: (s.title ?? '').trim() || 'Untitled',
         wordCount: wc,
         chars: (s.body ?? '').trim().length,
         state: classifySectionWords(wc),

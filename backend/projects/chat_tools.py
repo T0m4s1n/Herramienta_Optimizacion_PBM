@@ -26,8 +26,8 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "apply_document_format",
             "description": (
-                "Cambia el formato académico del documento (APA 7, IEEE, MLA 9, Chicago, Vancouver). "
-                "Úsalo cuando el usuario pida aplicar un formato específico."
+                "Change the document academic format (APA 7, IEEE, MLA 9, Chicago, Vancouver). "
+                "Use when the user asks to apply a specific format."
             ),
             "parameters": {
                 "type": "object",
@@ -35,7 +35,7 @@ CHAT_TOOLS: list[dict] = [
                     "format_id": {
                         "type": "string",
                         "enum": ["apa7", "ieee", "mla9", "chicago_author_date", "vancouver"],
-                        "description": "Identificador del formato académico.",
+                        "description": "Academic format identifier.",
                     }
                 },
                 "required": ["format_id"],
@@ -47,27 +47,27 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "apply_style_profile",
             "description": (
-                "Aplica un perfil de estilo tipográfico: fuente, tamaño, interlineado, márgenes. "
-                "Úsalo cuando el usuario mencione 'Times New Roman', 'interlineado 1.5', 'márgenes 2.5cm', etc."
+                "Apply a typography style profile: font, size, line spacing, margins. "
+                "Use when the user mentions 'Times New Roman', 'line spacing 1.5', 'margins 2.5cm', etc."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "font_family": {
                         "type": "string",
-                        "description": "Nombre de la fuente, p.ej. 'Times New Roman', 'Arial', 'Calibri'.",
+                        "description": "Font name, e.g. 'Times New Roman', 'Arial', 'Calibri'.",
                     },
                     "font_size_pt": {
                         "type": "number",
-                        "description": "Tamaño de fuente en puntos, p.ej. 12.",
+                        "description": "Font size in points, e.g. 12.",
                     },
                     "line_spacing": {
                         "type": "number",
-                        "description": "Interlineado como multiplicador, p.ej. 1.5, 2.0.",
+                        "description": "Line spacing as a multiplier, e.g. 1.5, 2.0.",
                     },
                     "margin_cm": {
                         "type": "number",
-                        "description": "Margen uniforme en centímetros, p.ej. 2.5.",
+                        "description": "Uniform margin in centimeters, e.g. 2.5.",
                     },
                 },
                 "required": [],
@@ -79,26 +79,26 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "rewrite_section",
             "description": (
-                "Reescribe el contenido de una sección del documento. "
-                "Úsalo cuando el usuario pida mejorar, expandir, resumir o reformular una sección concreta."
+                "Rewrite a document section body. "
+                "Use when the user asks to improve, expand, summarize, or reformulate a specific section."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "section_id": {
                         "type": "string",
-                        "description": "UUID de la sección (preferir sobre section_index cuando esté disponible).",
+                        "description": "Section UUID (prefer over section_index when available).",
                     },
                     "section_index": {
                         "type": "integer",
-                        "description": "Índice 0-based de la sección (alternativa cuando no se conoce el UUID).",
+                        "description": "0-based section index (alternative when UUID is unknown).",
                     },
                     "new_content": {
                         "type": "string",
                         "description": (
-                            "Solo el cuerpo final del apartado en Markdown (sin «Titulo sugerido», "
-                            "sin «Contenido:», sin narrar el proceso ni pedir «Aplicar cambios»). "
-                            "Imágenes: ![alt](url) con la URL de find_web_image o create_diagram."
+                            "Final section body only in Markdown (no «Suggested title», "
+                            "no «Contenido:», no process narration or «Apply changes» prompts). "
+                            "Images: ![alt](url) with the URL from find_web_image or create_diagram."
                         ),
                     },
                 },
@@ -111,28 +111,28 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "add_citation",
             "description": (
-                "Agrega una referencia bibliográfica a la biblioteca de citas del documento. "
-                "Úsalo cuando el usuario pida agregar una cita o fuente."
+                "Add a bibliographic reference to the document citation library. "
+                "Use when the user asks to add a citation or source."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "apa": {
                         "type": "string",
-                        "description": "Cita formateada en APA 7 (texto completo de la referencia).",
+                        "description": "APA 7 formatted citation (full reference text).",
                     },
                     "title": {
                         "type": "string",
-                        "description": "Título de la obra (opcional, para metadatos).",
+                        "description": "Work title (optional, for metadata).",
                     },
                     "authors": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Lista de autores (opcional).",
+                        "description": "Author list (optional).",
                     },
                     "year": {
                         "type": "integer",
-                        "description": "Año de publicación (opcional).",
+                        "description": "Publication year (optional).",
                     },
                 },
                 "required": ["apa"],
@@ -144,8 +144,8 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "get_document_outline",
             "description": (
-                "Devuelve el índice del documento: lista de secciones con id, título y conteo de palabras. "
-                "Úsalo antes de modificar secciones para obtener sus UUIDs y conocer la estructura."
+                "Return the document outline: sections with id, title, and word count. "
+                "Use before editing sections to get UUIDs and understand structure."
             ),
             "parameters": {
                 "type": "object",
@@ -159,19 +159,19 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "update_thesis_cover",
             "description": (
-                "Actualiza la portada del documento (campos o bodyMarkdown). "
-                "Solo envía datos inferidos; vacío si no hay información. Sin placeholders."
+                "Update the document cover (fields or bodyMarkdown). "
+                "Send only inferred data; empty when unknown. No placeholders."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "titulo": {"type": "string", "description": "Título de la tesis."},
-                    "autor": {"type": "string", "description": "Nombre completo del autor."},
-                    "institucion": {"type": "string", "description": "Nombre de la institución educativa."},
-                    "carrera": {"type": "string", "description": "Nombre de la carrera o programa."},
-                    "tutor": {"type": "string", "description": "Nombre del tutor o director."},
-                    "ciudad": {"type": "string", "description": "Ciudad de presentación."},
-                    "anio": {"type": "string", "description": "Año de presentación."},
+                    "titulo": {"type": "string", "description": "Thesis title."},
+                    "autor": {"type": "string", "description": "Author full name."},
+                    "institucion": {"type": "string", "description": "Educational institution name."},
+                    "carrera": {"type": "string", "description": "Degree program name."},
+                    "tutor": {"type": "string", "description": "Advisor or director name."},
+                    "ciudad": {"type": "string", "description": "Presentation city."},
+                    "anio": {"type": "string", "description": "Presentation year."},
                 },
                 "required": [],
             },
@@ -182,36 +182,36 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "find_web_image",
             "description": (
-                "Busca una imagen en Wikimedia Commons (licencia libre), la guarda como asset del proyecto "
-                "y opcionalmente la inserta en una sección. Devuelve la URL para markdown ![alt](url). "
-                "Úsala cuando una ilustración aporte valor al contenido."
+                "Search Wikimedia Commons (free license), save as a project asset, "
+                "and optionally insert into a section. Returns the URL for markdown ![alt](url). "
+                "Use when an illustration adds real value to the content."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Términos de búsqueda (específicos, en inglés o español).",
+                        "description": "Search terms (specific; English or Spanish).",
                     },
                     "alt": {
                         "type": "string",
-                        "description": "Texto alternativo breve para accesibilidad.",
+                        "description": "Brief alt text for accessibility.",
                     },
                     "section_id": {
                         "type": "string",
-                        "description": "UUID de la sección donde insertar la imagen (opcional).",
+                        "description": "Section UUID where to insert the image (optional).",
                     },
                     "section_index": {
                         "type": "integer",
-                        "description": "Índice 0-based de la sección (alternativa a section_id).",
+                        "description": "0-based section index (alternative to section_id).",
                     },
                     "section_title": {
                         "type": "string",
-                        "description": "Título del apartado (p. ej. «Justificación») si no tienes el UUID.",
+                        "description": "Section title (e.g. «Justificación») if UUID is unknown.",
                     },
                     "caption": {
                         "type": "string",
-                        "description": "Pie de figura opcional (se añade debajo de la imagen).",
+                        "description": "Optional figure caption (shown below the image).",
                     },
                 },
                 "required": ["query", "alt"],
@@ -223,27 +223,27 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "create_diagram",
             "description": (
-                "Renderiza un diagrama Mermaid como SVG (vía Kroki), lo guarda como asset y "
-                "opcionalmente lo inserta en una sección. Para flujos, arquitecturas o secuencias."
+                "Render a Mermaid diagram as SVG (via Kroki), save as an asset, "
+                "and optionally insert into a section. For flows, architectures, or sequences."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "mermaid_source": {
                         "type": "string",
-                        "description": "Código Mermaid válido (flowchart, sequenceDiagram, etc.).",
+                        "description": "Valid Mermaid code (flowchart, sequenceDiagram, etc.).",
                     },
                     "caption": {
                         "type": "string",
-                        "description": "Pie de figura descriptivo.",
+                        "description": "Descriptive figure caption.",
                     },
                     "section_id": {
                         "type": "string",
-                        "description": "UUID de la sección destino (opcional).",
+                        "description": "Target section UUID (optional).",
                     },
                     "section_index": {
                         "type": "integer",
-                        "description": "Índice 0-based de la sección (alternativa).",
+                        "description": "0-based section index (alternative).",
                     },
                 },
                 "required": ["mermaid_source", "caption"],
@@ -254,13 +254,13 @@ CHAT_TOOLS: list[dict] = [
         "type": "function",
         "function": {
             "name": "set_project_name",
-            "description": "Cambia el nombre o título del proyecto/documento.",
+            "description": "Change the project/document name or title.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "name": {
                         "type": "string",
-                        "description": "Nuevo nombre del proyecto.",
+                        "description": "New project name.",
                     }
                 },
                 "required": ["name"],
@@ -289,11 +289,11 @@ def dispatch_chat_tool(project: Project, fn_name: str, fn_args: dict) -> tuple[s
     }
     handler = handlers.get(fn_name)
     if handler is None:
-        return f"Herramienta '{fn_name}' no reconocida.", "Herramienta desconocida", {}
+        return f"Tool '{fn_name}' not recognized.", "Unknown tool", {}
     try:
         return handler(project, fn_args)
     except Exception as exc:
-        return f"Error al ejecutar '{fn_name}': {exc}", f"Error en {fn_name}", {}
+        return f"Error running '{fn_name}': {exc}", f"Error in {fn_name}", {}
 
 
 # ──────────────────────────────────────────────────────────────
@@ -304,11 +304,11 @@ def _apply_document_format(project: Project, args: dict) -> tuple[str, str, dict
     format_id = (args.get("format_id") or "").strip()
     if format_id not in FORMATS:
         valid = ", ".join(FORMATS.keys())
-        return f"Formato '{format_id}' no válido. Opciones: {valid}.", "Formato no válido", {}
+        return f"Format '{format_id}' is invalid. Options: {valid}.", "Invalid format", {}
     label = FORMATS[format_id].get("label", format_id)
     return (
-        f"Propuesta: formato académico {label}. El usuario debe aprobar en el chat.",
-        f"Formato {label} (pendiente)",
+        f"Proposal: academic format {label}. The user must approve in chat.",
+        f"Format {label} (pending)",
         {"documentFormat": format_id},
     )
 
@@ -330,15 +330,15 @@ def _apply_style_profile(project: Project, args: dict) -> tuple[str, str, dict]:
     line_spacing = args.get("line_spacing")
     if line_spacing is not None:
         overrides.setdefault("body", {})["lineSpacing"] = float(line_spacing)
-        parts.append(f"interlineado ×{line_spacing}")
+        parts.append(f"line spacing ×{line_spacing}")
 
     margin_cm = args.get("margin_cm")
     if margin_cm is not None:
         overrides["page"] = {"marginCm": float(margin_cm)}
-        parts.append(f"márgenes {margin_cm}cm")
+        parts.append(f"margins {margin_cm}cm")
 
     if not overrides:
-        return "No se especificó ningún parámetro de estilo.", "Sin cambios de estilo", {}
+        return "No style parameters were specified.", "No style changes", {}
 
     current: dict = dict(project.document_format_overrides or {})
     for key, val in overrides.items():
@@ -349,8 +349,8 @@ def _apply_style_profile(project: Project, args: dict) -> tuple[str, str, dict]:
 
     summary = ", ".join(parts)
     return (
-        f"Propuesta de estilo: {summary}. Pendiente de aprobación del usuario.",
-        f"Tipografía: {summary} (pendiente)",
+        f"Style proposal: {summary}. Pending user approval.",
+        f"Typography: {summary} (pending)",
         {"documentFormatOverrides": current},
     )
 
@@ -402,7 +402,7 @@ def _append_image_markdown_to_section(
     alt: str,
     caption: str = "",
 ) -> str:
-    alt_clean = (alt or "imagen").strip()[:300]
+    alt_clean = (alt or "image").strip()[:300]
     img_md = f"![{alt_clean}]({url})"
     cap = (caption or "").strip()
     block = f"{img_md}\n\n*{cap}*" if cap else img_md
@@ -414,23 +414,23 @@ def _find_web_image(project: Project, args: dict) -> tuple[str, str, dict]:
     from .prepare_tools import find_web_image
 
     query = (args.get("query") or "").strip()
-    alt = (args.get("alt") or "imagen").strip()
+    alt = (args.get("alt") or "image").strip()
     if not query:
-        return "La búsqueda de imagen requiere un query.", "Sin cambios", {}
+        return "Image search requires a query.", "No changes", {}
 
     result = find_web_image(project=project, query=query, alt=alt)
     if result.get("error"):
-        return str(result["error"]), "No se encontró imagen", {}
+        return str(result["error"]), "Image not found", {}
 
     url = str(result.get("url") or "").strip()
     if not url:
-        return "No se obtuvo URL del asset.", "Error de imagen", {}
+        return "No asset URL returned.", "Image error", {}
 
     section = _resolve_section(project, args)
     if section is None:
         return (
-            "Indica section_id (UUID) del apartado donde va la imagen. Usa get_document_outline.",
-            "Apartado no indicado",
+            "Provide section_id (UUID) for the target section. Use get_document_outline.",
+            "Section not specified",
             {},
         )
 
@@ -442,9 +442,9 @@ def _find_web_image(project: Project, args: dict) -> tuple[str, str, dict]:
         caption=caption,
         asset_id=str(result.get("asset_id") or ""),
     )
-    label = f"Imagen en «{section.title}»"
+    label = f"Image in «{section.title}»"
     return (
-        f"Imagen registrada ({result.get('attribution', '')}). URL: {url}. Se insertará en «{section.title}».",
+        f"Image saved ({result.get('attribution', '')}). URL: {url}. Will insert into «{section.title}».",
         label,
         patch,
     )
@@ -454,21 +454,21 @@ def _create_diagram(project: Project, args: dict) -> tuple[str, str, dict]:
     from .prepare_tools import create_diagram
 
     mermaid = (args.get("mermaid_source") or "").strip()
-    caption = (args.get("caption") or "Diagrama").strip()
+    caption = (args.get("caption") or "Diagram").strip()
     if not mermaid:
-        return "El código Mermaid no puede estar vacío.", "Sin cambios", {}
+        return "Mermaid code cannot be empty.", "No changes", {}
 
     result = create_diagram(project=project, mermaid_source=mermaid, caption=caption)
     if result.get("error"):
-        return str(result["error"]), "Diagrama no generado", {}
+        return str(result["error"]), "Diagram not generated", {}
 
     url = str(result.get("url") or "").strip()
     if not url:
-        return "No se obtuvo URL del diagrama.", "Error de diagrama", {}
+        return "No diagram URL returned.", "Diagram error", {}
 
     section = _resolve_section(project, args)
     if section is None:
-        return "Indica section_id del apartado destino.", "Apartado no indicado", {}
+        return "Provide section_id for the target section.", "Section not specified", {}
 
     patch = _image_insert_payload(
         section,
@@ -478,8 +478,8 @@ def _create_diagram(project: Project, args: dict) -> tuple[str, str, dict]:
         asset_id=str(result.get("asset_id") or ""),
     )
     return (
-        f"Diagrama renderizado. URL: {url}. Se insertará en «{section.title}».",
-        f"Diagrama en «{section.title}»",
+        f"Diagram rendered. URL: {url}. Will insert into «{section.title}».",
+        f"Diagram in «{section.title}»",
         patch,
     )
 
@@ -489,14 +489,14 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
 
     new_content = sanitize_section_markdown((args.get("new_content") or "").strip())
     if not new_content:
-        return "El nuevo contenido está vacío.", "Sin cambios", {}
+        return "New content is empty.", "No changes", {}
 
     section = _resolve_section(project, args)
     if section is None:
         secs = list(ProjectSection.objects.filter(project=project).order_by("position", "id"))
         section = secs[0] if secs else None
     if section is None:
-        return "No se encontraron secciones en el proyecto.", "Sección no encontrada", {}
+        return "No sections found in the project.", "Section not found", {}
 
     image_inserts: list[dict] = []
     for img in parse_markdown_images(new_content):
@@ -512,7 +512,7 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
 
     word_count = len(new_content.split())
     preview = new_content[:100] + ("…" if len(new_content) > 100 else "")
-    label = f"'{section.title}' reescrita ({word_count} palabras)"
+    label = f"'{section.title}' rewritten ({word_count} words)"
     out_patch: dict = {
         "rewrittenSection": {
             "id": str(section.id),
@@ -525,8 +525,8 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
     if image_inserts:
         out_patch["imageInserts"] = image_inserts
     return (
-        f"Propuesta: reescribir «{section.title}» ({word_count} palabras). Pendiente de aprobación.",
-        f"{label} (pendiente)",
+        f"Proposal: rewrite «{section.title}» ({word_count} words). Pending approval.",
+        f"{label} (pending)",
         out_patch,
     )
 
@@ -534,7 +534,7 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
 def _add_citation(project: Project, args: dict) -> tuple[str, str, dict]:
     apa = (args.get("apa") or "").strip()
     if not apa:
-        return "La cita APA no puede estar vacía.", "Sin cambios", {}
+        return "APA citation cannot be empty.", "No changes", {}
 
     citation: dict = {
         "id": str(_uuid.uuid4()),
@@ -555,8 +555,8 @@ def _add_citation(project: Project, args: dict) -> tuple[str, str, dict]:
 
     short = apa[:55] + ("…" if len(apa) > 55 else "")
     return (
-        f"Propuesta: agregar cita a la biblioteca ({short}). Pendiente de aprobación.",
-        f"Cita: {short} (pendiente)",
+        f"Proposal: add citation to library ({short}). Pending approval.",
+        f"Citation: {short} (pending)",
         {"savedCitations": current},
     )
 
@@ -572,7 +572,7 @@ def _get_document_outline(project: Project, args: dict) -> tuple[str, str, dict]
         }
         for i, s in enumerate(sections)
     ]
-    return json.dumps({"sections": outline}, ensure_ascii=False), "Estructura del documento", {}
+    return json.dumps({"sections": outline}, ensure_ascii=False), "Document structure", {}
 
 
 def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
@@ -588,7 +588,7 @@ def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
         project.template, "RESUMEN"
     )
     if not layout_id:
-        return "Esta plantilla no tiene portada configurable.", "Sin portada", {}
+        return "This template has no configurable cover.", "No cover", {}
 
     normalized_args = dict(args)
     _FIELD_ALIASES = {
@@ -613,7 +613,7 @@ def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
     portada_body = render_cover_body(updated_cover)
 
     cover_section = cover_section_title_for_template(project.template) or "PORTADA"
-    label = "Portada (pendiente)"
+    label = "Cover (pending)"
     patch_sections = [
         {
             "id": str(s.id),
@@ -623,7 +623,7 @@ def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
         for s in ProjectSection.objects.filter(project=project).order_by("position", "id")
     ]
     return (
-        "Propuesta de portada preparada. Pendiente de aprobación del usuario.",
+        "Cover proposal ready. Pending user approval.",
         label,
         {"thesisCover": updated_cover, "sections": patch_sections},
     )
@@ -632,10 +632,10 @@ def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
 def _set_project_name(project: Project, args: dict) -> tuple[str, str, dict]:
     name = (args.get("name") or "").strip()
     if not name:
-        return "El nombre no puede estar vacío.", "Sin cambios", {}
+        return "Name cannot be empty.", "No changes", {}
     return (
-        f"Propuesta: renombrar proyecto a «{name}». Pendiente de aprobación.",
-        f"Renombrado: '{name}' (pendiente)",
+        f"Proposal: rename project to «{name}». Pending approval.",
+        f"Rename: '{name}' (pending)",
         {"name": name},
     )
 
@@ -657,25 +657,25 @@ def tool_args_preview(fn_name: str, fn_args: dict) -> str:
             parts.append(f"×{fn_args['line_spacing']}")
         if fn_args.get("font_size_pt"):
             parts.append(f"{fn_args['font_size_pt']}pt")
-        return ", ".join(parts) or "estilo"
+        return ", ".join(parts) or "style"
     if fn_name == "rewrite_section":
         if fn_args.get("section_id"):
-            return f"sección {str(fn_args['section_id'])[:8]}…"
+            return f"section {str(fn_args['section_id'])[:8]}…"
         idx = fn_args.get("section_index")
-        return f"sección #{idx}" if idx is not None else "sección"
+        return f"section #{idx}" if idx is not None else "section"
     if fn_name == "add_citation":
         apa = fn_args.get("apa") or ""
         return apa[:45] + ("…" if len(apa) > 45 else "")
     if fn_name == "get_document_outline":
-        return "leyendo estructura"
+        return "reading outline"
     if fn_name == "update_thesis_cover":
         fields = [f for f in ("titulo", "autor", "institucion") if fn_args.get(f)]
-        return ", ".join(fields) or "portada"
+        return ", ".join(fields) or "cover"
     if fn_name == "set_project_name":
         return str(fn_args.get("name", ""))[:35]
     if fn_name == "find_web_image":
         q = fn_args.get("query") or ""
         return q[:40] + ("…" if len(q) > 40 else "")
     if fn_name == "create_diagram":
-        return (fn_args.get("caption") or "diagrama")[:40]
+        return (fn_args.get("caption") or "diagram")[:40]
     return ""

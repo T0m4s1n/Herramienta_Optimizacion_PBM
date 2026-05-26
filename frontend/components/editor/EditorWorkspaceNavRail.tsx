@@ -17,7 +17,7 @@ export function EditorWorkspaceNavRail({ sidebarTab, onTabChange, compact }: Edi
   const [hoveredTab, setHoveredTab] = useState<SidebarTab | null>(null)
   const navActiveTab = hoveredTab ?? sidebarTab
   const navActiveIndex = Math.max(0, EDITOR_NAV_ITEMS.findIndex((item) => item.tab === navActiveTab))
-  /** Debe coincidir con `.editor-navbar__link` height (compact 48px × 52px pill, normal 56px × 74px botón). */
+  /** Must match `.editor-navbar__link` height (compact 48px × 52px pill, normal 56px × 74px button). */
   const gooeyStepPx = compact ? 48 : 56
 
   return (

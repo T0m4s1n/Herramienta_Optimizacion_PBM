@@ -40,7 +40,7 @@ export function setCaretOffsetInElement(el: HTMLElement, targetOffset: number) {
   selection.addRange(fallback)
 }
 
-/** Cuando existe `lastCursor`, preferir ese foco estable (evita depender sólo del rango DOM). */
+/** When `lastCursor` exists, prefer that stable focus (avoid relying only on DOM range). */
 export function buildCursorSnapshotFromSelection(opts: {
   lastCursor:
     | {

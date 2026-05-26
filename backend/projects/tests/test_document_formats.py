@@ -141,7 +141,7 @@ class BuildFormatPromptSectionTest(TestCase):
 
     def test_contains_coherence_restriction(self):
         result = build_format_prompt_section("apa7")
-        self.assertIn("NO combines", result)
+        self.assertIn("do NOT mix", result)
 
     def test_overrides_applied_to_prompt(self):
         overrides = {"body": {"font_size_pt": 14}}

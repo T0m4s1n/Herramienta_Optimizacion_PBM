@@ -12,7 +12,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     if (!sessionReady || isAuthenticated) return
-    const nextPath = pathname || '/proyectos'
+    const nextPath = pathname || '/projects'
     router.replace(`/login?next=${encodeURIComponent(nextPath)}`)
   }, [sessionReady, isAuthenticated, pathname, router])
 

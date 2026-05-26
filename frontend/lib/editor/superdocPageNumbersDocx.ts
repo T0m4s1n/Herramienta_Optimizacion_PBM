@@ -1,5 +1,5 @@
 /**
- * Inyecta header/footer con campo PAGE en un .docx exportado por SuperDoc.
+ * Injects header/footer with PAGE field into a .docx exported by SuperDoc.
  * OOXML: w:fldSimple w:instr="PAGE" — ver https://docs.superdoc.dev/document-api/available-operations
  */
 import JSZip from 'jszip'
@@ -50,7 +50,7 @@ function isTopPosition(position: PageNumbersConfig['position']): boolean {
   return position.startsWith('top-')
 }
 
-/** Parchea el blob .docx con numeración idempotente (reemplaza wordy header/footer). */
+/** Patches the .docx blob with idempotent numbering (replaces wordy header/footer). */
 export async function injectPageNumbersInDocxBlob(
   blob: Blob,
   cfg: PageNumbersConfig

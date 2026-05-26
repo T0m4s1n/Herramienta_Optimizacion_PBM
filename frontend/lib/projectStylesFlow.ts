@@ -1,5 +1,6 @@
 import { templateHasStyledSections } from '@/lib/editor/documentTemplateStyles'
 import { getGenerationPreferences } from '@/lib/generationPreferences'
+import { routes } from '@/lib/routes'
 
 export function projectNeedsStylesStep(projectId: string, templateId: string): boolean {
   if (!templateHasStyledSections(templateId)) return false
@@ -8,13 +9,13 @@ export function projectNeedsStylesStep(projectId: string, templateId: string): b
 }
 
 export function stylesRoute(projectId: string) {
-  return `/proyectos/${projectId}/estilos`
+  return routes.projects.styles(projectId)
 }
 
 export function requirementsRoute(projectId: string) {
-  return `/proyectos/${projectId}/requisitos`
+  return routes.projects.requirements(projectId)
 }
 
 export function preparingRoute(projectId: string) {
-  return `/proyectos/${projectId}/preparando`
+  return routes.projects.preparing(projectId)
 }

@@ -1,4 +1,4 @@
-"""URLs del proxy `/assets/<id>/raw` (absolutas para markdown y el editor)."""
+"""Proxy URLs for `/assets/<id>/raw` (absolute, for markdown and the editor)."""
 from __future__ import annotations
 
 import os

@@ -1,4 +1,4 @@
-/** Configuración de numeración (espejo de backend document_formats.page_numbers). */
+/** Numbering configuration (mirror of backend document_formats.page_numbers). */
 
 export type PageNumberPosition =
   | 'top-right'

@@ -79,7 +79,7 @@ export function PrepareDocumentSvg({
         </filter>
         <linearGradient id={`${uid}-accent`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#185ABD" />
-          <stop offset="100%" stopColor="#42b883" />
+          <stop offset="100%" stopColor="#185abd" />
         </linearGradient>
         <linearGradient id={`${uid}-ink`} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0%" stopColor="#334155" />

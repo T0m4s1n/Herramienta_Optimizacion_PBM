@@ -30,7 +30,7 @@ export default function SandboxEditorPage() {
   return (
     <div className="flex min-h-screen flex-col bg-[#FAFAFA] p-4">
       <div className="mb-3 flex items-center gap-3">
-        <Link href="/proyectos" className="text-sm text-[#185ABD] underline">
+        <Link href="/projects" className="text-sm text-[#185ABD] underline">
           Volver
         </Link>
         <h1 className="text-lg font-semibold text-slate-800">Sandbox SuperDoc (POC)</h1>

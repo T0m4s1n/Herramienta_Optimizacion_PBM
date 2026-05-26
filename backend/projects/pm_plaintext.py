@@ -1,4 +1,4 @@
-"""Extrae texto plano desde un documento ProseMirror/SuperDoc serializado como JSON."""
+"""Extract plain text from a ProseMirror/SuperDoc document serialized as JSON."""
 
 from __future__ import annotations
 

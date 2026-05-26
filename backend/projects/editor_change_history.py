@@ -1,4 +1,4 @@
-"""Normalización del historial de cambios del editor (JSON en Project)."""
+"""Normalize editor change history (JSON on Project)."""
 from __future__ import annotations
 
 import uuid
@@ -10,8 +10,8 @@ MAX_ENTRY_TEXT_LEN = 500
 
 def normalize_editor_change_history(raw) -> tuple[list[dict] | None, str | None]:
     """
-    Devuelve (lista normalizada, mensaje de error).
-    `raw is None` → no actualizar (caller debe comprobar ``in request.data``).
+    Returns (normalized list, error message).
+    `raw is None` → do not update (caller must check ``in request.data``).
     """
     if raw is None:
         return None, None

@@ -6,7 +6,6 @@ class ProjectsConfig(AppConfig):
     name = "projects"
 
     def ready(self) -> None:  # pragma: no cover - Django wiring
-        # Importar signals para que se registren los receivers (cleanup de
-        # archivos en object storage al borrar ProjectAsset).
+        # Import signals so receivers register (object storage cleanup on ProjectAsset delete).
         from . import signals  # noqa: F401
 

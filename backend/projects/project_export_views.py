@@ -1,4 +1,4 @@
-"""Exportación de snapshots .docx del proyecto (subida multipart → storage)."""
+"""Export project .docx snapshots (multipart upload → storage)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ _MAX_BYTES = 10 * 1024 * 1024
 
 
 class ProjectDocxExportCreateView(APIView):
-    """POST multipart `file` → guarda .docx y devuelve URL de descarga (firmada si aplica)."""
+    """POST multipart `file` → store .docx and return download URL (signed when applicable)."""
 
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
@@ -83,7 +83,7 @@ class ProjectDocxExportCreateView(APIView):
 
 
 class ProjectDocxExportDownloadView(APIView):
-    """GET autenticado → 302 a URL firmada del export (evita CORS con bucket privado)."""
+    """Authenticated GET → 302 to signed export URL (avoids CORS with private bucket)."""
 
     permission_classes = [IsAuthenticated]
 

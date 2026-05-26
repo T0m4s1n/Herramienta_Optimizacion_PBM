@@ -226,7 +226,7 @@ export function EditorReferencesPanel({
               type="button"
               disabled={busyPanel || discoveryQuery.trim().length < 6}
               onClick={() => void runDiscovery()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-35"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-35"
             >
               {isStreaming ? (
                 <>
@@ -257,7 +257,7 @@ export function EditorReferencesPanel({
                     <div className="mt-2 flex flex-wrap gap-1">
                       <button
                         type="button"
-                        className="rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[10px] font-semibold hover:bg-emerald-50"
+                        className="rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[10px] font-semibold hover:bg-blue-50"
                         onClick={() => void saveParsedSelection([d])}
                       >
                         Guardar
@@ -276,7 +276,7 @@ export function EditorReferencesPanel({
               <button
                 type="button"
                 disabled={busyPanel}
-                className="w-full rounded-lg border border-[#DCFCE7] bg-emerald-50 py-2 text-[11px] font-bold text-emerald-950"
+                className="w-full rounded-lg border border-[#E8F1FC] bg-blue-50 py-2 text-[11px] font-bold text-blue-950"
                 onClick={() => void saveParsedSelection(discoveryNotes)}
               >
                 Guardar todas (evita duplicados por texto APA igual)

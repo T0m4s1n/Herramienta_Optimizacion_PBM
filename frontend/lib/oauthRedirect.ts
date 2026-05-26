@@ -3,11 +3,11 @@ const STATE_KEY = 'wordy_oauth_state'
 const PROVIDER_KEY = 'wordy_oauth_provider'
 const NEXT_KEY = 'wordy_oauth_next'
 
-/** Flujo “vincular contraseña” tras colisión login email/OAuth */
+/** “Link password” flow after email/OAuth login collision */
 export const WORDY_LINK_EMAIL_KEY = 'wordy_oauth_link_email'
 export const WORDY_AFTER_LINK_LOGIN_NEXT_KEY = 'wordy_after_link_login_next'
 
-/** Vincular Google/GitHub a la cuenta ya autenticada (ajustes), sin cambiar de usuario. */
+/** Link Google/GitHub to the already authenticated account (settings), without switching user. */
 export const WORDY_LINK_PROVIDER_KEY = 'wordy_oauth_link_provider'
 
 export type OAuthProvider = 'google' | 'github'
@@ -23,7 +23,7 @@ export function clearLinkPasswordOAuthContext(): void {
   sessionStorage.removeItem(WORDY_AFTER_LINK_LOGIN_NEXT_KEY)
 }
 
-/** Quita solo el email marcado como flujo link (deja intacto WHERE ir tras crear contraseña). */
+/** Removes only the email marked as link flow (keeps WHERE to go after creating password). */
 export function clearLinkIntentEmailFlag(): void {
   if (typeof window === 'undefined') return
   sessionStorage.removeItem(WORDY_LINK_EMAIL_KEY)
@@ -104,7 +104,7 @@ export function startGithubOAuth(nextPath?: string | null): boolean {
   return true
 }
 
-/** OAuth para verificar identidad y obtener linkToken (no inicia sesión hasta crear contraseña). */
+/** OAuth to verify identity and get linkToken (no session until password is created). */
 export function startGoogleOAuthLinkPassword(email: string, loginNext?: string | null): boolean {
   setLinkPasswordOAuthContext(email, loginNext)
   return startGoogleOAuth(null)
@@ -143,7 +143,7 @@ export function peekOAuthLinkProviderMode(): boolean {
   return sessionStorage.getItem(WORDY_LINK_PROVIDER_KEY) === '1'
 }
 
-/** OAuth autorizado: fusiona el proveedor con la sesión actual (mismo correo). */
+/** Authorized OAuth: merges provider with current session (same email). */
 export function startOAuthLinkProvider(provider: OAuthProvider, nextPath?: string | null): boolean {
   if (typeof window === 'undefined') return false
   sessionStorage.setItem(WORDY_LINK_PROVIDER_KEY, '1')

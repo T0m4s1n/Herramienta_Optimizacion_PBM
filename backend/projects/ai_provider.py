@@ -46,14 +46,14 @@ def _endpoint_for_responses(api_url: str) -> str:
 
 
 def _endpoint_for_fim_completions(api_url: str) -> str:
-    """DeepSeek FIM (Fill In the Middle) vive en `/beta/completions`.
+    """DeepSeek FIM (Fill In the Middle) lives at `/beta/completions`.
 
-    Si la base es `…/v1` la swap a `…/beta` para conservar el host. Cualquier
-    otro proveedor que no soporte el shape OpenAI-completions clásico fallará
-    en la llamada y se cae al chat completion vía el catch en el endpoint.
+    If the base is `…/v1`, swap to `…/beta` while keeping the host. Any other
+    provider without classic OpenAI-completions shape will fail the call and
+    fall back to chat completion via the endpoint catch.
     """
     base = api_url.rstrip("/")
-    # Normalizamos eliminando cualquier prefijo de chat/v1; usamos solo el host raíz.
+    # Strip any chat/v1 prefix; use only the root host.
     for suffix in ("/v1/chat/completions", "/chat/completions", "/v1"):
         if base.endswith(suffix):
             base = base[: -len(suffix)]
@@ -122,12 +122,12 @@ def chat_completion(*, system: str, user: str) -> AIProviderResult:
     return AIProviderResult(text=content.strip())
 
 
-# Tope para prepare: suficiente para un borrador completo sin alargar la latencia del proveedor.
+# Cap for prepare: enough for a full draft without increasing provider latency.
 _PREPARE_MAX_TOKENS_CAP = 10_240
 
 
 def prepare_chat_completion(*, system: str, user: str) -> AIProviderResult:
-    """Una sola petición (sin stream) con el modelo de prepare — más rápido que multi-turn tools."""
+    """Single non-streaming request with the prepare model — faster than multi-turn tools."""
     cfg = get_ai_config()
     endpoint = _endpoint_for_chat_completions(cfg.api_url)
     max_tokens = min(int(cfg.max_tokens or 4096), _PREPARE_MAX_TOKENS_CAP)
@@ -269,10 +269,10 @@ def _extract_stream_delta(event: dict) -> tuple[str, str]:
 
 
 def _extract_fim_stream_delta(event: dict) -> str:
-    """Extrae el delta para el endpoint `/completions` (FIM).
+    """Extract the delta for the `/completions` (FIM) endpoint.
 
-    A diferencia de chat/completions, los chunks de `completions` no usan
-    `delta.content` sino `choices[0].text` directamente.
+    Unlike chat/completions, `completions` chunks use `choices[0].text`
+    directly instead of `delta.content`.
     """
     choices = event.get("choices")
     if not isinstance(choices, list) or not choices:
@@ -357,7 +357,7 @@ def chat_completion_stream(*, system: str, user: str) -> Iterator[AIProviderStre
 def document_completion_stream(
     *, system: str, user: str, model: str
 ) -> Iterator[AIProviderStreamChunk]:
-    """Stream sin thinking/reasoning: solo texto que va al documento (prepare fallback)."""
+    """Stream without thinking/reasoning: document text only (prepare fallback)."""
     yield from _stream_chat_completion(system=system, user=user, model=model, reasoning_effort=None)
 
 
@@ -386,8 +386,8 @@ def chat_completion_reasoning_with_tools(
     use_thinking: bool = True,
 ) -> dict:
     """
-    Chat completions no streaming con tools (OpenAI-compatible: DeepSeek, etc.).
-    Devuelve el dict `message` de `choices[0]` (content, tool_calls, …).
+    Non-streaming chat completions with tools (OpenAI-compatible: DeepSeek, etc.).
+    Returns the `choices[0]` message dict (content, tool_calls, …).
     """
     cfg = get_ai_config()
     endpoint = _endpoint_for_chat_completions(cfg.api_url)
@@ -457,24 +457,22 @@ def fim_completion_stream(
     model: str | None = None,
     max_tokens: int | None = None,
 ) -> Iterator[AIProviderStreamChunk]:
-    """FIM (Fill In the Middle) completion en streaming.
+    """FIM (Fill In the Middle) streaming completion.
 
-    Usa el endpoint `/beta/completions` de DeepSeek. A diferencia de
-    `chat_completion_stream`, este modo:
-    - No tiene system/user separados: solo `prefix` y `suffix`.
-    - Es ~30–50% más rápido al primer token porque no carga un system prompt
-      ni instruction-following; es puro continuation.
-    - Su uso ideal es "rellenar un hueco" entre dos fragmentos de texto/código.
+    Uses DeepSeek `/beta/completions`. Unlike `chat_completion_stream`, this mode:
+    - Has no separate system/user: only `prefix` and `suffix`.
+    - Is ~30–50% faster to first token because it skips system prompt and
+      instruction-following; pure continuation.
+    - Ideal for filling a gap between two text/code fragments.
 
-    Esta función NO incluye fallback automático: el caller decide si captura
-    `AIProviderError` y degrada a chat_completion_stream. Eso permite que la
-    capa de transporte (SSE) emita un evento `failed` específico de FIM y el
-    front pueda decidir si reintentar con otro modo.
+    This function does NOT auto-fallback: the caller decides whether to catch
+    `AIProviderError` and degrade to chat_completion_stream so the transport
+    layer (SSE) can emit a FIM-specific `failed` event and the front can retry.
     """
     cfg = get_ai_config()
     endpoint = _endpoint_for_fim_completions(cfg.api_url)
     chosen_model = (model or cfg.model_name).strip()
-    # DeepSeek FIM Beta tiene un cap duro de 4096 tokens. Lo respetamos siempre.
+    # DeepSeek FIM Beta hard-caps at 4096 tokens. Always respect it.
     cap = 4096
     out_max = min(max_tokens or cfg.max_tokens or cap, cap)
     payload: dict[str, object] = {
@@ -514,9 +512,9 @@ def fim_completion_stream(
                 if delta:
                     yield AIProviderStreamChunk(delta=delta)
     except HTTPError as e:
-        # 404 típicamente significa "este proveedor no expone /beta/completions"
-        # (no es DeepSeek o tiene otra ruta). Lo separamos como un código distinto
-        # para que el caller pueda fallback a chat de forma silente.
+        # 404 usually means this provider does not expose /beta/completions
+        # (not DeepSeek or a different route). Separate code so the caller can
+        # silently fall back to chat.
         if e.code == 404:
             raise AIProviderError("AI_FIM_UNAVAILABLE", "FIM endpoint not available") from e
         raise AIProviderError("AI_PROVIDER_ERROR", "AI provider error") from e

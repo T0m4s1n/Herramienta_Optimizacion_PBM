@@ -1,8 +1,8 @@
 import type { ProjectSection } from '@/lib/projectTypes'
 
 /**
- * Al remontar desde markdown, parte del contenido real está solo en SuperDoc.
- * Fusiona el apartado reescrito por IA con los cuerpos extraídos del editor en vivo.
+ * When remounting from markdown, some real content lives only in SuperDoc.
+ * Merges the AI-rewritten section with bodies extracted from the live editor.
  */
 export function mergeLiveSectionsForRemount(
   liveSections: ProjectSection[],

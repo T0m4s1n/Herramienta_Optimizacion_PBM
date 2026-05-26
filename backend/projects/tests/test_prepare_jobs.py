@@ -105,7 +105,7 @@ class UserPromptForPrepareTestCase(TestCase):
         self.assertIn("report", text)
         self.assertIn("Sec A", text)
         self.assertIn("Sec B", text)
-        # El orden de los títulos en el prompt debe respetar `position`.
+        # Section title order in the prompt must follow `position`.
         self.assertLess(text.index("Sec A"), text.index("Sec B"))
 
     @override_settings(MEDIA_ROOT=tempfile.gettempdir())
@@ -131,7 +131,7 @@ class UserPromptForPrepareTestCase(TestCase):
         self.project.refresh_from_db()
         text = _user_prompt_for_prepare(self.project)
         self.assertIn("obj", text)
-        self.assertIn("Adjuntos:", text)
+        self.assertIn("Attachments:", text)
         self.assertIn("f.txt", text)
 
 
@@ -151,8 +151,8 @@ class ApplyDraftTestCase(TestCase):
         self.assertEqual(self.project.status, Project.STATUS_DRAFT)
 
     def test_applies_draft_to_first_section_and_sets_ready(self):
-        # Creamos B antes que A pero damos a A position=0 para garantizar que el
-        # draft se aplica a la sección con la posición más baja (no a la del UUID menor).
+        # Create B before A but give A position=0 so the draft applies to the
+        # lowest-position section (not the smaller UUID).
         ProjectSection.objects.create(project=self.project, title="B", body="", position=1)
         a = ProjectSection.objects.create(project=self.project, title="A", body="", position=0)
         _apply_draft_to_project(self.project, "  full draft  ")
@@ -216,7 +216,7 @@ class RunPrepareJobTestCase(TestCase):
         )
 
     def test_run_prepare_job_light_success(self):
-        """Modo normal: prepare ligero sin borrador monolítico de IA."""
+        """Normal mode: light prepare without a monolithic AI draft."""
         run_prepare_job(self.job.id)
 
         self.job.refresh_from_db()

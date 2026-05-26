@@ -89,10 +89,11 @@ class ProjectsApiTestCase(TestCase):
 
         portada = project["sections"][0]
         self.assertIn("TESIS", portada["body"].upper())
-        self.assertIn("UNIVERSIDAD COOPERATIVA DE COLOMBIA", portada["body"])
+        # Cover seed omits institution until user/org is set (no placeholder blocks).
+        self.assertNotIn("NOMBRE DEL ESTUDIANTE", portada["body"])
 
     def test_thesis_section_order_survives_get_after_create(self):
-        """PORTADA siempre primero, sin importar el UUID generado."""
+        """PORTADA always first regardless of generated UUID."""
         for _ in range(5):
             created = self.auth.post(
                 "/api/projects",
@@ -106,13 +107,13 @@ class ProjectsApiTestCase(TestCase):
             self.assertEqual(titles[-1], "BIBLIOGRAFIA")
 
     def test_patch_sections_preserves_client_order(self):
-        """El orden del array enviado en PATCH se persiste y se devuelve igual."""
+        """PATCH section array order is persisted and returned the same way."""
         created = self.auth.post(
             "/api/projects", {"name": "Reordenable", "template": "report"}, format="json"
         ).json()["project"]
         pid = created["id"]
         original_sections = created["sections"]
-        # Invertimos el orden y mandamos los mismos ids.
+        # Reverse order and send the same ids.
         reordered = [
             {"id": s["id"], "title": s["title"], "body": s.get("body", "")}
             for s in reversed(original_sections)
@@ -124,7 +125,7 @@ class ProjectsApiTestCase(TestCase):
             [s["title"] for s in patched["sections"]],
             [s["title"] for s in reordered],
         )
-        # GET posterior también respeta el nuevo orden.
+        # Subsequent GET also respects the new order.
         fetched = self.auth.get(f"/api/projects/{pid}").json()["project"]
         self.assertEqual(
             [s["title"] for s in fetched["sections"]],
@@ -195,7 +196,7 @@ class ProjectsApiTestCase(TestCase):
         self.assertEqual(sections[0]["title"], "Contenido principal")
 
     def test_patch_saved_citations(self):
-        """Biblioteca APA serializada en PATCH/GET."""
+        """APA citation library serialized on PATCH/GET."""
         created = self.auth.post("/api/projects", {"name": "Citas", "template": "blank"}, format="json").json()[
             "project"
         ]

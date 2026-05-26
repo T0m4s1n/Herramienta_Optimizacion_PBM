@@ -1,5 +1,5 @@
 /**
- * Contenido estructurado de portada de tesis (alineado con document_template_styles / UCC Pasto).
+ * Structured thesis cover content (aligned with document_template_styles / UCC Pasto).
  */
 
 export type ThesisCoverFields = {
@@ -65,7 +65,7 @@ function formatAdvisorLine(advisor: string): string {
   return line
 }
 
-/** Serializa campos a markdown; solo incluye líneas con contenido (sin placeholders). */
+/** Serializes fields to markdown; only lines with content (no placeholders). */
 export function buildThesisCoverMarkdown(
   fields: ThesisCoverFields,
   layoutId: string = 'thesis_ucc'
@@ -123,7 +123,7 @@ export function buildCoverMarkdownFromRecord(cover: ThesisCoverWithConfidence): 
   return buildThesisCoverMarkdown(fieldsFromCoverWithConfidence(cover), layoutId)
 }
 
-/** Intenta reconstruir campos desde el markdown de PORTADA existente. */
+/** Tries to reconstruct fields from existing PORTADA markdown. */
 export function parseThesisCoverMarkdown(body: string, projectName: string): ThesisCoverFields {
   const defaults = defaultThesisCoverFields(projectName)
   const blocks = body

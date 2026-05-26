@@ -1,4 +1,4 @@
-"""Tests para ProjectAsset (subida/borrado/listado/redirect de imágenes embebidas)."""
+"""Tests for ProjectAsset (upload/delete/list/redirect of embedded images)."""
 
 import tempfile
 
@@ -8,8 +8,8 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 
-# Bytes mínimos válidos de un PNG (firma + chunk IHDR + IEND). Sirve para que
-# los uploads pasen validación de tamaño aunque no haya parser de imagen.
+# Minimal valid PNG bytes (signature + IHDR + IEND). Lets uploads pass size
+# validation even without an image parser.
 _PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n"  # firma
     b"\x00\x00\x00\rIHDR"  # IHDR chunk header
@@ -24,7 +24,7 @@ class ProjectAssetEndpointsTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.client = APIClient()
-        # Usuario A.
+        # User A.
         rA = cls.client.post(
             "/api/auth/register",
             {"email": "userA@example.com", "name": "A", "password": "Password123!"},
@@ -34,7 +34,7 @@ class ProjectAssetEndpointsTestCase(TestCase):
         cls.auth_a = APIClient()
         cls.auth_a.credentials(HTTP_AUTHORIZATION=f"Bearer {cls.token_a}")
 
-        # Usuario B (para test de cross-project access).
+        # User B (for cross-project access test).
         rB = cls.client.post(
             "/api/auth/register",
             {"email": "userB@example.com", "name": "B", "password": "Password123!"},
@@ -70,7 +70,7 @@ class ProjectAssetEndpointsTestCase(TestCase):
         self.assertEqual(asset["width"], 1)
         self.assertEqual(asset["height"], 1)
         self.assertEqual(asset["altText"], "tiny pixel")
-        # La URL devuelta DEBE apuntar al endpoint /raw del backend, no a R2.
+        # Returned URL MUST point at the backend /raw endpoint, not R2.
         self.assertIn(f"/api/projects/{pid}/assets/{asset['id']}/raw", asset["url"])
 
     def test_upload_rejects_unsupported_mime(self):
@@ -101,11 +101,11 @@ class ProjectAssetEndpointsTestCase(TestCase):
         res = self.client.post(
             f"/api/projects/{pid}/assets", {"file": payload}, format="multipart"
         )
-        # DRF retorna 401 o 403 según config; ambos son aceptables como "no auth".
+        # DRF may return 401 or 403 depending on config; both mean "no auth".
         self.assertIn(res.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
 
     def test_upload_to_foreign_project_returns_404(self):
-        """Usuario B no puede subir assets a un proyecto del usuario A."""
+        """User B cannot upload assets to user A's project."""
         project = self._create_project(auth=self.auth_a)
         pid = project["id"]
 
@@ -152,7 +152,7 @@ class ProjectAssetEndpointsTestCase(TestCase):
         self.assertEqual(res2.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_raw_endpoint_redirects_without_auth(self):
-        """`/raw` no requiere auth — la URL es secreta por el UUID v4."""
+        """`/raw` needs no auth — the v4 asset UUID is practically unguessable."""
         project = self._create_project()
         pid = project["id"]
 
@@ -162,16 +162,16 @@ class ProjectAssetEndpointsTestCase(TestCase):
         )
         aid = up.json()["asset"]["id"]
 
-        # Cliente SIN credenciales debe poder seguir el redirect.
+        # Client without credentials must be able to follow the redirect.
         res = self.client.get(f"/api/projects/{pid}/assets/{aid}/raw")
         self.assertIn(res.status_code, (status.HTTP_302_FOUND, status.HTTP_301_MOVED_PERMANENTLY))
-        # Debe traer la URL final como Location (en filesystem es /media/...).
+        # Must expose the final URL as Location (on filesystem it is /media/...).
         self.assertTrue(res["Location"])
-        # Y headers anti-cache para que browsers no cacheen la 302.
+        # Anti-cache headers so browsers do not cache the 302.
         self.assertIn("no-store", res.get("Cache-Control", ""))
 
     def test_raw_endpoint_inline_returns_bytes_without_auth(self):
-        """`?inline=1` devuelve el cuerpo del archivo (sin redirect) para fetch CORS-safe."""
+        """`?inline=1` returns file bytes (no redirect) for CORS-safe fetch."""
         project = self._create_project()
         pid = project["id"]
 

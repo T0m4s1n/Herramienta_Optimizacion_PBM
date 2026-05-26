@@ -238,23 +238,23 @@ export function UserProfileMenu({
             </div>
 
             <div className="px-1 py-2">
-              <Link href="/cuenta" role="menuitem" onClick={afterSelect} className={itemClass}>
+              <Link href="/account" role="menuitem" onClick={afterSelect} className={itemClass}>
                 <User className={itemIconClass} />
                 Información de la cuenta
               </Link>
-              <Link href="/cuenta/contrasena" role="menuitem" onClick={afterSelect} className={itemClass}>
+              <Link href="/account/password" role="menuitem" onClick={afterSelect} className={itemClass}>
                 <ShieldCheck className={itemIconClass} />
                 Seguridad
               </Link>
-              <Link href="/cuenta/actividad" role="menuitem" onClick={afterSelect} className={itemClass}>
+              <Link href="/account/activity" role="menuitem" onClick={afterSelect} className={itemClass}>
                 <BadgeInfo className={itemIconClass} />
                 Actividad de la cuenta
               </Link>
-              <Link href="/cuenta/ajustes" role="menuitem" onClick={afterSelect} className={itemClass}>
+              <Link href="/account/settings" role="menuitem" onClick={afterSelect} className={itemClass}>
                 <Bell className={itemIconClass} />
                 Ajustes de notificaciones
               </Link>
-              <Link href="/cuenta/idioma" role="menuitem" onClick={afterSelect} className={cn(itemClass, 'justify-between')}>
+              <Link href="/account/language" role="menuitem" onClick={afterSelect} className={cn(itemClass, 'justify-between')}>
                 <span className="inline-flex items-center gap-3">
                   <Languages className={itemIconClass} />
                   Idioma
@@ -267,7 +267,7 @@ export function UserProfileMenu({
 
             <div className="px-1 py-1">
               <Link
-                href="/cuenta/aprendizaje"
+                href="/account/learning"
                 className={cn(itemClass, 'justify-between')}
                 onClick={afterSelect}
               >

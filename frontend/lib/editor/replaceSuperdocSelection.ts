@@ -10,7 +10,7 @@ type EditorChain = {
   }
 }
 
-/** Reemplaza la selección actual en SuperDoc / ProseMirror. */
+/** Replaces the current selection in SuperDoc / ProseMirror. */
 export function replaceSuperdocSelection(
   inst: InstanceType<typeof SuperDoc> | null,
   replacementText: string

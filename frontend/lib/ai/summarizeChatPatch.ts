@@ -1,4 +1,4 @@
-/** Resumen legible de un projectPatch pendiente de aprobación. */
+/** Human-readable summary of a projectPatch pending approval. */
 export function summarizeChatProjectPatch(patch: Record<string, unknown>): string[] {
   const lines: string[] = []
 

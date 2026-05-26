@@ -34,7 +34,16 @@ const STATUS_LABEL: Record<ProjectStatus, string> = {
   ready: 'Listo',
 }
 
-const MENU_LABELS = ['Archivo', 'Editar', 'Ver', 'Insertar', 'Formato', 'Herramientas', 'Tabla', 'Ayuda'] as const
+const MENU_ITEMS = [
+  { id: 'file', label: 'Archivo' },
+  { id: 'edit', label: 'Editar' },
+  { id: 'view', label: 'Ver' },
+  { id: 'insert', label: 'Insertar' },
+  { id: 'format', label: 'Formato' },
+  { id: 'tools', label: 'Herramientas' },
+  { id: 'table', label: 'Tabla' },
+  { id: 'help', label: 'Ayuda' },
+] as const
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -347,7 +356,7 @@ export type EditorWorkspaceHeaderProps = {
   onExportWordLocal: () => void
   onExportMarkdown: () => void
   onExportHtml: () => void
-  /** Dentro del bloque sticky unificado (título + menú + cinta). */
+  /** Inside the unified sticky chrome block (title + menu + ribbon). */
   embeddedInChrome?: boolean
 }
 
@@ -426,7 +435,7 @@ export function EditorWorkspaceHeader({
   // ── Menu definitions ────────────────────────────────────────────────────────
 
   const menus: Record<string, MenuEntry[]> = {
-    archivo: [
+    file: [
       {
         kind: 'item',
         label: 'Guardar',
@@ -462,7 +471,7 @@ export function EditorWorkspaceHeader({
         onClick: () => { setOpenMenu(null); onExportWordLocal() },
       },
     ],
-    editar: [
+    edit: [
       {
         kind: 'item',
         label: 'Deshacer',
@@ -491,17 +500,17 @@ export function EditorWorkspaceHeader({
         onClick: () => { setOpenMenu(null); searchCommands?.openSearch({ showReplace: true, focusInput: true }) },
       },
     ],
-    ver: [
+    view: [
       {
         kind: 'item',
-        label: 'Acercar',
+        label: 'Acercar zoom',
         shortcut: '+',
         disabled: !ready,
         onClick: () => { execute('zoom', Math.min(200, zoomVal + 10)); setOpenMenu(null) },
       },
       {
         kind: 'item',
-        label: 'Alejar',
+        label: 'Alejar zoom',
         shortcut: '−',
         disabled: !ready,
         onClick: () => { execute('zoom', Math.max(50, zoomVal - 10)); setOpenMenu(null) },
@@ -521,7 +530,7 @@ export function EditorWorkspaceHeader({
         onClick: () => { execute('formatting-marks'); setOpenMenu(null) },
       },
     ],
-    insertar: [
+    insert: [
       {
         kind: 'item',
         label: 'Imagen',
@@ -551,7 +560,7 @@ export function EditorWorkspaceHeader({
         onClick: () => { execute('table-insert', { rows: 3, cols: 3 }); setOpenMenu(null) },
       },
     ],
-    formato: [
+    format: [
       {
         kind: 'item',
         label: 'Negrita',
@@ -591,7 +600,7 @@ export function EditorWorkspaceHeader({
         onClick: () => { execute('clear-formatting'); setOpenMenu(null) },
       },
     ],
-    herramientas: [
+    tools: [
       {
         kind: 'item',
         label: 'Buscar y reemplazar',
@@ -599,7 +608,7 @@ export function EditorWorkspaceHeader({
         onClick: () => { setOpenMenu(null); searchCommands?.openSearch({ showReplace: true, focusInput: true }) },
       },
     ],
-    tabla: [
+    table: [
       {
         kind: 'item',
         label: 'Insertar tabla (3×3)',
@@ -664,7 +673,7 @@ export function EditorWorkspaceHeader({
         onClick: () => { execute('table-split-cell'); setOpenMenu(null) },
       },
     ],
-    ayuda: [
+    help: [
       {
         kind: 'item',
         label: 'Atajos de teclado',
@@ -688,7 +697,7 @@ export function EditorWorkspaceHeader({
       >
         <div className="flex h-11 items-center gap-1.5 px-2 sm:h-12 sm:gap-2 sm:px-3">
         <Link
-          href="/proyectos"
+          href="/projects"
           className="rounded-md p-1.5 text-[#475569] transition hover:bg-[#F1F5F9] hover:text-[#0F172A]"
           title="Volver a proyectos"
         >
@@ -720,7 +729,7 @@ export function EditorWorkspaceHeader({
               'appearance-none rounded-full border-0 px-2.5 py-0.5 pr-6 text-[10.5px] font-semibold focus:outline-none focus:ring-2 focus:ring-offset-1',
               status === 'draft' && 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
               status === 'review' && 'bg-sky-50 text-sky-800 ring-1 ring-sky-200',
-              status === 'ready' && 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+              status === 'ready' && 'bg-blue-50 text-blue-800 ring-1 ring-blue-200'
             )}
           >
             <option value="draft">{STATUS_LABEL.draft}</option>
@@ -807,9 +816,9 @@ export function EditorWorkspaceHeader({
             </span>
           )}
           {saveState === 'saved' && (
-            <span className="flex items-center gap-1 text-[10.5px] font-semibold text-emerald-700">
+            <span className="flex items-center gap-1 text-[10.5px] font-semibold text-blue-700">
               <Check className="h-3.5 w-3.5" />
-              Listo
+              Guardado
             </span>
           )}
           {saveState === 'error' && (
@@ -820,7 +829,7 @@ export function EditorWorkspaceHeader({
               <button
                 type="button"
                 onClick={onRetrySave}
-                title="Reintentar guardar"
+                title="Reintentar guardado"
                 className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 hover:bg-red-100"
               >
                 <RefreshCw className="h-2.5 w-2.5" />
@@ -848,18 +857,17 @@ export function EditorWorkspaceHeader({
         </div>
         </div>
 
-        {/* Menú Archivo…Ayuda en fila propia (alineado con la cinta de formato). */}
+        {/* File…Help menu row (aligned with the format ribbon). */}
         <div
           ref={menubarRef}
           data-menubar-root
           className="hidden min-h-[34px] w-full items-center gap-0 border-t border-[#E8ECF0] bg-[#FAFBFC] px-2 sm:px-3 xl:flex"
         >
-          {MENU_LABELS.map((label, index) => {
-            const alignRight = index >= MENU_LABELS.length - 3
-            const menuId = label.toLowerCase()
+          {MENU_ITEMS.map(({ id: menuId, label }, index) => {
+            const alignRight = index >= MENU_ITEMS.length - 3
             const entries = menus[menuId] ?? []
             return (
-              <div key={label} className="relative">
+              <div key={menuId} className="relative">
                 <button
                   type="button"
                   onClick={() => setOpenMenu((cur) => (cur === menuId ? null : menuId))}

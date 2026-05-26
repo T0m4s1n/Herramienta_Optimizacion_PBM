@@ -99,7 +99,7 @@ function readLocalProjects(): Project[] {
   }
 }
 
-/** Caché local sin PM ni contenido enorme (evita QuotaExceededError). */
+/** Local cache without PM or huge content (avoids QuotaExceededError). */
 function slimProjectForLocalCache(p: Project): Project {
   return {
     ...p,
@@ -122,7 +122,7 @@ function safeWriteLocalProjects(projects: Project[]) {
     localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(slim))
     return
   } catch {
-    /* quota u otro error de almacenamiento */
+    /* quota or other storage error */
   }
   try {
     localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(slim.slice(0, 24)))
@@ -163,12 +163,12 @@ function patchTimeoutMs(payload: Record<string, unknown>): number {
     if (bytes > 200_000) return 120_000
     if (bytes > 50_000) return 60_000
   } catch {
-    /* payload no serializable */
+    /* non-serializable payload */
   }
   return 45_000
 }
 
-/** Acepta respuestas del API aunque fallen validaciones menores (p. ej. citas incompletas). */
+/** Accepts API responses even when minor validation fails (e.g. incomplete citations). */
 function mergeProjectFromApi(raw: unknown, fallback: Project | null): Project | null {
   if (isValidProject(raw)) return raw
   if (!raw || typeof raw !== 'object') return fallback
@@ -180,7 +180,7 @@ function mergeProjectFromApi(raw: unknown, fallback: Project | null): Project | 
     fallback ??
     ({
       id: o.id,
-      name: typeof o.name === 'string' ? o.name : 'Proyecto',
+      name: typeof o.name === 'string' ? o.name : 'Project',
       template: isProjectTemplateRef(String(o.template ?? ''))
         ? (o.template as ProjectTemplateRef)
         : 'blank',
@@ -286,7 +286,7 @@ export async function getProject(id: string): Promise<Project | null> {
 export async function createProject(input: {
   name: string
   template: string
-  /** Para plantillas `user:` cuando no hay backend (títulos del documento). */
+  /** For `user:` templates when there is no backend (document titles). */
   fallbackSectionTitles?: string[]
 }): Promise<Project | null> {
   if (!isProjectTemplateRef(input.template)) return null

@@ -16,7 +16,7 @@ export function normalizeRibbonHex(hex: string): string {
   return h
 }
 
-/** Paleta tipo “temas”: tonos pensados para documentos académicos/informes. */
+/** Theme-style palette: tones suited to academic documents and reports. */
 const TEXT_THEME_STRONG = [
   '#111827',
   '#1e3a8a',
