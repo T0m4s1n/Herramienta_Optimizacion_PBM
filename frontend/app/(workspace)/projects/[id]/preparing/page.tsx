@@ -160,7 +160,7 @@ function SectionStatusIcon({ status }: { status: SectionStatus['status'] }) {
         transition={{ type: 'spring', stiffness: 420, damping: 20 }}
         className="flex shrink-0"
       >
-        <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden />
+        <CheckCircle2 className="h-4 w-4 text-blue-600" aria-hidden />
       </motion.span>
     )
   }
@@ -228,7 +228,7 @@ function SectionsPanel({
         </p>
         <span
           className={`text-[11px] font-semibold tabular-nums ${
-            allDone ? 'text-emerald-600' : hasFailed ? 'text-red-600' : 'text-slate-500'
+            allDone ? 'text-blue-600' : hasFailed ? 'text-red-600' : 'text-slate-500'
           }`}
         >
           {completed}/{total}
@@ -238,7 +238,7 @@ function SectionsPanel({
       <div className="mb-3 h-1 overflow-hidden rounded-full bg-slate-200/90">
         <motion.div
           className={`h-full rounded-full ${
-            hasFailed ? 'bg-red-400' : 'bg-gradient-to-r from-[#185ABD] to-emerald-500'
+            hasFailed ? 'bg-red-400' : 'bg-gradient-to-r from-[#185ABD] to-blue-600'
           }`}
           initial={{ width: 0 }}
           animate={{ width: `${progressPct}%` }}
@@ -283,7 +283,7 @@ function SectionsPanel({
                   animate={{ opacity: 1, x: 0 }}
                   className={`shrink-0 text-xs ${
                     sec.status === 'done'
-                      ? 'tabular-nums text-emerald-600/80'
+                      ? 'tabular-nums text-blue-600/80'
                       : sec.status === 'running'
                         ? 'font-medium text-[#185ABD]'
                         : sec.status === 'failed'
@@ -1118,7 +1118,7 @@ export default function PreparandoProyectoPage() {
   }
 
   return (
-    <div className="relative min-h-[calc(100vh-3rem)] overflow-hidden bg-[radial-gradient(circle_at_15%_20%,#42b8831a,transparent_35%),radial-gradient(circle_at_85%_10%,#185abd14,transparent_35%),linear-gradient(180deg,#f8fafc_0%,#f6f9f8_100%)] px-6 py-10 sm:px-10">
+    <div className="relative min-h-[calc(100vh-3rem)] overflow-hidden bg-[radial-gradient(circle_at_15%_20%,#185abd1a,transparent_35%),radial-gradient(circle_at_85%_10%,#185abd14,transparent_35%),linear-gradient(180deg,#f8fafc_0%,#f6f9f8_100%)] px-6 py-10 sm:px-10">
       <div className="pointer-events-none absolute inset-0">
         <div className="absolute -left-16 top-1/3 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
         <div className="absolute -right-20 top-16 h-64 w-64 rounded-full bg-sky-300/15 blur-3xl" />

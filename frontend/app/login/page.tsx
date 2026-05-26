@@ -285,7 +285,7 @@ export default function LoginPage() {
               </p>
             )}
             {deletedOkBanner && (
-              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-center text-xs font-bold text-emerald-700">
+              <p className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-center text-xs font-bold text-blue-700">
                 Cuenta eliminada correctamente.
               </p>
             )}

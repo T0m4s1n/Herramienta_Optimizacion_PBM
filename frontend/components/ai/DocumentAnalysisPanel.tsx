@@ -120,7 +120,7 @@ export function DocumentAnalysisPanel(props: Props) {
     ({
       draft: 'border-amber-200 bg-amber-50 text-amber-950',
       incomplete: 'border-sky-200 bg-sky-50 text-sky-950',
-      complete: 'border-emerald-200 bg-emerald-50 text-emerald-950',
+      complete: 'border-blue-200 bg-blue-50 text-blue-950',
     })[level]
 
   const readinessLabel = (level: DocumentReadinessLevel) =>
@@ -174,7 +174,7 @@ export function DocumentAnalysisPanel(props: Props) {
       >
         <div className="flex items-start justify-between border-b border-[#EEF2F7] bg-gradient-to-br from-[#FAFBFF] to-white px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#DCFCE7] text-emerald-700">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E8F1FC] text-blue-700">
               <Sparkles className="h-4 w-4 shrink-0" aria-hidden />
             </span>
             <div className="min-w-0">
@@ -205,7 +205,7 @@ export function DocumentAnalysisPanel(props: Props) {
             <div className="space-y-4 px-1">
               <div className="h-2.5 overflow-hidden rounded-full bg-[#EEF2F7]">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-primary to-emerald-600 transition-[width] duration-300"
+                  className="h-full rounded-full bg-gradient-to-r from-primary to-blue-600 transition-[width] duration-300"
                   style={{ width: `${Math.min(100, Math.max(6, analysisProgress))}%` }}
                 />
               </div>
@@ -267,7 +267,7 @@ export function DocumentAnalysisPanel(props: Props) {
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold',
                     silentSaveAck
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      ? 'border-blue-200 bg-blue-50 text-blue-900'
                       : 'border-amber-200 bg-amber-50 text-amber-900'
                   )}
                 >
@@ -368,7 +368,7 @@ export function DocumentAnalysisPanel(props: Props) {
                     className={cn(
                       'rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors',
                       resultTab === t.id
-                        ? 'bg-[#DCFCE7] text-emerald-900'
+                        ? 'bg-[#E8F1FC] text-blue-900'
                         : 'text-[#64748B] hover:bg-[#F1F5F9]'
                     )}
                   >

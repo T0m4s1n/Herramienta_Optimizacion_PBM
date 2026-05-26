@@ -2,7 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { CheckCircle2, Loader2, Send, X, XCircle } from 'lucide-react'
+import {
+ ArrowUp,
+ Check,
+ CheckCircle2,
+ FileEdit,
+ Loader2,
+ Sparkles,
+ Square,
+ Trash2,
+ X,
+ XCircle,
+} from 'lucide-react'
 
 import type { ChatToolCall, EditorAIChatMessage } from '@/lib/ai/editorChatTypes'
 import { summarizeChatProjectPatch } from '@/lib/ai/summarizeChatPatch'
@@ -61,9 +72,8 @@ export type EditorAIChatPanelProps = {
  }
 
  sentInputHistory: string[]
- historyNavIndex?: number | null /** reserved */
+ historyNavIndex?: number | null
 
- /** Ocupa dock ancho pegado al borde (sin radios ni borde exterior). */
  docked?: boolean
 }
 
@@ -74,6 +84,25 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
 
  const listRef = useRef<HTMLDivElement>(null)
  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+ const resizeTextarea = useCallback(() => {
+  const el = textareaRef.current
+  if (!el) return
+  el.style.height = 'auto'
+  const next = el.scrollHeight
+  const max = 200
+  if (next > max) {
+   el.style.height = `${max}px`
+   el.style.overflowY = 'auto'
+  } else {
+   el.style.height = `${next}px`
+   el.style.overflowY = 'hidden'
+  }
+ }, [])
+
+ useEffect(() => {
+  resizeTextarea()
+ }, [resizeTextarea, props.draft])
 
  const grouped = useMemo(() => {
   const buckets: Record<string, EditorAIChatMessage[]> = {}
@@ -97,14 +126,12 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
   scrollBottom()
  }, [scrollBottom, props.messages, props.isStreaming])
 
- /** Input + slash UX */
  const onDraftKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
   if (slugOpen && (e.key === 'Escape' || e.key === 'Tab')) {
    setSlugOpen(false)
    return
   }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-   /** historial prompts enviados */
    const hist = props.sentInputHistory.slice(-20)
    if ((e.ctrlKey || e.altKey || e.metaKey) && hist.length && e.key.startsWith('Arrow')) {
     e.preventDefault()
@@ -116,7 +143,6 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
    return
   }
 
-  /** Enter envía fuera del menú slash */
   if (e.key === 'Enter' && !e.shiftKey && !slugOpen) {
    e.preventDefault()
    void submitDraft()
@@ -159,135 +185,164 @@ export function EditorAIChatPanel(props: EditorAIChatPanelProps) {
   : SLASH_COMMANDS
 
  const docked = !!props.docked
+ const canSend = !!props.draft.trim() && !props.isStreaming
 
  return (
   <div
    className={cn(
-    'flex h-full min-h-0 flex-col overflow-hidden bg-[#F9FAFB]',
-    docked ? 'rounded-none border-0' : 'rounded-2xl border border-[#E2E8F0]'
+    'group relative flex h-full min-h-0 flex-col overflow-hidden bg-white',
+    docked ? 'rounded-none border-0' : 'rounded-2xl border border-[#E5E5E5]'
    )}
   >
-   <header className="chat-panel-header relative shrink-0 border-b border-[#E5E8ED] px-4 pb-2.5 pt-3.5">
-    <div className="flex items-center gap-2">
-     <div className="min-w-0 flex-1">
-      <p className="text-[12px] font-bold uppercase leading-tight tracking-[0.07em] text-[#1F2937]">
-       Wordy · Chat
-      </p>
-      <p className="chat-panel-subtitle truncate text-[11px] leading-[1.4] text-[#64748B]">
-       {props.contextSummary}
-      </p>
-     </div>
-     <button
-      type="button"
-      aria-label="Cerrar panel"
-      onClick={props.onClosePanel}
-      disabled={!props.onClosePanel}
-      className="shrink-0 rounded-md p-1.5 text-[#64748B] hover:bg-white disabled:opacity-30"
-     >
-      <X className="h-5 w-5" aria-hidden />
-     </button>
-    </div>
-   </header>
+   {/* Floating panel actions — top-right, always visible but subtle */}
+   <div className="absolute right-2 top-2 z-20 flex items-center gap-0.5">
+    <button
+     type="button"
+     aria-label="Limpiar historial"
+     onClick={props.onClearHistory}
+     className="rounded-lg p-1.5 text-[#C2C2C2] transition-colors hover:bg-[#F5F5F5] hover:text-[#6B6B6B]"
+    >
+     <Trash2 className="h-3.5 w-3.5" aria-hidden />
+    </button>
+    <button
+     type="button"
+     aria-label="Cerrar panel"
+     onClick={props.onClosePanel}
+     disabled={!props.onClosePanel}
+     className="rounded-lg p-1.5 text-[#C2C2C2] transition-colors hover:bg-[#F5F5F5] hover:text-[#6B6B6B] disabled:opacity-0"
+    >
+     <X className="h-3.5 w-3.5" aria-hidden />
+    </button>
+   </div>
 
-   <>
-     <div
-      ref={listRef}
-      className="editor-ai-chat-list flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4"
-     >
-      {props.messages.length === 0 ? (
-       <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10">
-        <div className="mb-4 h-0.5 w-[120px] rounded-sm bg-[#E2E8F0]" aria-hidden />
-        <p className="max-w-[200px] text-center text-[13px] leading-[1.5] text-[#64748B]/60">
-         El modelo usará el contexto del documento activo automáticamente.
-        </p>
-       </div>
-      ) : (
-       Object.entries(grouped).flatMap(([day, msgs]) => [
-        <div key={`h-${day}`} className="flex items-center gap-3 py-0.5">
-         <hr className="flex-1 border-[#E2E8F0]" />
-         <span className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">— {day} —</span>
-         <hr className="flex-1 border-[#E2E8F0]" />
-        </div>,
-        ...msgs.map((message) => <MessageBubble key={message.id} message={message} chatActions={props.chatActions} />),
-       ])
-      )}
-     </div>
-
-     <footer className="shrink-0 border-t border-[#E5E8ED] bg-white">
-       <div className="relative px-4 py-3">
-       {slugOpen && (
-        <div
-         role="listbox"
-         className="absolute bottom-full z-10 mb-2 max-h-52 w-[calc(100%-2rem)] overflow-y-auto rounded-[10px] border border-[#E2E8F0] bg-white p-2 shadow-xl"
-        >
-         {(filteredSlug.length ? filteredSlug : SLASH_COMMANDS).map((c) => (
-          <button
-           key={c.id}
-           type="button"
-           role="option"
-           className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2.5 text-left text-[13px] hover:bg-[#F1F5F9]"
-           onMouseDown={(e) => e.preventDefault()}
-           onClick={() => pickSlash(c.prefix)}
-           aria-selected={false}
-          >
-           <span className="font-semibold text-[#334155]">{c.label}</span>
-           <span className="shrink-0 text-xs text-[#94A3B8]">{c.hint}</span>
-          </button>
-         ))}
-        </div>
-       )}
-       <div className="flex gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F9FAFB] p-2">
-        <textarea
-         ref={textareaRef}
-         value={props.draft}
-         onChange={(e) => {
-          props.setDraft(e.target.value)
-          queueMicrotask(() => {
-           const lineStart =
-            e.target.value.lastIndexOf('\n', e.target.selectionStart - 1) + 1
-           const line = e.target.value.slice(lineStart, e.target.selectionStart)
-           if (line.startsWith('/') && !line.includes(' ')) {
-            setSlugOpen(true)
-            setSlugFilter(line.slice(1))
-           } else setSlugOpen(false)
-          })
-         }}
-         onKeyDown={onDraftKeyDown}
-         rows={3}
-         disabled={props.isStreaming}
-         placeholder="/comando · Escribe un mensaje..."
-         aria-label="Mensaje para Wordy IA"
-         className="min-h-[72px] max-h-[200px] flex-1 resize-none rounded-[10px] border border-[#D1D5DC] bg-white px-3.5 py-2.5 text-sm leading-snug text-[#1F2937] outline-none transition placeholder:text-[#94A3B8] focus:border-[#185ABD] focus:shadow-[0_0_0_3px_rgba(24,90,189,0.15)] disabled:opacity-60"
-        />
-        {props.isStreaming ? (
-         <div className="flex shrink-0 items-end pb-2">
-          <button
-           type="button"
-           aria-label="Generando respuesta…"
-           title="Cierra vista de streaming cuando termina la petición en curso."
-           disabled
-           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#FECACA] text-[11px] font-semibold text-red-900 opacity-50"
-          >
-           …
-          </button>
-         </div>
-        ) : (
-         <div className="flex shrink-0 flex-col justify-end pb-1">
-          <button
-           type="button"
-           onClick={() => void submitDraft()}
-           disabled={!props.draft.trim()}
-           aria-label="Enviar mensaje"
-           className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#185ABD] text-white shadow-sm transition hover:bg-[#144f9f] disabled:cursor-not-allowed disabled:opacity-45"
-          >
-           <Send className="h-4 w-4" />
-          </button>
-         </div>
-        )}
-       </div>
+   {/* Message list */}
+   <div
+    ref={listRef}
+    className="editor-ai-chat-list flex flex-1 flex-col overflow-y-auto px-4 py-5"
+   >
+    {props.messages.length === 0 ? (
+     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-8">
+      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F5F5F5]">
+       <Sparkles className="h-5 w-5 text-[#8A8A8A]" aria-hidden />
       </div>
-     </footer>
-   </>
+      <div className="text-center">
+       <p className="text-[14px] font-medium text-[#1A1A1A]">¿En qué puedo ayudarte?</p>
+       <p className="mt-1 text-[13px] leading-[1.6] text-[#8A8A8A]">
+        El contexto del documento activo se incluye automáticamente.
+       </p>
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">
+       {['/mejora', '/analiza', '/expande'].map((cmd) => (
+        <button
+         key={cmd}
+         type="button"
+         onClick={() => {
+          props.setDraft(cmd + ' ')
+          textareaRef.current?.focus()
+         }}
+         className="rounded-full border border-[#E5E5E5] px-3 py-1.5 text-[12px] text-[#6B6B6B] transition-colors hover:border-[#D0D0D0] hover:bg-[#F9F9F9] hover:text-[#1A1A1A]"
+        >
+         {cmd}
+        </button>
+       ))}
+      </div>
+     </div>
+    ) : (
+     <div className="flex flex-col gap-5">
+      {Object.entries(grouped).flatMap(([day, msgs]) => [
+       <div key={`h-${day}`} className="flex items-center gap-3 py-0.5">
+        <hr className="flex-1 border-[#EFEFEF]" />
+        <span className="text-[11px] text-[#BCBCBC]">{day}</span>
+        <hr className="flex-1 border-[#EFEFEF]" />
+       </div>,
+       ...msgs.map((message) => (
+        <MessageBubble key={message.id} message={message} chatActions={props.chatActions} />
+       )),
+      ])}
+     </div>
+    )}
+   </div>
+
+   {/* Input */}
+   <div className="shrink-0 px-3 pb-3 pt-2">
+    <div className="relative">
+     {slugOpen && (
+      <div
+       role="listbox"
+       className="absolute bottom-full z-10 mb-2 max-h-52 w-full overflow-y-auto rounded-xl border border-[#E5E5E5] bg-white py-1 shadow-lg"
+      >
+       {(filteredSlug.length ? filteredSlug : SLASH_COMMANDS).map((c) => (
+        <button
+         key={c.id}
+         type="button"
+         role="option"
+         className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-[#F5F5F5]"
+         onMouseDown={(e) => e.preventDefault()}
+         onClick={() => pickSlash(c.prefix)}
+         aria-selected={false}
+        >
+         <span className="text-[13px] font-medium text-[#1A1A1A]">{c.label}</span>
+         <span className="shrink-0 text-[12px] text-[#ABABAB]">{c.hint}</span>
+        </button>
+       ))}
+      </div>
+     )}
+
+     <div className="flex items-end gap-2 rounded-2xl border border-[#E5E5E5] bg-white px-4 py-3 shadow-sm transition-all focus-within:border-[#D0D0D0] focus-within:shadow-md">
+      <textarea
+       ref={textareaRef}
+       value={props.draft}
+       onChange={(e) => {
+        props.setDraft(e.target.value)
+        queueMicrotask(() => {
+         const lineStart =
+          e.target.value.lastIndexOf('\n', e.target.selectionStart - 1) + 1
+         const line = e.target.value.slice(lineStart, e.target.selectionStart)
+         if (line.startsWith('/') && !line.includes(' ')) {
+          setSlugOpen(true)
+          setSlugFilter(line.slice(1))
+         } else setSlugOpen(false)
+        })
+       }}
+       onKeyDown={onDraftKeyDown}
+       rows={1}
+       disabled={props.isStreaming}
+       placeholder="Pregunta algo sobre tu documento…"
+       aria-label="Mensaje para Wordy IA"
+       style={{ height: '24px', overflowY: 'hidden' }}
+       className="flex-1 resize-none bg-transparent text-[14px] leading-relaxed text-[#1A1A1A] outline-none placeholder:text-[#ABABAB] disabled:opacity-50"
+      />
+      <div className="flex shrink-0 items-center">
+       {props.isStreaming ? (
+        <button
+         type="button"
+         onClick={props.onAbortStream}
+         disabled={!props.onAbortStream}
+         aria-label="Detener generación"
+         className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E5E5E5] text-[#6B6B6B] transition-colors hover:bg-[#F5F5F5] disabled:opacity-40"
+        >
+         <Square className="h-3.5 w-3.5 fill-current" aria-hidden />
+        </button>
+       ) : (
+        <button
+         type="button"
+         onClick={() => void submitDraft()}
+         disabled={!canSend}
+         aria-label="Enviar mensaje"
+         className={cn(
+          'flex h-8 w-8 items-center justify-center rounded-full transition-all',
+          canSend
+           ? 'bg-[#1A1A1A] text-white hover:bg-[#333333]'
+           : 'bg-[#F0F0F0] text-[#BCBCBC] cursor-not-allowed'
+         )}
+        >
+         <ArrowUp className="h-4 w-4" aria-hidden />
+        </button>
+       )}
+      </div>
+     </div>
+    </div>
+   </div>
   </div>
  )
 }
@@ -296,7 +351,7 @@ function ToolCallChip({ tc }: { tc: ChatToolCall }) {
  const label = tc.summary || tc.argsPreview || tc.name
  if (tc.status === 'running') {
   return (
-   <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-800">
+   <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E5] bg-[#F9F9F9] px-2.5 py-1 text-[11px] text-[#6B6B6B]">
     <Loader2 className="h-3 w-3 animate-spin shrink-0" aria-hidden />
     {label}
    </span>
@@ -304,14 +359,14 @@ function ToolCallChip({ tc }: { tc: ChatToolCall }) {
  }
  if (tc.status === 'error') {
   return (
-   <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+   <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-700">
     <XCircle className="h-3 w-3 shrink-0" aria-hidden />
     {label}
    </span>
   )
  }
  return (
-  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E5E5] bg-[#F9F9F9] px-2.5 py-1 text-[11px] text-[#6B6B6B]">
    <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden />
    {label}
   </span>
@@ -325,137 +380,139 @@ function MessageBubble({
  message: EditorAIChatMessage
  chatActions: EditorAIChatPanelProps['chatActions']
 }) {
- const tsShort = (
-  <span className="text-[11px] text-[#94A3B8]">
-   {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-  </span>
- )
- const ts = <div className="message-timestamp mt-2 text-right">{tsShort}</div>
-
  if (message.role === 'user') {
   return (
-   <div className="message-user-wrapper flex max-w-[85%] self-end">
-    <div className="message-user rounded-b-[16px] rounded-bl-[16px] rounded-br-[4px] rounded-tl-[16px] rounded-tr-[16px] bg-[#185ABD] px-[14px] py-2.5 text-sm leading-snug text-white shadow-[0_2px_8px_-4px_rgba(24,90,189,0.45)]">
+   <div className="message-user-wrapper flex justify-end">
+    <div className="message-user max-w-[82%] rounded-[18px] rounded-br-[4px] bg-[#F2F2F2] px-4 py-3 text-[14px] leading-relaxed text-[#1A1A1A]">
      {message.scopeLabel && (
-      <span className="mb-2 block rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold text-white/95">
+      <span className="mb-1.5 block text-[11px] font-medium text-[#8A8A8A]">
        {message.scopeLabel}
       </span>
      )}
      <p className="whitespace-pre-wrap">{message.content}</p>
-     {ts}
     </div>
    </div>
   )
  }
 
  return (
-  <div className="message-assistant-wrapper flex max-w-[92%] self-start">
-   <div className="message-assistant rounded-b-[16px] rounded-bl-[16px] rounded-br-[16px] rounded-tl-[4px] rounded-tr-[16px] border border-[#E2E8F0] bg-white px-4 py-3 text-sm leading-relaxed text-[#1F2937] shadow-[0_1px_3px_-1px_rgba(15,23,42,0.08)]">
-    <div className="message-assistant-header mb-2 flex items-center justify-between gap-3">
-     <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#0d9488]">✦ Wordy</span>
-     {!message.pending ? tsShort : null}
-    </div>
+  <div className="message-assistant-wrapper flex items-start gap-3">
+   {/* Avatar */}
+   <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F0F0F0] text-[10px] font-bold text-[#6B6B6B]">
+    W
+   </div>
+
+   {/* Content — no card, just text */}
+   <div className="message-assistant min-w-0 flex-1">
     {message.toolCalls && message.toolCalls.length > 0 && (
-     <div className="mb-2.5 flex flex-wrap gap-1.5">
+     <div className="mb-2 flex flex-wrap gap-1.5">
       {message.toolCalls.map((tc) => (
        <ToolCallChip key={tc.toolCallId} tc={tc} />
       ))}
      </div>
     )}
-    {message.error ? (
-     <>
-      <p className="text-sm font-medium text-red-700">{message.error}</p>
-      {ts}
-     </>
-    ) : (
-     <>
-      {(message.content || message.pending) && (
-       <ChatAssistantMarkdown
-        content={message.content}
-        pending={message.pending}
-       />
-      )}
-      {message.pending && (
-       <span className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-        Generando…
-       </span>
-      )}
-      {!message.pending ? ts : null}
-     </>
-    )}
 
-    {message.pendingProjectPatch &&
-     message.projectPatchStatus === 'pending' &&
-     Object.keys(message.pendingProjectPatch).length > 0 && (
-     <div className="proposal-card mt-3 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[13px]">
-      <p className="font-semibold text-[#92400E]">Cambios al documento (pendientes)</p>
-      <ul className="mt-2 list-inside list-disc space-y-0.5 text-[12px] text-[#78350F]">
-       {summarizeChatProjectPatch(message.pendingProjectPatch).map((line) => (
-        <li key={line}>{line}</li>
-       ))}
-      </ul>
-      <div className="proposal-card-actions mt-2 flex flex-wrap justify-end gap-2">
-       <button
-        type="button"
-        className="btn-accept-diff rounded-md border border-transparent bg-[#238636] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#1f7a30]"
-        onClick={() => void chatActions.acceptProjectPatch(message.id)}
-       >
-        ✓ Aplicar al documento
-       </button>
-       <button
-        type="button"
-        className="btn-reject-diff rounded px-2 py-1 text-xs font-medium text-[#64748B] hover:bg-white/80"
-        onClick={() => chatActions.rejectProjectPatch(message.id)}
-       >
-        Rechazar
-       </button>
-      </div>
+    {message.error ? (
+     <p className="text-[13px] text-red-600">{message.error}</p>
+    ) : (
+     <div className="text-[14px] leading-relaxed text-[#1A1A1A]">
+      {message.content ? (
+       <ChatAssistantMarkdown content={message.content} pending={message.pending} />
+      ) : message.pending ? (
+       <span className="flex items-center gap-[5px] py-0.5">
+        <span className="inline-block h-[6px] w-[6px] animate-bounce rounded-full bg-[#C0C0C0]" style={{ animationDelay: '0ms', animationDuration: '900ms' }} />
+        <span className="inline-block h-[6px] w-[6px] animate-bounce rounded-full bg-[#C0C0C0]" style={{ animationDelay: '180ms', animationDuration: '900ms' }} />
+        <span className="inline-block h-[6px] w-[6px] animate-bounce rounded-full bg-[#C0C0C0]" style={{ animationDelay: '360ms', animationDuration: '900ms' }} />
+       </span>
+      ) : null}
      </div>
     )}
 
+    {/* Project patch proposal */}
+    {message.pendingProjectPatch &&
+     message.projectPatchStatus === 'pending' &&
+     Object.keys(message.pendingProjectPatch).length > 0 && (
+      <div className="proposal-card mt-3 overflow-hidden rounded-xl border border-[#E5E5E5] bg-[#FAFAFA]">
+       <div className="flex items-center gap-2 border-b border-[#EFEFEF] px-3 py-2">
+        <FileEdit className="h-3.5 w-3.5 shrink-0 text-[#8A8A8A]" aria-hidden />
+        <p className="text-[12px] font-medium text-[#1A1A1A]">Cambios pendientes</p>
+       </div>
+       <ul className="space-y-0.5 px-3 py-2.5">
+        {summarizeChatProjectPatch(message.pendingProjectPatch).map((line) => (
+         <li key={line} className="text-[12px] leading-relaxed text-[#6B6B6B]">
+          {line}
+         </li>
+        ))}
+       </ul>
+       <div className="proposal-card-actions flex items-center justify-end gap-1.5 border-t border-[#EFEFEF] px-3 py-2">
+        <button
+         type="button"
+         className="btn-reject-diff rounded-lg px-2.5 py-1 text-[12px] text-[#8A8A8A] transition-colors hover:bg-[#F0F0F0]"
+         onClick={() => chatActions.rejectProjectPatch(message.id)}
+        >
+         Rechazar
+        </button>
+        <button
+         type="button"
+         className="btn-accept-diff inline-flex items-center gap-1.5 rounded-lg bg-[#1A1A1A] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#333333]"
+         onClick={() => void chatActions.acceptProjectPatch(message.id)}
+        >
+         <Check className="h-3 w-3" aria-hidden />
+         Aplicar al documento
+        </button>
+       </div>
+      </div>
+     )}
+
     {message.projectPatchStatus === 'applied' && (
-     <p className="mt-2 text-[11px] font-medium text-emerald-700">✓ Cambios aplicados al documento</p>
+     <p className="mt-2 flex items-center gap-1 text-[12px] text-[#8A8A8A]">
+      <Check className="h-3 w-3" aria-hidden />
+      Cambios aplicados
+     </p>
     )}
     {message.projectPatchStatus === 'rejected' && (
-     <p className="mt-2 text-[11px] font-medium text-[#64748B]">Cambios rechazados</p>
+     <p className="mt-2 text-[12px] text-[#BCBCBC]">Cambios rechazados</p>
     )}
 
+    {/* Section proposal */}
     {message.proposal && message.proposal.status === 'pending' && (
-     <div className="proposal-card mt-3 rounded-lg border border-[#D8DEE9] bg-[#FAFBFC] p-3 text-[13px]">
-      <div className="proposal-card-header mb-2 flex flex-wrap items-start justify-between gap-2">
-       <p className="proposal-card-path font-semibold leading-tight text-[#1F2937]">
-        📝 Propuesta · Apartado ({message.proposal.sectionId.slice(0, 8)}…) · Bloque {message.proposal.blockIndex + 1}
-       </p>
-       <span className="proposal-card-stats flex shrink-0 items-center gap-2 whitespace-nowrap text-[12px] font-semibold tabular-nums">
-        <span className="text-[#3fb950]">+{message.proposal.linesAdded} líneas</span>
-        <span className="text-[#f85149]">−0</span>
-       </span>
+     <div className="proposal-card mt-3 overflow-hidden rounded-xl border border-[#E5E5E5] bg-[#FAFAFA]">
+      <div className="flex items-center justify-between gap-2 border-b border-[#EFEFEF] px-3 py-2">
+       <div className="flex items-center gap-2">
+        <FileEdit className="h-3.5 w-3.5 shrink-0 text-[#8A8A8A]" aria-hidden />
+        <p className="text-[12px] font-medium text-[#1A1A1A]">
+         Propuesta · bloque {message.proposal.blockIndex + 1}
+        </p>
+       </div>
+       <div className="flex items-center gap-2 text-[12px] tabular-nums text-[#8A8A8A]">
+        <span className="text-emerald-600">+{message.proposal.linesAdded}</span>
+        <span className="text-[#E0E0E0]">·</span>
+        <span>{message.proposal.wordsAdded} palabras</span>
+       </div>
       </div>
-      <p className="text-[13px] text-[#475569]">
-       {message.proposal.wordsAdded} palabras nuevas (aprox.)
-      </p>
-      <div className="proposal-card-actions mt-2 flex flex-wrap justify-end gap-2">
+      <div className="proposal-card-actions flex items-center justify-end gap-1.5 px-3 py-2">
        <button
         type="button"
-        className="btn-open-diff rounded-md border border-[#CBD5E1] px-2.5 py-1 text-xs font-medium text-[#334155] hover:bg-white"
+        className="btn-open-diff rounded-lg border border-[#E5E5E5] px-2.5 py-1 text-[12px] text-[#6B6B6B] transition-colors hover:bg-[#F5F5F5]"
         onClick={() => chatActions.viewDiff(message.proposal!.diffId, message.proposal?.sectionId)}
        >
         Ver diff
        </button>
        <button
         type="button"
-        className="btn-accept-diff rounded-md border border-transparent bg-[#238636] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#1f7a30]"
-        onClick={() => chatActions.acceptProposal(message.id, message.proposal!.diffId)}
+        className="btn-reject-diff rounded-lg p-1.5 text-[#BCBCBC] transition-colors hover:bg-[#F0F0F0] hover:text-[#6B6B6B]"
+        onClick={() => chatActions.rejectProposal(message.id, message.proposal!.diffId)}
+        aria-label="Rechazar propuesta"
        >
-        ✓ Aplicar
+        <X className="h-3.5 w-3.5" aria-hidden />
        </button>
        <button
         type="button"
-        className="btn-reject-diff rounded px-2 py-1 text-xs font-medium text-[#64748B] hover:bg-slate-100"
-        onClick={() => chatActions.rejectProposal(message.id, message.proposal!.diffId)}
+        className="btn-accept-diff inline-flex items-center gap-1.5 rounded-lg bg-[#1A1A1A] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#333333]"
+        onClick={() => chatActions.acceptProposal(message.id, message.proposal!.diffId)}
        >
-        ✕
+        <Check className="h-3 w-3" aria-hidden />
+        Aplicar
        </button>
       </div>
      </div>
@@ -463,5 +520,4 @@ function MessageBubble({
    </div>
   </div>
  )
-
 }

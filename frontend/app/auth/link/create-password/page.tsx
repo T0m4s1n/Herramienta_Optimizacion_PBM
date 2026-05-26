@@ -99,7 +99,7 @@ function CreatePasswordInner() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#f7f7f8] px-4 py-10 font-poppins">
       <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-lg">
-        <div className="mb-6 flex items-center gap-2 text-emerald-600">
+        <div className="mb-6 flex items-center gap-2 text-blue-600">
           <CheckCircle2 className="h-6 w-6 shrink-0" />
           <p className="text-sm font-bold">Identidad verificada</p>
         </div>

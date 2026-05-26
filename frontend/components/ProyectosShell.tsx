@@ -232,7 +232,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                   className={cn(
                     'h-3.5 w-3.5 shrink-0 text-[#7b7b7b]',
                     isCreating && !isComplete && 'animate-pulse text-primary',
-                    isComplete && 'text-emerald-600'
+                    isComplete && 'text-blue-600'
                   )}
                 />
                 <span className="truncate">{project.name}</span>
@@ -240,7 +240,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                   <span
                     className={cn(
                       'ml-auto text-[10px] font-bold',
-                      isComplete ? 'text-emerald-600' : 'text-slate-500'
+                      isComplete ? 'text-blue-600' : 'text-slate-500'
                     )}
                   >
                     {isCreating ? (isComplete ? 'Listo' : `${progress}%`) : 'pausado'}
@@ -254,9 +254,9 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                       className={cn(
                         'h-full rounded-full transition-[width] duration-500',
                         isComplete
-                          ? 'bg-emerald-500'
+                          ? 'bg-blue-600'
                           : isCreating
-                            ? 'bg-gradient-to-r from-primary to-emerald-400'
+                            ? 'bg-gradient-to-r from-primary to-blue-500'
                             : 'bg-amber-400'
                       )}
                       style={{ width: `${isCreating ? progress : 100}%` }}
@@ -358,10 +358,10 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
         <div className="flex-1 overflow-y-auto px-3 py-4">
           {inProjectFlow && (
             <div className="mb-3 rounded-xl border border-[#D1E9D9] bg-[#EEF9F1] px-3 py-2.5">
-              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-700">
+              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-blue-700">
                 Flujo actual
               </p>
-              <p className="mt-1 text-xs font-semibold text-emerald-900">
+              <p className="mt-1 text-xs font-semibold text-blue-900">
                 {inRequirements
                   ? 'Completa requisitos previos'
                   : inPreparing

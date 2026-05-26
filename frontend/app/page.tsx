@@ -299,7 +299,7 @@ export default function LandingPage() {
         className={cn('text-5xl lg:text-7xl font-black tracking-[-0.03em] leading-[1.1] text-balance', isDark ? 'text-white' : 'text-slate-900')}
        >
         Tus ideas merecen <br/>
-        <span className="bg-gradient-to-r from-primary via-[#42b883] to-vue-dark bg-clip-text text-transparent italic font-serif">
+        <span className="bg-gradient-to-r from-primary via-[#185abd] to-vue-dark bg-clip-text text-transparent italic font-serif">
          ser extraordinarias.
         </span>
        </motion.h1>

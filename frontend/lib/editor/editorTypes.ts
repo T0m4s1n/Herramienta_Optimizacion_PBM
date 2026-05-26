@@ -7,7 +7,6 @@ import type { PaperSizeId, ParagraphGapSize } from '@/lib/editor/paperSizes'
 export type SidebarTab =
   | 'home'
   | 'search'
-  | 'sections'
   | 'references'
   | 'history'
   | 'ai'

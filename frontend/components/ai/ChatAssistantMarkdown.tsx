@@ -120,7 +120,7 @@ export function ChatAssistantMarkdown({
   }
 
   return (
-    <div className={cn('chat-assistant-markdown min-w-0', pending && 'opacity-95', className)}>
+    <div className={cn('chat-assistant-markdown min-w-0', pending && 'streaming', className)}>
       {markdown ? (
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
           {markdown}

@@ -105,12 +105,12 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
     }, [editorKey, useJson, useMarkdown, needsBlankFile, blankFile, markdown, jsonOverride])
 
     useEffect(() => {
-      const media = initialMediaRef.current
-      if (!media || Object.keys(media).length === 0) return
       let disconnectObserver: (() => void) | undefined
       const timer = window.setTimeout(() => {
         const shell = document.querySelector('.editor-superdoc-shell')
         if (shell instanceof HTMLElement) {
+          // The getter reads initialMediaRef.current which is always current,
+          // so we don't need to recreate the observer when initialMedia changes.
           disconnectObserver = startImageSrcObserver(shell, () => initialMediaRef.current ?? {})
         }
       }, 0)
@@ -118,6 +118,9 @@ export const SuperDocWorkspaceEditor = forwardRef<SuperDocWorkspaceHandle, Super
         window.clearTimeout(timer)
         disconnectObserver?.()
       }
+      // editorKey drives reconnection. initialMedia is included to satisfy
+      // the deps size constraint; the ref getter ensures the observer always
+      // reads the latest map, so recreating on media changes is harmless.
     }, [editorKey, initialMedia])
 
     if (loadError) {

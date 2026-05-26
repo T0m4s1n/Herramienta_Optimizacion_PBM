@@ -133,7 +133,7 @@ export default function SeguridadPage() {
                 <div className="flex-1 min-w-0">
                   <h3 className={cn(sectionTitleClass, 'mb-1')}>
                     {totpEnabled ? (
-                      <ShieldCheck className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
+                      <ShieldCheck className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
                     ) : (
                       <Shield className="h-4 w-4 text-primary" strokeWidth={1.75} />
                     )}
@@ -146,7 +146,7 @@ export default function SeguridadPage() {
                   </p>
                 </div>
                 {totpEnabled ? (
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100">
+                  <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-100">
                     Activo
                   </span>
                 ) : (
@@ -259,7 +259,7 @@ export default function SeguridadPage() {
                 )}
 
                 {totpEnabled && disableStep === 'done' && (
-                  <p className="rounded-xl border border-emerald-200 bg-emerald-50 py-3 text-center text-sm font-medium text-emerald-700">
+                  <p className="rounded-xl border border-blue-200 bg-blue-50 py-3 text-center text-sm font-medium text-blue-700">
                     Autenticación de dos pasos desactivada.
                   </p>
                 )}

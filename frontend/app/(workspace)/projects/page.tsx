@@ -49,7 +49,7 @@ function statusStyles(s: ReturnType<typeof getProjectDashboardState>) {
     case 'requirements_pending':
       return 'border-indigo-200 bg-indigo-50 text-indigo-900'
     case 'ready':
-      return 'border-emerald-200 bg-emerald-50 text-emerald-800'
+      return 'border-blue-200 bg-blue-50 text-blue-800'
     case 'review':
       return 'border-amber-200 bg-amber-50 text-amber-900'
     default:

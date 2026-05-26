@@ -1,18 +1,13 @@
 /**
- * Handler SuperDoc calls for pasted, dragged, or ribbon-inserted images
- * (all go through `uploadAndInsertImage` internally). Uploads the binary to
- * `POST /api/projects/<id>/assets` (R2 via backend `MEDIA_STORAGE`) and
- * returns the `/raw` proxy URL, which does not expire: the document `<img src>`
- * points at the backend and each load gets a fresh 302 to a signed URL.
- *
- * SuperDoc stores that URL in `editor.storage.image.media` and leaves the node
- * with `src="word/media/<file>"`. Rehydration on doc reload is handled in
- * `ProjectEditorWorkspaceV2` (persist + restore the media store with
- * `editorDocumentPm`).
+ * Handler factory for pasted, dragged, or ribbon-inserted images.
+ * Uploads the binary to `POST /api/projects/<id>/assets` and returns the
+ * `/raw` proxy URL (HTTP, never expires). The workspace wrapper in
+ * `ProjectEditorWorkspaceV2` converts it to a `word/media/...` key, seeds
+ * `editor.storage.image.media`, then returns the key to SuperDoc so the node
+ * stores `src="word/media/..."` and resolves via the media map.
  */
 
 import { ApiError } from '@/lib/pbmApi'
-import { mediaKeyForAssetUrl } from '@/lib/editor/mediaFromMarkdown'
 import { uploadProjectAsset } from '@/lib/projectApi'
 
 /** Matches `_ALLOWED_IMAGE_MIME` in `backend/projects/asset_views.py`. */
@@ -67,8 +62,9 @@ export function createSuperdocImageUploadHandler(
 
     try {
       const asset = await uploadProjectAsset(projectId, file)
-      // SuperDoc stores `word/media/...` on the node; R2 proxy URL lives in storage.image.media.
-      return mediaKeyForAssetUrl(asset.url)
+      // Return the raw proxy URL; the workspace wrapper converts it to a
+      // word/media/... key and seeds storage.image.media before returning the key to SuperDoc.
+      return asset.url
     } catch (e) {
       const apiErr = e instanceof ApiError ? e : null
       const code = apiErr?.code ?? 'UNKNOWN'

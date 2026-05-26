@@ -184,7 +184,7 @@ function Callout({
 }) {
   const styles = {
     note: { border: 'border-l-blue-400', bg: 'bg-blue-50/60', icon: Info, label: 'Nota', color: 'text-blue-700' },
-    tip: { border: 'border-l-emerald-400', bg: 'bg-emerald-50/60', icon: Info, label: 'Tip', color: 'text-emerald-700' },
+    tip: { border: 'border-l-blue-500', bg: 'bg-blue-50/60', icon: Info, label: 'Tip', color: 'text-blue-700' },
     warning: { border: 'border-l-amber-400', bg: 'bg-amber-50/60', icon: Info, label: 'Importante', color: 'text-amber-700' },
   }[variant]
   const Icon = styles.icon

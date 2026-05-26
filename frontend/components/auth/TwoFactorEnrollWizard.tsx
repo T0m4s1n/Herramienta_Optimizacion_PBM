@@ -172,8 +172,8 @@ export default function TwoFactorEnrollWizard({ onDone }: TwoFactorEnrollWizardP
                 >
                   {copiedSecret ? (
                     <>
-                      <Check className="h-4 w-4 text-emerald-600" />
-                      <span className="text-emerald-700">Copiado</span>
+                      <Check className="h-4 w-4 text-blue-600" />
+                      <span className="text-blue-700">Copiado</span>
                     </>
                   ) : (
                     <>

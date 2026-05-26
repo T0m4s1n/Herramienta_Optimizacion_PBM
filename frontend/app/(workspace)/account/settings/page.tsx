@@ -173,7 +173,7 @@ export default function AjustesPage() {
             Redes sociales vinculadas
           </h2>
           {linkBanner ? (
-            <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+            <p className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800">
               {linkBanner}
             </p>
           ) : null}
@@ -200,7 +200,7 @@ export default function AjustesPage() {
                     <div className="mt-2 space-y-1">
                       <p className="text-xs text-[#605E5C]">
                         Estado:{' '}
-                        <span className="font-semibold text-emerald-800">Vinculado a esta cuenta Wordy</span>
+                        <span className="font-semibold text-blue-800">Vinculado a esta cuenta Wordy</span>
                       </p>
                       <p className="text-xs text-[#605E5C]">
                         Correo de la sesión Google:{' '}
@@ -243,7 +243,7 @@ export default function AjustesPage() {
                     <div className="mt-2 space-y-1">
                       <p className="text-xs text-[#605E5C]">
                         Estado:{' '}
-                        <span className="font-semibold text-emerald-800">Vinculado a esta cuenta Wordy</span>
+                        <span className="font-semibold text-blue-800">Vinculado a esta cuenta Wordy</span>
                       </p>
                       {user.githubLogin ? (
                         <p className="text-xs text-[#605E5C]">
@@ -286,7 +286,7 @@ export default function AjustesPage() {
           </p>
           <Link
             href="/account/security"
-            className="group block rounded-lg border border-[#D1D1D1] bg-gradient-to-br from-[#F8FAFF] via-white to-[#F4FBF8] p-4 shadow-sm transition hover:border-primary/35 hover:shadow-[0_12px_28px_-16px_rgba(24,90,189,0.2)]"
+            className="group block rounded-lg border border-[#D1D1D1] bg-gradient-to-br from-[#F8FAFF] via-white to-[#F8FAFF] p-4 shadow-sm transition hover:border-primary/35 hover:shadow-[0_12px_28px_-16px_rgba(24,90,189,0.2)]"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
@@ -312,7 +312,7 @@ export default function AjustesPage() {
           </h2>
           <Link
             href="/account"
-            className="group block rounded-lg border border-[#D1D1D1] bg-gradient-to-br from-[#F8FAFF] via-white to-[#F4FBF8] p-4 shadow-sm transition hover:border-primary/35 hover:shadow-[0_12px_28px_-16px_rgba(24,90,189,0.2)]"
+            className="group block rounded-lg border border-[#D1D1D1] bg-gradient-to-br from-[#F8FAFF] via-white to-[#F8FAFF] p-4 shadow-sm transition hover:border-primary/35 hover:shadow-[0_12px_28px_-16px_rgba(24,90,189,0.2)]"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
@@ -372,7 +372,7 @@ export default function AjustesPage() {
               </div>
 
               {deletedMsg && (
-                <p className="border-t border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 sm:px-5">
+                <p className="border-t border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-800 sm:px-5">
                   {deletedMsg}
                 </p>
               )}

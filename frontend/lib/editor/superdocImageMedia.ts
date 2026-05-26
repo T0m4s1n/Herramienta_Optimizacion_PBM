@@ -13,7 +13,7 @@
 
 import type { Editor, SuperDoc } from 'superdoc'
 
-import { normalizeAssetProxyUrl } from '@/lib/editor/assetProxyUrl'
+import { ASSET_RAW_PATH_RE, normalizeAssetProxyUrl, withInlineAssetRaw } from '@/lib/editor/assetProxyUrl'
 
 /** Reserved key inside `editorDocumentPm` that stores the media map. */
 export const WORDY_MEDIA_KEY = '_wordyMedia'
@@ -271,7 +271,10 @@ export function patchDomImageSources(root: HTMLElement | null | undefined, media
     if (raw.startsWith('http://') || raw.startsWith('https://')) {
       const proxy = normalizeAssetProxyUrl(raw, clean)
       if (proxy && proxy !== raw) {
-        el.setAttribute('src', proxy)
+        el.setAttribute('src', withInlineAssetRaw(proxy))
+        fixed += 1
+      } else if (ASSET_RAW_PATH_RE.test(raw)) {
+        el.setAttribute('src', withInlineAssetRaw(raw))
         fixed += 1
       }
       return
@@ -279,7 +282,7 @@ export function patchDomImageSources(root: HTMLElement | null | undefined, media
 
     const proxy = normalizeAssetProxyUrl(raw, clean)
     if (proxy) {
-      el.setAttribute('src', proxy)
+      el.setAttribute('src', withInlineAssetRaw(proxy))
       fixed += 1
       return
     }
@@ -287,7 +290,7 @@ export function patchDomImageSources(root: HTMLElement | null | undefined, media
     const key = mediaKeyFromSrc(raw)
     const resolved = key ? clean[key] ?? clean[raw] : clean[raw]
     if (!resolved || resolved === raw) return
-    el.setAttribute('src', resolved)
+    el.setAttribute('src', withInlineAssetRaw(resolved))
     fixed += 1
   })
   return fixed
@@ -345,4 +348,55 @@ export function startImageSrcObserver(
     attributeFilter: ['src'],
   })
   return () => observer.disconnect()
+}
+
+/** Preloads proxy images (CORS `inline=1`) before revealing the editor canvas. */
+export function preloadEditorMedia(
+  media: SuperdocMediaMap,
+  options?: { timeoutMs?: number }
+): Promise<void> {
+  const timeoutMs = options?.timeoutMs ?? 10_000
+  const urls = [
+    ...new Set(
+      Object.values(sanitizeMediaMap(media))
+        .map((u) => withInlineAssetRaw(u))
+        .filter((u) => u.startsWith('http'))
+    ),
+  ]
+  if (urls.length === 0) return Promise.resolve()
+
+  return Promise.all(
+    urls.map(
+      (url) =>
+        new Promise<void>((resolve) => {
+          const img = new Image()
+          const timer = window.setTimeout(() => {
+            img.src = ''
+            resolve()
+          }, timeoutMs)
+          img.onload = () => {
+            window.clearTimeout(timer)
+            resolve()
+          }
+          img.onerror = () => {
+            window.clearTimeout(timer)
+            resolve()
+          }
+          img.crossOrigin = 'anonymous'
+          img.src = url
+        })
+    )
+  ).then(() => undefined)
+}
+
+/** Hydrates media, patches DOM, and preloads images — call before showing the canvas. */
+export async function prepareEditorMediaForDisplay(
+  instance: InstanceType<typeof SuperDoc> | null | undefined,
+  media: SuperdocMediaMap | null | undefined
+): Promise<void> {
+  const clean = sanitizeMediaMap(media ?? {})
+  if (Object.keys(clean).length === 0) return
+  hydrateSuperdocMedia(instance, clean)
+  await preloadEditorMedia(clean)
+  hydrateSuperdocMedia(instance, clean)
 }

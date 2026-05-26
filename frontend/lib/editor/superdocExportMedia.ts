@@ -11,6 +11,7 @@
 
 import type { SuperDoc } from 'superdoc'
 
+import { withInlineAssetRaw } from '@/lib/editor/assetProxyUrl'
 import {
   mediaKeyFromSrc,
   readSuperdocMedia,
@@ -62,15 +63,7 @@ function collectEditors(instance: InstanceType<typeof SuperDoc> | null | undefin
 
 /** Adds `?inline=1` to project asset `/raw` proxy URLs. */
 export function assetRawUrlForExportFetch(url: string): string {
-  try {
-    const parsed = new URL(url)
-    if (!parsed.pathname.endsWith('/raw')) return url
-    if (parsed.searchParams.get('inline') === '1') return url
-    parsed.searchParams.set('inline', '1')
-    return parsed.toString()
-  } catch {
-    return url
-  }
+  return withInlineAssetRaw(url)
 }
 
 async function blobToDataUrl(blob: Blob): Promise<string> {

@@ -276,35 +276,71 @@ def _set_cover_page_tool_for_template(template_id: str) -> dict | None:
         },
     }
 
+SEARCH_SCHOLAR_TOOL: dict = {
+    "type": "function",
+    "function": {
+        "name": "search_scholar",
+        "description": (
+            "Search Google Scholar / Semantic Scholar for real, existing academic papers. "
+            "MUST be called before add_citation. "
+            "Only use papers returned by this tool — never invent references. "
+            "If the search returns no results, write the section without in-text citations."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": (
+                        "Academic search query in English (2-8 keywords). "
+                        "E.g. 'machine learning healthcare diagnosis 2020' or "
+                        "'deep learning natural language processing'."
+                    ),
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "Number of results to retrieve (default 6, max 8).",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+}
+
 ADD_CITATION_TOOL: dict = {
     "type": "function",
     "function": {
         "name": "add_citation",
         "description": (
-            "Add a bibliographic reference to the project references panel. "
-            "Use for real, verifiable sources that support document content. "
-            "Do NOT invent DOIs or URLs; use null if none is known."
+            "Add a bibliographic reference found via search_scholar to the reference panel. "
+            "ONLY use with papers returned by search_scholar — copy the 'apa' field exactly. "
+            "ONLY call this if you will actually cite the paper in-text with (Author, Year). "
+            "Do NOT call this for papers you will not reference in the document text."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "apa": {
                     "type": "string",
-                    "description": "Full bibliographic reference in APA 7 format.",
+                    "description": "APA citation copied verbatim from search_scholar results.",
                 },
-                "authors": {"type": "string", "description": "Authors in APA format."},
-                "title": {"type": "string", "description": "Work title."},
-                "year": {"type": "string", "description": "Publication year."},
-                "url": {"type": "string", "description": "Real URL (null if unknown)."},
-                "doi": {"type": "string", "description": "Real DOI (null if none)."},
+                "authors": {"type": "string", "description": "Authors string from search_scholar."},
+                "title": {"type": "string", "description": "Title from search_scholar."},
+                "year": {"type": "string", "description": "Publication year from search_scholar."},
+                "doi": {"type": "string", "description": "DOI from search_scholar (empty string if none)."},
+                "url": {"type": "string", "description": "URL from search_scholar (empty string if none)."},
+                "scholar_id": {"type": "string", "description": "scholar_id from search_scholar result."},
             },
-            "required": ["apa"],
+            "required": ["apa", "authors", "title", "year"],
         },
     },
 }
 
 _BASE_PREPARE_TOOLS = [
     SET_STYLE_PROFILE_TOOL,
+    SEARCH_SCHOLAR_TOOL,
     FIND_WEB_IMAGE_TOOL,
     CREATE_DIAGRAM_TOOL,
     ADD_CITATION_TOOL,
@@ -451,10 +487,18 @@ def _system_prompt_for_prepare_tools(format_section: str = "") -> str:
         "   - Send only inferred fields; empty when unknown; no generic placeholders.\n"
         "   - Do NOT overwrite fields with confidence = 1.0 (user-confirmed).\n"
         "   - You may use bodyMarkdown for a custom cover when context requires (freeform layout).\n\n"
-        "2. Optionally call `find_web_image`, `create_diagram`, and/or `add_citation` as needed:\n"
+        "2. Optionally call `search_scholar`, `find_web_image`, `create_diagram`, and/or `add_citation`:\n"
         "   - Use `find_web_image` when a real image would illustrate the section better.\n"
         "   - Use `create_diagram` for flows, architectures, sequences, or complex relationships.\n"
-        "   - Use `add_citation` for real, verifiable sources (do not invent DOIs/URLs).\n\n"
+        "   - CITATIONS — STRICT RULES (violating any of these is forbidden):\n"
+        "     a. Call `search_scholar` FIRST to find real papers (query in English, 4-8 keywords).\n"
+        "     b. Call `add_citation` ONLY for papers that appeared in search_scholar results.\n"
+        "        Copy the 'apa' field VERBATIM from the search result. Do not modify it.\n"
+        "     c. EVERY in-text citation (Author, Year) in the document MUST match an add_citation call.\n"
+        "     d. EVERY add_citation call MUST appear as an in-text citation in the document.\n"
+        "     e. The number of add_citation calls == number of in-text citations (bijection, no extras).\n"
+        "     f. If search_scholar returns no results → write the section WITHOUT any in-text citations.\n"
+        "     g. NEVER invent authors, titles, years, DOIs, or journals. Only cite what search found.\n\n"
         "3. Call `set_document_sections` with `sections` (section_index 0, 1, 2… aligned to the template).\n"
         "   - Use `content_blocks`: array with `type` (paragraph|styled_paragraph|heading|bullet_list|"
         "numbered_list|blockquote|table|image|diagram), `text`, and optionally `level`, `items`, "
@@ -472,8 +516,8 @@ def _system_prompt_for_prepare_tools(format_section: str = "") -> str:
         "- Only publishable section text (academic paragraphs, lists, citations, images). No meta or instructions.\n"
         "- Leave message content empty or null; use tool_calls only.\n"
         "- Do not repeat the section title in blocks.\n"
-        "- Do not invent citable data or fake DOIs.\n"
-        "- Maximum 12 tool calls total.\n"
+        "- Do not invent citable data or fake DOIs. Only cite papers found via search_scholar.\n"
+        "- Maximum 18 tool calls total (search_scholar + add_citation pairs count toward this limit).\n"
         "- LENGTH: each body section (not cover) needs at least 4 substantive paragraphs "
         "or equivalent in lists/citations; develop academically, not one-line summaries.\n"
         "- ABSOLUTE BAN: NEVER write diagram source code (Mermaid, GraphViz, PlantUML, ASCII art) "
@@ -932,6 +976,95 @@ def _run_streaming_prepare_fallback(*, job_id, project: Project, cfg, reasoning_
 
 
 # ---------------------------------------------------------------------------
+# Citation pruning — remove saved_citations not actually cited in text
+# ---------------------------------------------------------------------------
+
+
+def _extract_citation_key(authors: str, year: str) -> str | None:
+    """Extract 'FirstAuthorLastName, YEAR' key from APA authors string."""
+    if not authors or not year:
+        return None
+    # APA authors: "Smith, J. A., & Jones, B." → first last name is "Smith"
+    first = authors.split(",")[0].strip()
+    if not first:
+        return None
+    # Remove initials noise: keep only alphabetic + spaces
+    last_name = first.split()[-1] if " " in first else first
+    last_name = "".join(c for c in last_name if c.isalpha() or c in "-'")
+    if len(last_name) < 2:
+        return None
+    return f"{last_name.lower()}_{year.strip()}"
+
+
+def _section_bodies_text(project: Project) -> str:
+    """Return all section bodies concatenated as lowercase text for citation lookup."""
+    from .models import ProjectSection
+
+    bodies = list(
+        ProjectSection.objects.filter(project=project)
+        .order_by("position", "id")
+        .values_list("body", flat=True)
+    )
+    return " ".join(b or "" for b in bodies).lower()
+
+
+def prune_uncited_references(project: Project) -> int:
+    """Remove from saved_citations any entry not referenced in the document text.
+
+    An entry is considered "cited" if its first-author last name AND year both
+    appear within 80 characters of each other in the combined section bodies.
+    Returns the number of entries removed.
+    """
+    fresh = Project.objects.only("saved_citations").get(pk=project.pk)
+    citations: list[dict] = list(fresh.saved_citations) if isinstance(fresh.saved_citations, list) else []
+    if not citations:
+        return 0
+
+    full_text = _section_bodies_text(project)
+    if not full_text.strip():
+        return 0
+
+    kept: list[dict] = []
+    removed = 0
+
+    for c in citations:
+        if not isinstance(c, dict):
+            continue
+        authors = str(c.get("authors") or "")
+        year = str(c.get("year") or "")
+        key = _extract_citation_key(authors, year)
+
+        if key is None:
+            # Can't verify → keep it to be safe
+            kept.append(c)
+            continue
+
+        last_name, yr = key.rsplit("_", 1)
+        # Search for last_name and year within 80-char window
+        cited = False
+        idx = 0
+        while True:
+            pos = full_text.find(last_name, idx)
+            if pos == -1:
+                break
+            window = full_text[max(0, pos - 10): pos + 90]
+            if yr in window:
+                cited = True
+                break
+            idx = pos + 1
+
+        if cited:
+            kept.append(c)
+        else:
+            removed += 1
+
+    if removed > 0:
+        Project.objects.filter(pk=project.pk).update(saved_citations=kept)
+
+    return removed
+
+
+# ---------------------------------------------------------------------------
 # Multi-turn tool loop
 # ---------------------------------------------------------------------------
 
@@ -947,7 +1080,7 @@ def _run_tool_calling_loop(
     max_iterations: int = 12,
 ) -> bool:
     """Multi-turn tool loop. Returns True if set_document_sections was applied."""
-    from .prepare_tools import add_citation, create_diagram, find_web_image
+    from .prepare_tools import add_citation, create_diagram, find_web_image, search_scholar
 
     extensive = reasoning_effort in ("high", "xhigh")
     active_tools = tools if tools is not None else prepare_tools_for_project(project.template, extensive=extensive)
@@ -966,7 +1099,7 @@ def _run_tool_calling_loop(
         {"role": "user", "content": _user_prompt_for_prepare_tools(project, ordered_sections)},
     ]
 
-    max_iter = max(1, min(int(max_iterations), 12))
+    max_iter = max(1, min(int(max_iterations), 20))
     tool_ok = False
 
     for iteration in range(max_iter):
@@ -1031,6 +1164,15 @@ def _run_tool_calling_loop(
                 if ok:
                     _set_job_state(job_id=job_id, message="Cover page updated")
 
+            elif fn_name == "search_scholar":
+                if "search_scholar" not in allowed_tool_names:
+                    result = {"skipped": True, "reason": "fast_prepare"}
+                else:
+                    q = str(args.get("query") or "")[:300]
+                    lim = int(args.get("limit") or 6)
+                    _set_job_state(job_id=job_id, message=f"Searching academic references: {q[:60]}")
+                    result = search_scholar(query=q, limit=lim)
+
             elif fn_name == "find_web_image":
                 if "find_web_image" not in allowed_tool_names:
                     result = {"skipped": True, "reason": "fast_prepare"}
@@ -1071,6 +1213,11 @@ def _run_tool_calling_loop(
         messages.extend(tool_results)
 
         if tool_ok:
+            # Prune saved_citations that were not actually cited in the text.
+            try:
+                prune_uncited_references(project)
+            except Exception:
+                pass  # non-critical: never fail the job over pruning errors
             break
 
         progress_pct = min(93, 68 + iteration * 3)
@@ -1244,7 +1391,7 @@ def _generate_prepare_draft(
             ordered_sections=ordered_sections,
             reasoning_effort=reasoning_effort,
             tools=prepare_tools_for_project(project.template, extensive=True),
-            max_iterations=5,
+            max_iterations=10,
         )
     except AIProviderError:
         tool_ok = False

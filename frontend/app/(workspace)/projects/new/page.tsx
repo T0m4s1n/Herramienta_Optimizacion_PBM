@@ -256,7 +256,7 @@ export default function NewProjectPage() {
   if (isCreating) {
     return (
       <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-white p-6">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,#42b88314,transparent_55%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,#185abd14,transparent_55%)]" />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_70%,#185abd10,transparent_55%)]" />
         <motion.div
           initial={{ opacity: 0, y: 12 }}
@@ -370,7 +370,7 @@ export default function NewProjectPage() {
                     )}
                   </AnimatePresence>
                   <motion.span
-                    className="pointer-events-none absolute bottom-[-2px] left-0 h-0.5 rounded-full bg-gradient-to-r from-primary to-emerald-400"
+                    className="pointer-events-none absolute bottom-[-2px] left-0 h-0.5 rounded-full bg-gradient-to-r from-primary to-blue-500"
                     initial={false}
                     animate={{
                       width: nameFocused || nameValue ? '100%' : '0%',

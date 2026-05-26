@@ -461,7 +461,7 @@ export default function RequisitosProyectoPage() {
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <div className="absolute right-[-140px] top-[-110px] h-[460px] w-[460px] rounded-full bg-sky-200/20 blur-3xl" />
         <div className="absolute left-[-180px] top-[24%] h-[460px] w-[460px] rounded-full bg-slate-200/35 blur-3xl" />
-        <div className="absolute bottom-[-180px] left-[22%] h-[520px] w-[520px] rounded-full bg-emerald-100/30 blur-3xl" />
+        <div className="absolute bottom-[-180px] left-[22%] h-[520px] w-[520px] rounded-full bg-blue-100/30 blur-3xl" />
         <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(255,255,255,0.45),rgba(255,255,255,0.12)_38%,rgba(255,255,255,0.35))]" />
         <div className="absolute right-[18%] top-[18%] h-44 w-44 rounded-full bg-white/35 blur-2xl" />
       </div>
@@ -595,7 +595,7 @@ export default function RequisitosProyectoPage() {
                 </label>
               </div>
               {txtImportNotice && (
-                <p className="mt-2 text-xs font-medium text-emerald-700">{txtImportNotice}</p>
+                <p className="mt-2 text-xs font-medium text-blue-700">{txtImportNotice}</p>
               )}
             </div>
 

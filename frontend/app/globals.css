@@ -1,28 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc; /* Lighter base for light mode */
-  --vue-dark: #2c3e50;
-  --vue-green: #42b883;
+  --background: #f8fafc;
+  --vue-dark: #1e3a5f;
+  /* Wordy brand blue — single accent across the app */
+  --wordy-blue: #185abd;
+  --wordy-blue-hover: #124a9c;
+  --wordy-blue-light: #e8f1fc;
+  --wordy-blue-muted: #dce8f7;
+  --wordy-blue-ring: #b8d4f5;
+  /* Legacy alias (was Vue green); keep for GranularBackground / old refs */
+  --vue-green: var(--wordy-blue);
   --foreground: #0f172a;
-  --primary: #42b883;
+  --primary: var(--wordy-blue);
   --primary-foreground: #ffffff;
   --muted: #f1f5f9;
   --muted-foreground: #64748b;
-  --accent: #42b883;
+  --accent: var(--wordy-blue);
   --accent-foreground: #ffffff;
   --card: #ffffff;
   --card-foreground: #0f172a;
   --border: #e2e8f0;
 
-  /* Canvas Background Patterns (Vue/Deluge Themed) */
-  --deluge-100: #e6f7ef;
-  --deluge-150: #d1f0e1;
-  --deluge-200: #c1ebd9;
-  --deluge-300: #85d7b5;
-  --deluge-500: #42b883;
-  --deluge-700: #35495e;
-  --deluge-900: #2c3e50;
+  /* Decorative palette (blue tints, replaces green deluge) */
+  --deluge-100: #e8f1fc;
+  --deluge-150: #dce8f7;
+  --deluge-200: #c5daf7;
+  --deluge-300: #7eb3e8;
+  --deluge-500: #185abd;
+  --deluge-700: #124a9c;
+  --deluge-900: #0f2d52;
 }
 
 @theme inline {
@@ -105,9 +112,29 @@ body {
   transition: background-size 180ms ease, background-position 180ms ease;
 }
 
+/* ── Chat streaming cursor ── */
+@keyframes chat-cursor-blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0; }
+}
+
+.chat-assistant-markdown.streaming > p:last-child::after,
+.chat-assistant-markdown.streaming > h1:last-child::after,
+.chat-assistant-markdown.streaming > h2:last-child::after,
+.chat-assistant-markdown.streaming > h3:last-child::after,
+.chat-assistant-markdown.streaming > blockquote:last-child p:last-child::after,
+.chat-assistant-markdown.streaming > ul:last-child > li:last-child::after,
+.chat-assistant-markdown.streaming > ol:last-child > li:last-child::after {
+  content: '▋';
+  display: inline;
+  margin-left: 1px;
+  color: #ABABAB;
+  animation: chat-cursor-blink 0.85s ease-in-out infinite;
+}
+
 .editor-navbar {
   --nav-radius: 18px;
-  --nav-primary: #406ff3;
+  --nav-primary: var(--wordy-blue);
   --nav-text: #64748b;
   position: relative;
   overflow: visible;
@@ -169,7 +196,7 @@ body {
   font-weight: 700;
   white-space: nowrap;
   box-shadow:
-    0 6px 20px rgba(64, 111, 243, 0.1),
+    0 6px 20px rgba(24, 90, 189, 0.12),
     0 0 0 1px rgba(148, 163, 184, 0.12);
   transform: translateX(-10px);
   transition:
@@ -179,7 +206,7 @@ body {
 
 .editor-navbar__link:hover,
 .editor-navbar__link:focus-visible {
-  color: #4569d6;
+  color: var(--wordy-blue-hover);
 }
 
 .editor-navbar__link.is-selected {
@@ -205,9 +232,9 @@ body {
   width: 52px;
   height: 36px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #4c74ef 0%, #3f6ce9 100%);
+  background: linear-gradient(135deg, #1a66c4 0%, #185abd 100%);
   box-shadow:
-    0 8px 16px rgba(64, 111, 243, 0.3),
+    0 8px 16px rgba(24, 90, 189, 0.32),
     0 0 0 1px rgba(255, 255, 255, 0.22) inset;
   z-index: 1;
   pointer-events: none;
@@ -227,7 +254,7 @@ body {
 .editor-navbar:has(.editor-navbar__link:hover) .editor-navbar__gooey,
 .editor-navbar:has(.editor-navbar__link:focus-visible) .editor-navbar__gooey {
   box-shadow:
-    0 14px 28px rgba(64, 111, 243, 0.42),
+    0 14px 28px rgba(24, 90, 189, 0.42),
     0 0 0 1px rgba(255, 255, 255, 0.28) inset;
 }
 
@@ -253,7 +280,7 @@ body {
   height: 32px;
   border-radius: 10px;
   box-shadow:
-    0 6px 14px rgba(64, 111, 243, 0.28),
+    0 6px 14px rgba(24, 90, 189, 0.28),
     0 0 0 1px rgba(255, 255, 255, 0.22) inset;
 }
 
@@ -412,14 +439,30 @@ body {
   user-select: none;
 }
 
-/* Resaltado de coincidencias del panel buscar/reemplazar. */
+/* Resaltado de coincidencias del panel buscar/reemplazar.
+   Dos implementaciones en paralelo:
+   1. CSS Custom Highlight API (Chrome 105+, Firefox 117+, Safari 17.2+) — sin mutaciones DOM.
+   2. <mark> fallback para navegadores sin soporte. */
+
+/* CSS Custom Highlight API */
+::highlight(wordy-find-hit) {
+  background-color: rgba(250, 204, 21, 0.45);
+}
+::highlight(wordy-find-active) {
+  background-color: rgba(251, 146, 60, 0.7);
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-decoration-color: #ea580c;
+  text-decoration-thickness: 2px;
+}
+
+/* DOM fallback (<mark>) */
 mark.wordy-find-hit {
   background-color: rgba(250, 204, 21, 0.35);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
 }
-
 mark.wordy-find-active {
   background-color: rgba(251, 146, 60, 0.55);
   color: inherit;

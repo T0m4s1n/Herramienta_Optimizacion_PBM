@@ -2,6 +2,7 @@ import { getPbmApiBaseUrl } from '@/lib/pbmApi'
 
 import {
   ASSET_RAW_PATH_RE,
+  mediaKeyForAssetUrl,
   normalizeAssetProxyUrl,
   normalizeMarkdownAssetUrls,
 } from '@/lib/editor/assetProxyUrl'
@@ -10,15 +11,12 @@ import { sanitizeMediaMap } from '@/lib/editor/superdocImageMedia'
 
 const MARKDOWN_IMAGE_RE = /!\[[^\]]*\]\(([^)]+)\)/g
 
-export { normalizeMarkdownAssetUrls, normalizeAssetProxyUrl, isProjectAssetProxyUrl } from '@/lib/editor/assetProxyUrl'
-
-export function mediaKeyForAssetUrl(url: string): string {
-  const match = url.match(
-    /\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/raw/i
-  )
-  const assetId = match?.[1] ?? `img${Math.random().toString(36).slice(2, 9)}`
-  return `word/media/asset_${assetId.replace(/-/g, '')}.png`
-}
+export {
+  normalizeMarkdownAssetUrls,
+  normalizeAssetProxyUrl,
+  isProjectAssetProxyUrl,
+  mediaKeyForAssetUrl,
+} from '@/lib/editor/assetProxyUrl'
 
 /**
  * Builds `word/media/...` → proxy URL map from section markdown (prepare / AI chat).

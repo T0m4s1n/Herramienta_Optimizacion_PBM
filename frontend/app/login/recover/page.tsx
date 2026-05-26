@@ -71,8 +71,8 @@ export default function RecoverAccountPage() {
         </div>
 
         {remainingCodes !== null ? (
-          <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-center">
-            <p className="font-semibold text-emerald-800">Acceso restaurado</p>
+          <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-4 text-center">
+            <p className="font-semibold text-blue-800">Acceso restaurado</p>
             <p className="text-sm text-slate-600">
               Te quedan <span className="font-semibold text-slate-900">{remainingCodes}</span> códigos de
               respaldo. Considera regenerarlos desde ajustes de seguridad.

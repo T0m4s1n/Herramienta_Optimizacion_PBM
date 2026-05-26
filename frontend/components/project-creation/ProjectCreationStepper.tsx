@@ -45,7 +45,7 @@ export function ProjectCreationStepper({
             <span
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1',
-                done && 'bg-emerald-100 text-emerald-800',
+                done && 'bg-blue-100 text-blue-800',
                 active && 'bg-primary text-white',
                 !done && !active && 'bg-white/80 text-[#605E5C] ring-1 ring-[#E1DFDD]'
               )}

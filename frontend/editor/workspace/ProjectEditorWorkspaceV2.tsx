@@ -8,11 +8,11 @@ import { Loader2 } from 'lucide-react'
 import { DocumentAnalysisPanel } from '@/components/ai/DocumentAnalysisPanel'
 import { EditorAIChatPanel } from '@/components/ai/EditorAIChatPanel'
 import { EditorDocumentCanvas } from '@/components/editor/EditorDocumentCanvas'
+import { EditorDocumentLoader } from '@/components/editor/EditorDocumentLoader'
 import { EditorReferencesPanel, normalizeCitationsLoaded } from '@/components/editor/EditorReferencesPanel'
 import { EditorChangeHistoryPanel } from '@/components/editor/EditorChangeHistoryPanel'
 import { EditorSidePanelAnimate } from '@/components/editor/EditorSidePanelAnimate'
 import { EditorSearchPanel } from '@/components/editor/EditorSearchPanel'
-import { EditorSectionsPanel } from '@/components/editor/EditorSectionsPanel'
 import { EditorStatusBar } from '@/components/editor/EditorStatusBar'
 import { EditorSelectionAIToolbar } from '@/components/editor/EditorSelectionAIToolbar'
 import { EditorSuperDocKeyboardShortcuts } from '@/components/editor/EditorSuperDocKeyboardShortcuts'
@@ -42,8 +42,16 @@ import {
   estimateDocumentReadinessFromStats,
 } from '@/lib/editor/documentSectionReadiness'
 import {
+  buildMediaUrlLookup,
+  enrichMediaMapForEditor,
+  reconstructAssetUrlFromKey,
+  resolveMarkdownImageToMediaKey,
+  withInlineAssetRaw,
+} from '@/lib/editor/assetProxyUrl'
+import {
   extractWordyMedia,
   patchDomImageSources,
+  prepareEditorMediaForDisplay,
   preparePmJsonForSuperDoc,
   readSuperdocMedia,
   sanitizeMediaMap,
@@ -117,8 +125,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const [searchReplaceOpen, setSearchReplaceOpen] = useState(false)
   const sidePanelOpen =
     editorViewportWide &&
-    (sidebarTab === 'sections' ||
-      sidebarTab === 'analysis' ||
+    (sidebarTab === 'analysis' ||
       sidebarTab === 'references' ||
       sidebarTab === 'search' ||
       sidebarTab === 'history')
@@ -184,7 +191,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     sections,
   })
 
-  const { sectionContentStats, scheduleSectionStatsRefresh, refreshSectionStats } =
+  const { scheduleSectionStatsRefresh, refreshSectionStats } =
     useSectionContentStats({
     superRef,
     sections,
@@ -446,7 +453,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           const updated = await updateProject(projectId, patch)
           if (updated) {
             setSections(updated.sections ?? nextSections)
-            setEditorDocumentPm((updated.editorDocumentPm as Record<string, unknown>) ?? json)
+            // Do NOT call setEditorDocumentPm here: the editor is the live source
+            // of truth while mounted; updating editorDocumentPm cascades into
+            // superdocJsonOverride which causes SuperDoc to reload the document.
             setSaveState('saved')
             pushAutosaveHistory()
             window.setTimeout(() => setSaveState('idle'), 1200)
@@ -494,66 +503,11 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     [projectId]
   )
 
-  const handleReorderSections = useCallback(
-    (ordered: ProjectSection[]) => {
-      pushHistory('Reordenaste los apartados del documento')
-      void persistSectionsOrder(ordered)
-    },
-    [persistSectionsOrder, pushHistory]
-  )
 
-  const handleAddSection = useCallback(
-    (afterId: string | null) => {
-      const newSection: ProjectSection = {
-        id: crypto.randomUUID(),
-        title: 'Nuevo apartado',
-        body: '',
-      }
-      let next: ProjectSection[]
-      if (!afterId) {
-        next = [...sections, newSection]
-      } else {
-        const idx = sections.findIndex((s) => s.id === afterId)
-        next = [...sections]
-        next.splice(idx < 0 ? next.length : idx + 1, 0, newSection)
-      }
-      pushHistory(`Añadiste el apartado «${newSection.title}»`)
-      void persistSectionsOrder(next)
-    },
-    [sections, persistSectionsOrder, pushHistory]
-  )
-
-  const handleDeleteSection = useCallback(
-    (id: string) => {
-      if (sections.length <= 1) return
-      const title = sections.find((s) => s.id === id)?.title ?? 'Apartado'
-      pushHistory(`Eliminaste el apartado «${title}»`)
-      void persistSectionsOrder(sections.filter((s) => s.id !== id))
-    },
-    [sections, persistSectionsOrder, pushHistory]
-  )
-
-  const handleRegenerateSection = useCallback(
-    (id: string) => {
-      const title = sections.find((s) => s.id === id)?.title ?? 'este apartado'
-      setChatDraft(`Regenera el apartado «${title}» con el tono del documento.`)
-      setSidebarTab('ai')
-      setMobileSidebar(true)
-    },
-    [sections]
-  )
-
+  // TEMP: style re-application disabled while investigating canvas rendering issue.
+  // Re-enable by restoring reapplyEditorDocumentStyles call below.
   const applyPageNumberOverlay = useCallback(() => {
-    const inst = superRef.current?.getInstance()
-    reapplyEditorDocumentStyles(inst ?? null, {
-      templateId: template,
-      sections,
-      editorStyleProfile,
-      documentFormat: documentFormatRef.current,
-      documentFormatOverrides: documentFormatOverridesRef.current,
-      pageNumbers: pageNumbersConfig,
-      paperSize,
-    })
+    void template; void sections; void editorStyleProfile; void pageNumbersConfig; void paperSize
   }, [template, sections, editorStyleProfile, pageNumbersConfig, paperSize])
 
   const docAnalysis = useProjectDocumentAnalysis({ projectId, sections, activeSectionId })
@@ -776,15 +730,25 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
   const patchDomImagesFromStore = useCallback(() => {
     const inst = superRef.current?.getInstance()
-    const media = readSuperdocMedia(inst)
-    if (Object.keys(media).length === 0) return
-    const el = (inst as { element?: HTMLElement | null } | null)?.element ?? null
-    patchDomImageSources(el, media)
+    const base = readSuperdocMedia(inst)
+
+    // Augment with reconstructed URLs for any asset_ src values not yet in the map.
     const shell = document.querySelector('.editor-superdoc-shell')
-    if (shell instanceof HTMLElement) {
-      patchDomImageSources(shell, media)
-    }
-  }, [])
+    const augmented = { ...base }
+    const root = shell instanceof HTMLElement ? shell : document.body
+    root.querySelectorAll<HTMLImageElement>('img[src]').forEach((img) => {
+      const src = img.getAttribute('src') ?? ''
+      if (!src.startsWith('word/media/asset_')) return
+      if (augmented[src]?.startsWith('http')) return
+      const url = reconstructAssetUrlFromKey(src, projectId)
+      if (url) augmented[src] = withInlineAssetRaw(url)
+    })
+
+    if (Object.keys(augmented).length === 0) return
+    const el = (inst as { element?: HTMLElement | null } | null)?.element ?? null
+    patchDomImageSources(el, augmented)
+    if (shell instanceof HTMLElement) patchDomImageSources(shell, augmented)
+  }, [projectId])
 
   const handleImageUpload = useMemo(() => {
     const base = createSuperdocImageUploadHandler(projectId, (err) => {
@@ -798,10 +762,12 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       const url = await base(file)
       const key = mediaKeyForAssetUrl(url)
       const inst = superRef.current?.getInstance()
-      const merged = sanitizeMediaMap({
-        ...readSuperdocMedia(inst),
-        [key]: url,
-      })
+      const merged = enrichMediaMapForEditor(
+        sanitizeMediaMap({
+          ...readSuperdocMedia(inst),
+          [key]: withInlineAssetRaw(url),
+        })
+      )
       seedMediaOnEditor(inst?.activeEditor ?? null, merged)
       scheduleMediaHydration(inst, merged, [0, 80, 250, 600])
       return key
@@ -928,26 +894,38 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const persistedMedia = useMemo(() => {
     const fromPm = sanitizeMediaMap(extractWordyMedia(editorDocumentPm))
     const fromMarkdown = buildMediaMapFromSectionBodies(sections)
-    return { ...fromMarkdown, ...fromPm }
-  }, [editorDocumentPm, sections])
+    const combined = { ...fromMarkdown, ...fromPm }
+
+    // Reconstruct URLs for asset_ keys that have no valid HTTP mapping.
+    // This fixes images uploaded with old code (before the mediaKeyForAssetUrl fix)
+    // whose _wordyMedia entry was a key-to-key mapping instead of key-to-URL.
+    for (const key of Object.keys(combined)) {
+      if (!key.startsWith('word/media/asset_')) continue
+      const v = combined[key]
+      if (v && (v.startsWith('http://') || v.startsWith('https://'))) continue
+      const reconstructed = reconstructAssetUrlFromKey(key, projectId)
+      if (reconstructed) combined[key] = withInlineAssetRaw(reconstructed)
+    }
+
+    return combined
+  }, [editorDocumentPm, sections, projectId])
+
+  /** CORS-safe `?inline=1` URLs for SuperDoc display (not persisted to API). */
+  const editorMedia = useMemo(
+    () => enrichMediaMapForEditor(persistedMedia),
+    [persistedMedia]
+  )
 
   const editorBootstrap = useMemo(() => {
     const raw = resolveEditorBootstrap(sections, editorDocumentPm)
-    // En la ruta markdown, los cuerpos de sección pueden contener URLs HTTP directas
-    // (p.ej. http://backend/api/projects/.../assets/.../raw) de imágenes/diagramas generados
-    // por IA. SuperDoc hace un HEAD CORS a esas URLs; si el 302 a R2 no tiene CORS,
-    // la imagen no se registra. Normalizamos las URLs a claves word/media/... y
-    // resolvemos vía el media store (mismo mecanismo que la ruta JSON).
+    // Markdown may contain proxy URLs or `word/media/...` keys; normalize to keys + media store.
     if (raw.kind !== 'markdown') return raw
-    const urlToKey: Record<string, string> = {}
-    for (const [key, url] of Object.entries(persistedMedia)) {
-      if (key.startsWith('word/media/') && url) urlToKey[url] = key
-    }
-    if (Object.keys(urlToKey).length === 0) return raw
+    const lookup = buildMediaUrlLookup(persistedMedia)
+    if (lookup.size === 0 && !raw.markdown.includes('word/media/')) return raw
     const normalizedMarkdown = raw.markdown.replace(
       /!\[([^\]]*)\]\(([^)]+)\)/g,
       (match, alt: string, url: string) => {
-        const key = urlToKey[url.trim()]
+        const key = resolveMarkdownImageToMediaKey(url, persistedMedia, lookup)
         return key ? `![${alt}](${key})` : match
       }
     )
@@ -956,8 +934,13 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
   const superdocJsonOverride = useMemo(() => {
     if (editorBootstrap.kind !== 'json') return null
-    return preparePmJsonForSuperDoc(editorBootstrap.json, persistedMedia)
-  }, [editorBootstrap, persistedMedia])
+    return preparePmJsonForSuperDoc(editorBootstrap.json, editorMedia)
+    // Only recompute on a new editor session (editorSessionKey bump).
+    // Reacting to editorBootstrap/editorMedia changes mid-session cascades
+    // into SuperDoc receiving a new jsonOverride prop, which reloads the
+    // entire document and crashes the editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorSessionKey])
 
   useEffect(() => {
     if (project !== 'ready') return
@@ -974,6 +957,14 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     editorBootstrap.kind === 'json' ||
     editorBootstrap.markdown.trim().length > 0 ||
     !sectionsHaveSubstantiveBody(sections)
+
+  const showEditorLoadingOverlay = !editorVisualReady
+  const editorLoaderMessage = canMountEditor
+    ? 'Preparando documento…'
+    : 'Cargando contenido del documento…'
+  const editorLoaderDetail = canMountEditor
+    ? 'Aplicando formato e imágenes del proyecto'
+    : 'Obteniendo apartados y estilos guardados'
 
   const handleNavTab = useCallback(
     (tab: SidebarTab) => {
@@ -1190,6 +1181,22 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         }}
       />
       <motion.div className="grid-paper-bg flex h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none font-poppins text-[#323130]">
+      <AnimatePresence>
+        {showEditorLoadingOverlay && (
+          <EditorDocumentLoader
+            key="editor-workspace-loader"
+            message={editorLoaderMessage}
+            detail={editorLoaderDetail}
+          />
+        )}
+      </AnimatePresence>
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col overflow-hidden',
+          showEditorLoadingOverlay && 'pointer-events-none select-none'
+        )}
+        aria-hidden={showEditorLoadingOverlay}
+      >
       <div className="editor-workspace-chrome sticky top-0 z-[45] shrink-0 overflow-visible border-b border-[#E5E7EB] bg-white shadow-[0_1px_0_rgba(15,23,42,0.06)]">
         <EditorWorkspaceHeader
           embeddedInChrome
@@ -1335,18 +1342,6 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
               editorViewportWide && 'md:w-[340px] md:shrink-0'
             )}
           >
-            {sidebarTab === 'sections' && (
-              <EditorSectionsPanel
-                sections={sections}
-                sectionContentStats={sectionContentStats}
-                activeSectionId={activeSectionId}
-                onSelectSection={selectSection}
-                onReorderSections={handleReorderSections}
-                onAddSection={handleAddSection}
-                onDeleteSection={handleDeleteSection}
-                onRegenerateSection={handleRegenerateSection}
-              />
-            )}
             {sidebarTab === 'ai' && !editorViewportWide && (
               <EditorAIChatPanel
                 sections={sections}
@@ -1474,6 +1469,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           )}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <EditorDocumentCanvas wideViewport={editorViewportWide} paperSize={paperSize}>
+              <div className="relative min-h-0 w-full flex-1">
               <div
                 className="min-h-0 w-full origin-top"
                 style={{
@@ -1487,10 +1483,10 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 editorKey={editorSessionKey}
                 className={cn(
                   'editor-superdoc-shell min-h-0 w-full transition-none',
-                  !editorVisualReady && 'invisible pointer-events-none'
+                  !editorVisualReady && 'invisible pointer-events-none absolute inset-0 h-0 overflow-hidden'
                 )}
                 handleImageUpload={handleImageUpload}
-                initialMedia={persistedMedia}
+                initialMedia={editorMedia}
                 {...(editorBootstrap.kind === 'json' && superdocJsonOverride
                   ? { jsonOverride: superdocJsonOverride }
                   : editorBootstrap.kind === 'markdown'
@@ -1500,43 +1496,38 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 hideToolbar
                 onReady={(inst) => {
                   superDocUiBridgeRef.current?.(inst)
-                  scheduleMediaHydration(inst, persistedMedia, [0, 80, 200, 500])
-                  tagSectionHeadingsInEditor(sections)
-                  enableSuperdocNativeSelection()
-                  reapplyEditorDocumentStyles(inst, {
-                    templateId: template,
-                    sections,
-                    editorStyleProfile,
-                    documentFormat,
-                    documentFormatOverrides,
-                    pageNumbers: pageNumbersConfig,
-                    paperSize,
-                  })
-                  templateStylesAppliedRef.current = true
-                  applyPageNumberOverlay()
-                  scheduleMediaHydration(inst, persistedMedia, [400, 1000])
-                  window.requestAnimationFrame(() => {
+                  void (async () => {
+                    await prepareEditorMediaForDisplay(inst, editorMedia)
+                    tagSectionHeadingsInEditor(sections)
+                    enableSuperdocNativeSelection()
+                    // TEMP: disabled — reapplyEditorDocumentStyles + applyPageNumberOverlay
+                    templateStylesAppliedRef.current = true
+                    patchDomImagesFromStore()
+                    scheduleMediaHydration(inst, editorMedia, [120, 400, 900])
                     window.requestAnimationFrame(() => {
-                      setEditorVisualReady(true)
+                      window.requestAnimationFrame(() => {
+                        setEditorVisualReady(true)
+                      })
                     })
-                  })
-                  window.setTimeout(() => {
-                    const pending = pendingImageInsertsRef.current
-                    if (pending.length > 0) {
-                      pendingImageInsertsRef.current = []
-                      void applyPendingImageInserts(pending, sections)
-                    }
-                    allowAutosaveRef.current = true
-                    refreshPageInfo()
-                    void refreshSectionStats()
-                  }, 300)
-                  window.setTimeout(() => {
-                    refreshPageInfo()
-                    void refreshSectionStats()
-                  }, 400)
-                  window.setTimeout(() => applyPageNumberOverlay(), 600)
-                  window.setTimeout(() => applyPageNumberOverlay(), 1500)
-                  window.setTimeout(() => applyPageNumberOverlay(), 3000)
+                    window.setTimeout(() => {
+                      const pending = pendingImageInsertsRef.current
+                      if (pending.length > 0) {
+                        pendingImageInsertsRef.current = []
+                        void applyPendingImageInserts(pending, sections)
+                      }
+                      allowAutosaveRef.current = true
+                      refreshPageInfo()
+                      void refreshSectionStats()
+                      patchDomImagesFromStore()
+                    }, 300)
+                    window.setTimeout(() => {
+                      refreshPageInfo()
+                      void refreshSectionStats()
+                    }, 400)
+                    window.setTimeout(() => applyPageNumberOverlay(), 600)
+                    window.setTimeout(() => applyPageNumberOverlay(), 1500)
+                    window.setTimeout(() => applyPageNumberOverlay(), 3000)
+                  })()
                 }}
                 onEditorUpdate={() => {
                   scheduleSave()
@@ -1551,11 +1542,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                 }}
               />
             ) : (
-              <div className="flex min-h-[min(60vh,720px)] flex-1 items-center justify-center p-6 text-sm text-slate-500">
-                <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#185ABD]" aria-hidden />
-                Cargando contenido del documento…
-              </div>
+              <div className="min-h-[min(60vh,720px)] flex-1" aria-hidden />
             )}
+              </div>
               </div>
             </EditorDocumentCanvas>
           </div>
@@ -1576,6 +1565,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         onToggleFit={toggleFit}
         compact={!editorViewportWide}
       />
+      </div>
     </motion.div>
       </EditorSearchCommandsProvider>
     </SuperDocUIProvider>

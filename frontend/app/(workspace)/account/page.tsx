@@ -175,7 +175,7 @@ export default function CuentaPerfilPage() {
           <div className="relative border-b border-[#D1D1D1] px-4 py-6 sm:px-0 sm:py-7">
             <div className="relative flex flex-col items-center text-center sm:flex-row sm:items-center sm:text-left sm:gap-8">
               <div className="relative shrink-0">
-                <div className="relative h-28 w-28 overflow-hidden rounded-full border-2 border-white bg-gradient-to-br from-primary to-emerald-600 shadow-lg ring-1 ring-slate-200/80 sm:h-32 sm:w-32">
+                <div className="relative h-28 w-28 overflow-hidden rounded-full border-2 border-white bg-gradient-to-br from-primary to-blue-600 shadow-lg ring-1 ring-slate-200/80 sm:h-32 sm:w-32">
                   {avatarPreview ? (
                     <img
                       src={avatarPreview}

@@ -39,7 +39,7 @@ export default function BackupCodesPanel({ codes, onConfirmed }: BackupCodesPane
         transition={{ duration: 0.35, ease: [0.25, 0.1, 0.25, 1] }}
         className="flex flex-col items-center gap-3 text-center sm:items-start sm:text-left"
       >
-        <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+        <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-blue-50 text-blue-600 ring-1 ring-blue-100">
           <CheckCircle2 className="h-6 w-6" strokeWidth={2} />
         </span>
         <div className="space-y-2">
@@ -84,7 +84,7 @@ export default function BackupCodesPanel({ codes, onConfirmed }: BackupCodesPane
           className={cn(
             'inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#D1D1D1] bg-white px-4 py-2.5 text-sm font-semibold text-[#323130] shadow-sm transition',
             'hover:border-primary/35 hover:bg-[#FAFAFA]',
-            copied && 'border-emerald-200 bg-emerald-50 text-emerald-800',
+            copied && 'border-blue-200 bg-blue-50 text-blue-800',
           )}
         >
           {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
