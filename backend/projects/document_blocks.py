@@ -143,7 +143,7 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
 
         if kind in ("image", "diagram"):
             url = str(block.get("url") or "").strip()
-            alt = str(block.get("alt") or block.get("text") or "imagen").strip()
+            alt = str(block.get("alt") or block.get("text") or "image").strip()
             caption = str(block.get("caption") or "").strip()
             if url:
                 img_md = f"![{alt}]({url})"

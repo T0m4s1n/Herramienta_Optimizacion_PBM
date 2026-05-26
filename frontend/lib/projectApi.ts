@@ -102,7 +102,7 @@ export type DocumentSelectionAssistRequest = {
   timeoutMs?: number
   /**
    * Selects the AI engine:
-   * - `'replace'` (default): chat completion, sigue instrucciones tipo "mejora esto".
+   * - `'replace'` (default): chat completion, follows instructions like "improve this".
    * - `'insert'`: FIM (Fill In the Middle), ~30–50% faster to first token. Use to
    *   complete text at a cursor (Ctrl+K with no selection), not to transform existing selection.
    */
@@ -114,7 +114,7 @@ export type DocumentSelectionAssistResult = {
   message?: AiMessageResponse
 }
 
-/** True when the server does not yet expose `POST …/ai/document-selection` (el front usa fallback a `ai/messages`). */
+/** True when the server does not yet expose `POST …/ai/document-selection` (frontend falls back to `ai/messages`). */
 export function isDocumentSelectionAssistEndpointMissing(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false
   return error.status === 404 || error.status === 405 || error.status === 501
@@ -128,7 +128,7 @@ export async function getProjectRequirements(projectId: string): Promise<Project
     )
     if (!status.hasRequirements) return null
   } catch {
-    // Si falla este pre-check, continuamos con el GET tradicional como fallback.
+    // If this pre-check fails, continue with the traditional GET as fallback.
   }
   try {
     const data = await pbmFetch<{ requirements: ProjectRequirements }>(
@@ -304,7 +304,7 @@ function buildAiMessagePayload(input: { prompt: string; selectedText?: string })
 }
 
 /**
- * Asistencia estructurada sobre texto seleccionado en el documento (mejorar, acortar, etc.).
+ * Structured assistance on selected document text (improve, shorten, etc.).
  * Dedicated route so the backend applies prompts and limits distinct from generic chat.
  */
 export async function requestDocumentSelectionAssist(
@@ -372,16 +372,16 @@ export type InlineEditStreamPayload = {
 }
 
 /**
- * Endpoint dedicado para edits inline (Mejorar / Acortar / Expandir / Corregir / Traducir / custom).
+ * Dedicated endpoint for inline edits (Improve / Shorten / Expand / Proofread / Translate / custom).
  *
- * Optimizaciones vs `requestDocumentSelectionAssist`:
- * - SSE: muestra el texto de reemplazo a medida que el modelo lo genera (~1–2s al primer token).
- * - Sin persistencia en DB (zero writes): el backend usa `chat_completion_stream` y no crea AIMessage.
+ * Optimizations vs `requestDocumentSelectionAssist`:
+ * - SSE: streams replacement text as the model generates it (~1–2s to first token).
+ * - No DB persistence (zero writes): backend uses `chat_completion_stream` and does not create AIMessage.
  * - Short, action-specific prompts → fewer input tokens, more focused output.
- * - Contextos `before`/`after` recortados a 240 chars para no saturar el modelo.
+ * - `before`/`after` context trimmed to 240 chars to avoid saturating the model.
  *
- * `handlers.onDelta(text)` recibe el acumulado completo en cada chunk (no solo el delta), para
- * so the caller can render live preview without accumulating text itself.
+ * `handlers.onDelta(text)` receives the full accumulated text on each chunk (not just the delta), so
+ * the caller can render live preview without accumulating text itself.
  */
 export async function streamInlineEdit(
   input: DocumentSelectionAssistRequest,
@@ -677,7 +677,7 @@ export async function sendAiEditMessageStream(
     prompt: string
     selectedText?: string
     timeoutMs?: number
-    /** Modo compose: omite el agente de chat y hace streaming directo de texto plano.
+    /** Compose mode: skips the chat agent and streams plain text directly.
      *  Always use from /preparando for parallel section generation. */
     compose?: boolean
   },
@@ -894,7 +894,7 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        handlers.onError?.(error instanceof Error ? error : new Error('Stream interrumpido'))
+        handlers.onError?.(error instanceof Error ? error : new Error('Stream interrupted'))
       }
     }
   }
@@ -917,9 +917,8 @@ export type ProjectAsset = {
   height: number | null
   altText: string
   createdAt: string | null
-  /** URL que el frontend inserta como `src` del `<img>`. Apunta al endpoint
-   *  `/raw` del backend, que redirige a la URL firmada fresca de R2. Nunca
-   *  expira. */
+  /** URL the frontend inserts as the `<img>` `src`. Points at the backend
+   *  `/raw` endpoint, which redirects to a fresh signed R2 URL. Never expires. */
   url: string
 }
 
@@ -944,11 +943,11 @@ async function probeImageDimensions(file: File): Promise<{ width: number; height
 }
 
 /**
- * Sube una imagen al storage del proyecto. Devuelve el asset listo para
- * insertar en el editor: `asset.url` apunta al backend (no expira).
+ * Uploads an image to project storage. Returns an asset ready to insert in the
+ * editor: `asset.url` points at the backend (does not expire).
  *
- * Lanza `ApiError` con codes: `UNAUTHORIZED`, `FILE_TOO_LARGE`,
- * `UNSUPPORTED_MEDIA`, `VALIDATION_ERROR`, `NOT_FOUND` (proyecto ajeno).
+ * Throws `ApiError` with codes: `UNAUTHORIZED`, `FILE_TOO_LARGE`,
+ * `UNSUPPORTED_MEDIA`, `VALIDATION_ERROR`, `NOT_FOUND` (foreign project).
  */
 export async function uploadProjectAsset(
   projectId: string,
@@ -960,8 +959,8 @@ export async function uploadProjectAsset(
     throw new ApiError('You must sign in to upload images.', 'UNAUTHORIZED', 401)
   }
 
-  // Detectar dimensiones en cliente — el backend las acepta como hint y las
-  // guarda en DB para que el editor pueda renderizar layouts sin "saltos".
+  // Probe dimensions on the client — backend accepts them as hints and stores
+  // them in DB so the editor can render layouts without layout jumps.
   const dimensions = await probeImageDimensions(file)
 
   const form = new FormData()

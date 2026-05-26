@@ -2,7 +2,7 @@
  * Line spacing per SuperDoc:
  * - Line Height extension: editor.commands.setLineHeight(multiplier)
  * - Document API: format.paragraph.setSpacing({ line, lineRule: 'auto' })
- *   donde line = linesToTwips(multiplier) = multiplier × 240 (OOXML w:spacing)
+ *   where line = linesToTwips(multiplier) = multiplier × 240 (OOXML w:spacing)
  *
  * @see https://docs.superdoc.dev/extensions/line-height
  * @see https://docs.superdoc.dev/document-api/reference/format/paragraph/set-spacing

@@ -17,7 +17,7 @@ function stripMarkdownish(markdownBody: string): string {
     .replace(/[#*_>|]+/g, ' ')
 }
 
-/** Conteo aproximado de palabras (ignora marcado habitual de Markdown). */
+/** Approximate word count (ignores typical Markdown markup). */
 export function countWordsApprox(markdownBody: string): number {
   const stripped = markdownBody.replace(/\s+/g, ' ').trim()
   if (!stripped) return 0

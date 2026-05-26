@@ -267,7 +267,7 @@ def render_cover_body(cover: dict[str, Any]) -> str:
     return _render_blocks(layout, merged)
 
 
-# Alias compat
+# Compatibility aliases
 def build_thesis_cover_seed(project_name: str) -> str:
     cover = build_cover_seed("thesis_ucc", project_name)
     return render_cover_body(cover)

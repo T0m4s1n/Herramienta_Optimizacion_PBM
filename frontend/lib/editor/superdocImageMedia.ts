@@ -1,19 +1,19 @@
 /**
  * Persist and rehydrate SuperDoc `editor.storage.image.media` map.
  *
- * SuperDoc guarda `src="word/media/<archivo>"` en el nodo y la URL real en
- * `storage.image.media`. Si el layout engine pinta antes de hidratar el store,
- * el navegador pide `/proyectos/<id>/word/media/...` a Next → 404.
+ * SuperDoc stores `src="word/media/<file>"` on the node and the real URL in
+ * `storage.image.media`. If the layout engine paints before the store is hydrated,
+ * the browser requests `/proyectos/<id>/word/media/...` from Next → 404.
  *
- * Estrategia:
- * 1. Al cargar, reescribir nodos `image` del PM con la URL HTTP del proxy.
- * 2. Sembrar `storage.image.media` en `onEditorCreate` (antes que `onReady`).
- * 3. Observer + parche DOM como red de seguridad.
+ * Strategy:
+ * 1. On load, rewrite PM `image` nodes with the HTTP proxy URL.
+ * 2. Seed `storage.image.media` in `onEditorCreate` (before `onReady`).
+ * 3. Observer + DOM patch as a safety net.
  */
 
 import type { Editor, SuperDoc } from 'superdoc'
 
-/** Clave reservada dentro de `editorDocumentPm` que guarda el media store. */
+/** Reserved key inside `editorDocumentPm` that stores the media map. */
 export const WORDY_MEDIA_KEY = '_wordyMedia'
 
 export type SuperdocMediaMap = Record<string, string>
@@ -42,7 +42,7 @@ type SuperDocLike = {
   documents?: Array<{ getEditor?: () => EditorWithImageStorage | null | undefined }>
 }
 
-/** Normaliza la clave `word/media/...` usada en nodos y en `_wordyMedia`. */
+/** Normalizes the `word/media/...` key used on nodes and in `_wordyMedia`. */
 export function mediaKeyFromSrc(src: string): string {
   if (!src) return src
   const match = src.match(/word\/media\/[^?#]+/)
@@ -50,8 +50,8 @@ export function mediaKeyFromSrc(src: string): string {
 }
 
 /**
- * Solo persistimos URLs HTTP(S) del proxy. Corrige valores corruptos del estilo
- * `data:image/jpeg;base64,http://127.0.0.1:8000/...` que SuperDoc a veces genera.
+ * Only HTTP(S) proxy URLs are persisted. Fixes corrupt values like
+ * `data:image/jpeg;base64,http://127.0.0.1:8000/...` that SuperDoc sometimes emits.
  */
 export function sanitizePersistedMediaUrl(value: string): string | null {
   const trimmed = value.trim()
@@ -85,7 +85,7 @@ export function resolveMediaUrl(src: string, media: SuperdocMediaMap): string | 
   return sanitizePersistedMediaUrl(src)
 }
 
-/** Extrae y sanitiza el mapa persistido del JSON del proyecto. */
+/** Extracts and sanitizes the persisted map from the project JSON. */
 export function extractWordyMedia(pm: Record<string, unknown> | null | undefined): SuperdocMediaMap {
   if (!pm || typeof pm !== 'object') return {}
   const raw = pm[WORDY_MEDIA_KEY]
@@ -100,14 +100,14 @@ export function extractWordyMedia(pm: Record<string, unknown> | null | undefined
   return out
 }
 
-/** Quita metadatos Wordy antes de pasar el PM a SuperDoc (`jsonOverride`). */
+/** Strips Wordy metadata before passing PM to SuperDoc (`jsonOverride`). */
 export function stripWordyMediaFromPm(pm: Record<string, unknown>): Record<string, unknown> {
   if (!Object.prototype.hasOwnProperty.call(pm, WORDY_MEDIA_KEY)) return pm
   const { [WORDY_MEDIA_KEY]: _removed, ...rest } = pm
   return rest
 }
 
-/** Compara URLs del proxy ignorando query (`?inline=1`, etc.). */
+/** Compares proxy URLs ignoring query (`?inline=1`, etc.). */
 function urlsMatchForMedia(a: string, b: string): boolean {
   if (a === b) return true
   try {
@@ -119,7 +119,7 @@ function urlsMatchForMedia(a: string, b: string): boolean {
   }
 }
 
-/** Devuelve la clave `word/media/...` si `src` es una URL HTTP guardada en el mapa. */
+/** Returns the `word/media/...` key if `src` is an HTTP URL stored in the map. */
 export function findMediaKeyForImageSrc(src: string, media: SuperdocMediaMap): string | null {
   const trimmed = src.trim()
   if (!trimmed) return null
@@ -141,7 +141,7 @@ export function findMediaKeyForImageSrc(src: string, media: SuperdocMediaMap): s
 }
 
 /**
- * SuperDoc hace `fetch(HEAD)` con CORS si `attrs.src` es `http(s)://` al registrar
+ * SuperDoc runs `fetch(HEAD)` with CORS if `attrs.src` is `http(s)://` when registering
  * images (`needsImageRegistration` ignores `word/media/...`). We keep the
  * native node format and resolve the real URL via `storage.image.media`.
  */
@@ -168,8 +168,8 @@ function normalizeImageNodesInPm(node: unknown, media: SuperdocMediaMap): unknow
 }
 
 /**
- * PM listo para `jsonOverride`: sin `_wordyMedia` y nodos imagen en
- * `word/media/...` (no URLs HTTP en `src`, que disparan CORS en SuperDoc).
+ * PM ready for `jsonOverride`: without `_wordyMedia` and image nodes using
+ * `word/media/...` (no HTTP URLs in `src`, which trigger CORS in SuperDoc).
  */
 export function preparePmJsonForSuperDoc(
   pm: Record<string, unknown>,
@@ -310,7 +310,7 @@ export function scheduleMediaHydration(
   }
 }
 
-/** Observa el DOM del editor y corrige `src` en cuanto aparecen nodos imagen. */
+/** Watches the editor DOM and fixes `src` as soon as image nodes appear. */
 export function startImageSrcObserver(
   root: HTMLElement,
   getMedia: () => SuperdocMediaMap

@@ -402,7 +402,7 @@ def _append_image_markdown_to_section(
     alt: str,
     caption: str = "",
 ) -> str:
-    alt_clean = (alt or "imagen").strip()[:300]
+    alt_clean = (alt or "image").strip()[:300]
     img_md = f"![{alt_clean}]({url})"
     cap = (caption or "").strip()
     block = f"{img_md}\n\n*{cap}*" if cap else img_md
@@ -414,7 +414,7 @@ def _find_web_image(project: Project, args: dict) -> tuple[str, str, dict]:
     from .prepare_tools import find_web_image
 
     query = (args.get("query") or "").strip()
-    alt = (args.get("alt") or "imagen").strip()
+    alt = (args.get("alt") or "image").strip()
     if not query:
         return "Image search requires a query.", "No changes", {}
 
@@ -454,7 +454,7 @@ def _create_diagram(project: Project, args: dict) -> tuple[str, str, dict]:
     from .prepare_tools import create_diagram
 
     mermaid = (args.get("mermaid_source") or "").strip()
-    caption = (args.get("caption") or "Diagrama").strip()
+    caption = (args.get("caption") or "Diagram").strip()
     if not mermaid:
         return "Mermaid code cannot be empty.", "No changes", {}
 

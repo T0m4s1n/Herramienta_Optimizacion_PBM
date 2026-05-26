@@ -8,7 +8,7 @@ export const PROJECT_TEMPLATE_IDS = [
  'proposal',
  'wiki',
  'thesis',
- /** Plantillas de prueba temporales (demo) */
+ /** Temporary demo templates */
  'memo',
  'carta',
 ] as const
@@ -17,7 +17,7 @@ export type ProjectTemplateId = (typeof PROJECT_TEMPLATE_IDS)[number]
 
 const USER_TEMPLATE_REF_RE = /^user:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/
 
-/** Referencia de plantilla: integrada o guardada por el usuario (`user:<uuid>`). */
+/** Template reference: built-in or user-saved (`user:<uuid>`). */
 export type ProjectTemplateRef = ProjectTemplateId | `user:${string}`
 
 export function isUserTemplateRef(v: string): v is `user:${string}` {
@@ -33,13 +33,13 @@ export const PROJECT_STATUSES = ['draft', 'review', 'ready'] as const
 
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number]
 
-/** apartado dentro del documento. */
+/** Section within the document. */
 export type ProjectCitationSource = 'user' | 'ai'
 
-/** Entrada APA (u otro formato) guardada manualmente o sugerida por IA. */
+/** APA entry (or other format) saved manually or suggested by AI. */
 export interface ProjectSavedCitation {
   id: string
-  /** Texto de referencia listo para pegar (p. ej. APA 7ª). */
+  /** Reference text ready to paste (e.g. APA 7th). */
   apa: string
   authors?: string
   title?: string
@@ -94,12 +94,12 @@ export interface Project {
   content: string
   createdAt: string
   updatedAt: string
-  /** Documento SuperDoc (JSON) persistido a nivel proyecto. */
+  /** SuperDoc document (JSON) persisted at project level. */
   editorDocumentPm?: Record<string, unknown>
   editorSchemaVersion?: number
-  /** Opcional por compatibilidad con proyectos antiguos en localStorage. */
+  /** Optional for compatibility with older localStorage projects. */
   status?: ProjectStatus
-  /** apartados; si falta se deriva de `content`. */
+  /** Sections; if missing, derived from `content`. */
   sections?: ProjectSection[]
   /** Biblioteca APA / referencias persistente. */
   savedCitations?: ProjectSavedCitation[]
@@ -109,9 +109,9 @@ export interface Project {
   thesisCover?: ThesisCoverWithConfidence
   /** Academic format governing the document: apa7 | ieee | mla9 | chicago_author_date | vancouver */
   documentFormat?: string
-  /** Overrides opcionales deep-merged sobre la spec del formato. */
+  /** Optional overrides deep-merged onto the format spec. */
   documentFormatOverrides?: Record<string, unknown>
-  /** Historial de acciones en el editor ({id, text, createdAt}). */
+  /** Editor action history ({id, text, createdAt}). */
   editorChangeHistory?: ChangeHistoryEntry[]
   /** Restorable document versions (snapshots with sections + PM). */
   editorDocumentSnapshots?: DocumentSnapshot[]

@@ -27,7 +27,7 @@ export type ChatToolCall = {
   projectPatch?: Record<string, unknown>
 }
 
-/** Mensaje enriquecido para el panel IA (persistible en localStorage). */
+/** Enriched message for the AI panel (persistable in localStorage). */
 export type EditorAIChatMessage = {
   id: string
   role: 'user' | 'assistant'

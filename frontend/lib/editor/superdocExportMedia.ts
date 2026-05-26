@@ -6,7 +6,7 @@
  * frontend origin → `TypeError: Failed to fetch` and empty DOCX or missing images.
  *
  * Before export: download via `/raw?inline=1` (bytes on API with CORS)
- * y sustituimos temporalmente por `data:` en el media store.
+ * and temporarily substitute `data:` URLs in the media store.
  */
 
 import type { SuperDoc } from 'superdoc'
@@ -132,7 +132,7 @@ export type InlineMediaSnapshot = {
 }
 
 /**
- * Sustituye URLs HTTP del media store por `data:` para que SuperDoc exporte sin
+ * Replaces HTTP URLs in the media store with `data:` so SuperDoc can export without
  * cross-origin `fetch`. Returns a function that restores prior state.
  */
 export async function inlineMediaForDocxExport(

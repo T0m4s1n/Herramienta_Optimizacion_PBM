@@ -1,5 +1,5 @@
 /**
- * Contenido estructurado de portada de tesis (alineado con document_template_styles / UCC Pasto).
+ * Structured thesis cover content (aligned with document_template_styles / UCC Pasto).
  */
 
 export type ThesisCoverFields = {

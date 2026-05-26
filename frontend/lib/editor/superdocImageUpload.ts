@@ -15,7 +15,7 @@ import { ApiError } from '@/lib/pbmApi'
 import { mediaKeyForAssetUrl } from '@/lib/editor/mediaFromMarkdown'
 import { uploadProjectAsset } from '@/lib/projectApi'
 
-/** Matches `_ALLOWED_IMAGE_MIME` en `backend/projects/asset_views.py`. */
+/** Matches `_ALLOWED_IMAGE_MIME` in `backend/projects/asset_views.py`. */
 const ALLOWED_MIME = new Set([
   'image/png',
   'image/jpeg',
@@ -24,7 +24,7 @@ const ALLOWED_MIME = new Set([
   'image/gif',
 ])
 
-/** Matches `_MAX_ASSET_BYTES` (10 MB) en `backend/projects/asset_views.py`. */
+/** Matches `_MAX_ASSET_BYTES` (10 MB) in `backend/projects/asset_views.py`. */
 const MAX_SIZE_BYTES = 10 * 1024 * 1024
 
 export type SuperdocImageUploadError = {

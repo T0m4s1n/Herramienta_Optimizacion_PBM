@@ -14,7 +14,7 @@ type EditorSnapshotCapable = {
 }
 
 /**
- * Lee el estado real del editor (PM + media) y cuerpos de apartado desde markdown/extract/DOM.
+ * Reads live editor state (PM + media) and section bodies from markdown/extract/DOM.
  */
 export async function exportLiveEditorSnapshot(
   instance: InstanceType<typeof SuperDoc> | null | undefined,

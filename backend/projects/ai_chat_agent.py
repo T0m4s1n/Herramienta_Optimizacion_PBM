@@ -88,7 +88,7 @@ def _substitute_media_placeholders(text: str, project) -> str:
             image_cache[query] = {"error": "exception"}
 
     def _fetch_diagram(src: str) -> None:
-        caption = src.split("\n")[0].strip()[:100] or "Diagrama"
+        caption = src.split("\n")[0].strip()[:100] or "Diagram"
         try:
             diagram_cache[src] = create_diagram(project=project, mermaid_source=src, caption=caption)
         except Exception:
@@ -120,7 +120,7 @@ def _substitute_media_placeholders(text: str, project) -> str:
         d = diagram_cache.get(src, {})
         if d.get("error") or not d.get("url"):
             return ""
-        caption = src.split("\n")[0].strip()[:100] or "Diagrama"
+        caption = src.split("\n")[0].strip()[:100] or "Diagram"
         return f"![{caption}]({d['url']})"
 
     def _replace_fenced(m: _re.Match) -> str:

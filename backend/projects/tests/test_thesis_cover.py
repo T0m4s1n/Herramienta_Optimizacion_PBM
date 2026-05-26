@@ -1,4 +1,4 @@
-"""Tests para el auto-relleno de portada de tesis (thesis_cover JSONField)."""
+"""Tests for thesis cover auto-fill (thesis_cover JSONField)."""
 from unittest.mock import MagicMock
 
 from django.test import TestCase
@@ -27,7 +27,7 @@ def _make_thesis_project(user: User, name: str = "Mi tesis") -> Project:
 
 
 def _make_api_client(user: User) -> APIClient:
-    """APIClient con usuario autenticado y sesión mock que satisface Session2FAVerified."""
+    """APIClient with authenticated user and mock session satisfying Session2FAVerified."""
     mock_session = MagicMock()
     mock_session.two_factor_verified = True
     client = APIClient()
@@ -144,7 +144,7 @@ class MergeThesisCoverFromRequestTest(TestCase):
         }
 
     def test_user_can_overwrite_any_field(self):
-        """El usuario siempre tiene prioridad, incluso si el campo estaba a confidence=1.0."""
+        """User input always wins, even when the field was at confidence=1.0."""
         base = self._base_cover()
         incoming = {"title": "NUEVO TÍTULO", "confidence": {"title": 1.0}}
         result = _merge_thesis_cover_from_request(base, incoming)
@@ -169,7 +169,7 @@ class MergeThesisCoverFromRequestTest(TestCase):
         self.assertIsNone(result)
 
     def test_missing_fields_not_touched(self):
-        """Campos no enviados en incoming se preservan tal cual."""
+        """Fields not sent in incoming are preserved as-is."""
         base = self._base_cover()
         incoming = {"advisor": "Dr. X"}
         result = _merge_thesis_cover_from_request(base, incoming)
@@ -178,7 +178,7 @@ class MergeThesisCoverFromRequestTest(TestCase):
 
 
 class ApplyThesisCoverToolCallTest(TestCase):
-    """Prueba que el tool call de la IA respeta confidence=1.0 (campos del usuario)."""
+    """AI tool calls must respect confidence=1.0 (user-confirmed fields)."""
 
     def setUp(self):
         user = _make_user(name="Juan García")
@@ -232,7 +232,7 @@ class ApplyThesisCoverToolCallTest(TestCase):
         self.assertIn("Asesor: Dra. Ana Ruiz", portada.body)
 
     def test_ai_confidence_capped_at_099(self):
-        """La IA no puede poner confidence=1.0 (solo el usuario puede)."""
+        """AI cannot set confidence=1.0 (only the user can)."""
         args = {"author1": "NUEVO AUTOR", "confidence": {"author1": 1.0}}
         _apply_thesis_cover_tool_call(self.project, args)
         self.project.refresh_from_db()

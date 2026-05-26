@@ -1,10 +1,10 @@
 /**
- * Aplica perfiles de plantilla estilizada usando la Document API de SuperDoc
+ * Applies styled template profiles using the SuperDoc Document API
  * (format.paragraph.*, format.fontFamily, format.fontSize).
  *
- * Expone dos funciones:
- *  - applyTemplateStylesToSuperdoc: estilos fijos de plantilla (PORTADA tesis, etc.)
- *  - applyAiStylesToSuperdoc: estilos decididos por la IA durante PrepareJob
+ * Exposes two functions:
+ *  - applyTemplateStylesToSuperdoc: fixed template styles (thesis cover, etc.)
+ *  - applyAiStylesToSuperdoc: styles chosen by AI during PrepareJob
  */
 import type { SuperDoc } from 'superdoc'
 
@@ -172,7 +172,7 @@ function mergeBlockStyleSpec(
  * Reads `section.bodyPm` (SectionStyleData version:1) per section and applies
  * block_styles[n] (override) blended with section_style (default) on each paragraph.
  * Runs AFTER applyTemplateStylesToSuperdoc so AI styles have
- * prioridad sobre el bundle fijo de plantilla.
+ * priority over the fixed template bundle.
  *
  * Returns true if at least one style was applied.
  */

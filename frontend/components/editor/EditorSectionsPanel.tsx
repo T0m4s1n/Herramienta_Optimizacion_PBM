@@ -39,7 +39,7 @@ type PanelMode = 'compact' | 'expanded'
 
 type EditorSectionsPanelProps = {
   sections: ProjectSection[]
-  /** Si se omite, se usa el conteo de `section.body` (puede quedar en 0 con SuperDoc). */
+  /** When omitted, uses `section.body` word count (may stay 0 with SuperDoc). */
   sectionContentStats?: SectionContentStat[]
   activeSectionId: string | null
   onSelectSection: (id: string) => void

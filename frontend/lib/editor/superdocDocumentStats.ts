@@ -28,7 +28,7 @@ export type SuperdocDocumentStats = DocumentTotals & {
   currentPage: number
 }
 
-/** Solo conteo (doc.info). Evitar extract/getText en el hot path. */
+/** Count only (doc.info). Avoid extract/getText on the hot path. */
 export function readDocumentTotals(
   inst: InstanceType<typeof SuperDoc> | null | undefined,
   sectionsFallback?: ProjectSection[]

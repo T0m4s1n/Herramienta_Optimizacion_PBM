@@ -1,5 +1,5 @@
 /**
- * Perfiles de plantilla estilizada (espejo de backend/projects/document_template_styles.py).
+ * Styled template profiles (mirror of backend/projects/document_template_styles.py).
  * SuperDoc applies these styles via Document API after loading initial markdown.
  */
 

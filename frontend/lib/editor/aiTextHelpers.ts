@@ -1,12 +1,12 @@
 import type { DocumentSelectionQuickAction } from '@/lib/projectApi'
 
-/** Comando legible en el prompt si el backend no tiene `POST …/ai/document-selection`. */
+/** Readable command in the prompt when the backend lacks `POST …/ai/document-selection`. */
 export const SELECTION_QUICK_LEGACY_COMMAND: Record<DocumentSelectionQuickAction, string> = {
-  improve: 'Mejora claridad y fluidez',
-  shorten: 'Acorta manteniendo ideas clave',
-  expand: 'Expande con mas detalle y precision',
-  proofread: 'Corrige ortografia y gramatica',
-  translate: 'Traduce al mismo idioma objetivo del documento',
+  improve: 'Improve clarity and flow',
+  shorten: 'Shorten while keeping key ideas',
+  expand: 'Expand with more detail and precision',
+  proofread: 'Fix spelling and grammar',
+  translate: 'Translate to the same target language as the document',
 }
 
 export type SelectionAssistIntent =

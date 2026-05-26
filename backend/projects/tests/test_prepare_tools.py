@@ -1,6 +1,6 @@
-"""Tests para projects.prepare_tools (find_web_image, create_diagram, add_citation).
+"""Tests for projects.prepare_tools (find_web_image, create_diagram, add_citation).
 
-Todas las llamadas HTTP externas están mockeadas para no hacer hits reales en CI.
+All external HTTP calls are mocked to avoid real hits in CI.
 """
 import json
 from io import BytesIO
@@ -12,7 +12,7 @@ from accounts.models import User
 from projects.models import Project, ProjectAsset
 from projects.prepare_tools import add_citation, create_diagram, find_web_image
 
-# Forzar filesystem local durante tests (sin R2).
+# Force local filesystem during tests (no R2).
 _TEST_MEDIA = {"DEFAULT_FILE_STORAGE": "django.core.files.storage.FileSystemStorage"}
 
 
@@ -22,7 +22,7 @@ def _make_project() -> Project:
 
 
 def _fake_urlopen(responses: list):
-    """Devuelve un context manager que itera sobre las responses dadas."""
+    """Return a context manager that iterates over the given responses."""
     call_count = [0]
 
     class FakeResp:

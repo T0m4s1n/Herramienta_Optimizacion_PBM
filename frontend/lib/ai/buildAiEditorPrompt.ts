@@ -1,6 +1,6 @@
 import type { AIContextPayload } from '@/lib/ai/editorChatTypes'
 
-/** Serializa contexto estructural en el texto del usuario (el backend sólo recibe prompt + scope). */
+/** Serializes structural context into the user text (backend only receives prompt + scope). */
 export function serializeContextForPrompt(ctx: AIContextPayload): string {
  const lines = [
   '[CONTEXTO_DOCUMENTO]',

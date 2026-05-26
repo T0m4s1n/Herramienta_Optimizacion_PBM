@@ -681,7 +681,7 @@ def _sanitize_mermaid_in_body(body: str, project) -> str:
         src = src.strip()
         if not src:
             return ""
-        caption = src.split("\n")[0].strip()[:100] or "Diagrama"
+        caption = src.split("\n")[0].strip()[:100] or "Diagram"
         try:
             result = create_diagram(project=project, mermaid_source=src, caption=caption)
             url = result.get("url", "")
@@ -1036,7 +1036,7 @@ def _run_tool_calling_loop(
                     result = {"skipped": True, "reason": "fast_prepare"}
                 else:
                     query = str(args.get("query") or "")[:200]
-                    alt = str(args.get("alt") or "imagen")[:200]
+                    alt = str(args.get("alt") or "image")[:200]
                     _set_job_state(job_id=job_id, message=f"Searching for image: {query[:50]}")
                     result = find_web_image(project=project, query=query, alt=alt)
 

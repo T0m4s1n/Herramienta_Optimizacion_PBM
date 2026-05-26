@@ -140,7 +140,7 @@ function getActiveEditor(inst: InstanceType<typeof SuperDoc> | null): ActiveEdit
   return (inst?.activeEditor as ActiveEditor | null | undefined) ?? null
 }
 
-/** Mapea blockId → sectionId siguiendo h2 en orden del PM (alineado con tagSectionHeadingsInEditor). */
+/** Maps blockId → sectionId following h2 order in PM (aligned with tagSectionHeadingsInEditor). */
 export function buildBlockToSectionMap(
   inst: InstanceType<typeof SuperDoc> | null,
   sections: ProjectSection[]

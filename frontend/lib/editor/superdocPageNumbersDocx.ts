@@ -1,5 +1,5 @@
 /**
- * Inyecta header/footer con campo PAGE en un .docx exportado por SuperDoc.
+ * Injects header/footer with PAGE field into a .docx exported by SuperDoc.
  * OOXML: w:fldSimple w:instr="PAGE" — ver https://docs.superdoc.dev/document-api/available-operations
  */
 import JSZip from 'jszip'

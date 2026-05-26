@@ -81,7 +81,7 @@ function asReadiness(x: unknown): DocumentReadinessLevel | undefined {
 }
 
 /**
- * Interpreta texto de modelo (idealmente solo JSON).
+ * Parses model text (ideally JSON only).
  */
 export function parseDocumentAnalysisResponse(text: string): DocumentAnalysisResult | null {
   const jsonStr = pickJsonObjectSubstring(text)

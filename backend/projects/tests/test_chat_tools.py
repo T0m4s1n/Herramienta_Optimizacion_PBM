@@ -1,4 +1,4 @@
-"""Tests de herramientas del agente de chat del editor."""
+"""Tests for the editor chat agent tools."""
 import json
 from unittest.mock import patch
 

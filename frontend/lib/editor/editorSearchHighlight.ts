@@ -31,7 +31,7 @@ function wrapRange(range: Range, className: string): void {
     mark.setAttribute('aria-hidden', 'true')
     range.surroundContents(mark)
   } catch {
-    /* span cruza nodos: ignorar este match en DOM */
+    /* span crosses nodes: skip this match in the DOM */
   }
 }
 
@@ -72,7 +72,7 @@ function findFromCursor(
 }
 
 /**
- * Resalta coincidencias en orden de documento (misma secuencia que `query.match`).
+ * Highlights matches in document order (same sequence as `query.match`).
  */
 export function applySearchHighlights(
   matches: EditorSearchMatch[],

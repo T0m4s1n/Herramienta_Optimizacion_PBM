@@ -386,8 +386,8 @@ def chat_completion_reasoning_with_tools(
     use_thinking: bool = True,
 ) -> dict:
     """
-    Chat completions no streaming con tools (OpenAI-compatible: DeepSeek, etc.).
-    Devuelve el dict `message` de `choices[0]` (content, tool_calls, …).
+    Non-streaming chat completions with tools (OpenAI-compatible: DeepSeek, etc.).
+    Returns the `choices[0]` message dict (content, tool_calls, …).
     """
     cfg = get_ai_config()
     endpoint = _endpoint_for_chat_completions(cfg.api_url)

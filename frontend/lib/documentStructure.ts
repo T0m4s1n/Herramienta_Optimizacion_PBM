@@ -24,9 +24,9 @@ export const TEMPLATE_SECTION_TITLES: Record<ProjectTemplateId, string[]> = {
   'CONCLUSIONES',
   'BIBLIOGRAFIA',
  ],
- /** Prueba temporal — acta breve */
+ /** Temporary demo — brief minutes */
  memo: ['Asistentes', 'Orden del día', 'Acuerdos', 'Próximos pasos'],
- /** Prueba temporal — carta formal */
+ /** Temporary demo — formal letter */
  carta: ['Encabezado', 'Destinatario y fecha', 'Cuerpo', 'Despedida y firma'],
 }
 

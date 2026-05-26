@@ -43,7 +43,7 @@ export type ApplyChatProjectPatchResult = {
   remountEditor: boolean
   /** Insert figures in the editor (live or after remount). */
   imageInserts: ChatImageInsertPatch[]
-  /** Si true, remontar desde markdown de secciones (no reutilizar PM viejo). */
+  /** When true, remount from section markdown (do not reuse stale PM). */
   remountFromMarkdown: boolean
   /** Insert image nodes in PM (false if figure is already in remount markdown). */
   applyPmImageInserts: boolean

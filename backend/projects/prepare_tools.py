@@ -58,7 +58,7 @@ def _pick_wikimedia_image(pages: dict) -> tuple[str, str, str] | None:
         if not image_url:
             continue
         artist = (extmeta.get("Artist") or {}).get("value", "").strip()
-        title = page.get("title", "imagen")
+        title = page.get("title", "image")
         attribution = f"{title} ({artist})" if artist else title
         if license_str:
             attribution = f"{attribution} ({license_str})"
@@ -173,7 +173,7 @@ def create_diagram(project: Project, mermaid_source: str, caption: str) -> dict:
         return {"error": "Kroki returned a non-SVG response"}
 
     filename = f"diagram_{uuid.uuid4().hex[:8]}.svg"
-    alt_text = (caption or "Diagrama").strip()[:300]
+    alt_text = (caption or "Diagram").strip()[:300]
 
     asset = ProjectAsset(
         project=project,

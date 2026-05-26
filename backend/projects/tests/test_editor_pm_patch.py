@@ -1,4 +1,4 @@
-"""PATCH proyecto con editorDocumentPm y secciones."""
+"""PATCH project with editorDocumentPm and sections."""
 
 from django.test import TestCase
 from rest_framework.test import APIClient

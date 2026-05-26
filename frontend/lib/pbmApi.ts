@@ -56,7 +56,7 @@ export type ApiErrorCode =
 export class ApiError extends Error {
   code: ApiErrorCode
   status: number
-  /** Campos extra del JSON `error` (p. ej. `providers`). */
+  /** Extra fields from the JSON `error` (e.g. `providers`). */
   details?: Record<string, unknown>
 
   constructor(message: string, code: ApiErrorCode = 'UNKNOWN', status = 500, details?: Record<string, unknown>) {
@@ -142,7 +142,7 @@ export async function pbmFetch<T>(
     }
     throw error instanceof ApiError
       ? error
-      : new ApiError(error instanceof Error ? error.message : 'Error de red inesperado.', 'UNKNOWN', 0, undefined)
+      : new ApiError(error instanceof Error ? error.message : 'Unexpected network error.', 'UNKNOWN', 0, undefined)
   } finally {
     globalThis.clearTimeout(timeout)
   }

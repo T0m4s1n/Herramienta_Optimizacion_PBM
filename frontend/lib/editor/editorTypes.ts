@@ -1,5 +1,5 @@
 /**
- * Tipos compartidos del dominio editor (sin acoplar a React).
+ * Shared editor domain types (decoupled from React).
  */
 
 import type { PaperSizeId, ParagraphGapSize } from '@/lib/editor/paperSizes'
@@ -35,7 +35,7 @@ export type InlineDiff = {
   /**
    * Exact text the user selected within the block. If present and found inside
    * the original block when accepting, replacement is surgical (that substring only);
-   * si no, se cae al comportamiento legacy de reemplazar el bloque entero.
+   * otherwise falls back to legacy behavior of replacing the entire block.
    */
   selectedSubstring?: string
 }
