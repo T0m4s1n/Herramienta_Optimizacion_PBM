@@ -11,6 +11,7 @@ export type SidebarTab =
   | 'history'
   | 'ai'
   | 'analysis'
+  | 'sections'
 
 export type ChatMessage = {
   id: string
