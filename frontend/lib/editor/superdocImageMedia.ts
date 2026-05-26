@@ -13,7 +13,12 @@
 
 import type { Editor, SuperDoc } from 'superdoc'
 
-import { ASSET_RAW_PATH_RE, normalizeAssetProxyUrl, withInlineAssetRaw } from '@/lib/editor/assetProxyUrl'
+import {
+  ASSET_RAW_PATH_RE,
+  normalizeAssetProxyUrl,
+  reconstructAssetUrlFromKey,
+  withInlineAssetRaw,
+} from '@/lib/editor/assetProxyUrl'
 
 /** Reserved key inside `editorDocumentPm` that stores the media map. */
 export const WORDY_MEDIA_KEY = '_wordyMedia'
@@ -67,13 +72,35 @@ export function sanitizePersistedMediaUrl(value: string): string | null {
   return null
 }
 
-export function sanitizeMediaMap(media: SuperdocMediaMap): SuperdocMediaMap {
+/**
+ * Normalizes `_wordyMedia` / storage.image.media entries to HTTP(S) proxy URLs.
+ *
+ * SuperDoc stores `media[word/media/<fileName>] = <handler return value>`. Our handler
+ * must return a URL; if it ever returned a `word/media/...` key, values here are wrong
+ * and the browser shows "Data URL decoding failed" or 404 on refresh.
+ */
+export function normalizeMediaMap(
+  media: SuperdocMediaMap,
+  projectId?: string
+): SuperdocMediaMap {
   const out: SuperdocMediaMap = {}
   for (const [key, raw] of Object.entries(media)) {
-    const url = sanitizePersistedMediaUrl(raw)
+    let url = sanitizePersistedMediaUrl(raw)
+    const trimmed = raw.trim()
+    if (!url && trimmed.startsWith('word/media/') && projectId) {
+      url = reconstructAssetUrlFromKey(trimmed, projectId)
+    }
+    if (!url && projectId && key.startsWith('word/media/asset_')) {
+      url = reconstructAssetUrlFromKey(key, projectId)
+    }
     if (url) out[key] = url
   }
   return out
+}
+
+/** @deprecated Prefer `normalizeMediaMap` when `projectId` is available. */
+export function sanitizeMediaMap(media: SuperdocMediaMap): SuperdocMediaMap {
+  return normalizeMediaMap(media)
 }
 
 export function resolveMediaUrl(src: string, media: SuperdocMediaMap): string | null {
@@ -81,7 +108,10 @@ export function resolveMediaUrl(src: string, media: SuperdocMediaMap): string | 
   const key = mediaKeyFromSrc(src)
   const fromMap = media[key] ?? media[src]
   if (fromMap) {
-    const clean = sanitizePersistedMediaUrl(fromMap)
+    let clean = sanitizePersistedMediaUrl(fromMap)
+    if (!clean && fromMap.startsWith('word/media/')) {
+      clean = sanitizePersistedMediaUrl(media[fromMap] ?? '') ?? null
+    }
     if (clean) return clean
   }
   return sanitizePersistedMediaUrl(src)
@@ -261,8 +291,10 @@ export function patchDomImageSources(root: HTMLElement | null | undefined, media
 
     const corruptHttp = sanitizePersistedMediaUrl(raw)
     if (raw.startsWith('data:') && corruptHttp) {
-      el.setAttribute('src', corruptHttp)
-      fixed += 1
+      if (corruptHttp !== raw) {
+        el.setAttribute('src', corruptHttp)
+        fixed += 1
+      }
       return
     }
 
@@ -271,27 +303,39 @@ export function patchDomImageSources(root: HTMLElement | null | undefined, media
     if (raw.startsWith('http://') || raw.startsWith('https://')) {
       const proxy = normalizeAssetProxyUrl(raw, clean)
       if (proxy && proxy !== raw) {
-        el.setAttribute('src', withInlineAssetRaw(proxy))
-        fixed += 1
+        const next = withInlineAssetRaw(proxy)
+        if (next !== raw) {
+          el.setAttribute('src', next)
+          fixed += 1
+        }
       } else if (ASSET_RAW_PATH_RE.test(raw)) {
-        el.setAttribute('src', withInlineAssetRaw(raw))
-        fixed += 1
+        const next = withInlineAssetRaw(raw)
+        if (next !== raw) {
+          el.setAttribute('src', next)
+          fixed += 1
+        }
       }
       return
     }
 
     const proxy = normalizeAssetProxyUrl(raw, clean)
     if (proxy) {
-      el.setAttribute('src', withInlineAssetRaw(proxy))
-      fixed += 1
+      const next = withInlineAssetRaw(proxy)
+      if (next !== raw) {
+        el.setAttribute('src', next)
+        fixed += 1
+      }
       return
     }
 
     const key = mediaKeyFromSrc(raw)
     const resolved = key ? clean[key] ?? clean[raw] : clean[raw]
     if (!resolved || resolved === raw) return
-    el.setAttribute('src', withInlineAssetRaw(resolved))
-    fixed += 1
+    const next = withInlineAssetRaw(resolved)
+    if (next !== raw) {
+      el.setAttribute('src', next)
+      fixed += 1
+    }
   })
   return fixed
 }
@@ -355,7 +399,9 @@ export function preloadEditorMedia(
   media: SuperdocMediaMap,
   options?: { timeoutMs?: number }
 ): Promise<void> {
-  const timeoutMs = options?.timeoutMs ?? 10_000
+  // Timeout reducido: 3s por imagen. El preload es best-effort; si tarda
+  // demasiado (red lenta, CORS en dev), resuelve y deja cargar al browser.
+  const timeoutMs = options?.timeoutMs ?? 3_000
   const urls = [
     ...new Set(
       Object.values(sanitizeMediaMap(media))
@@ -371,6 +417,8 @@ export function preloadEditorMedia(
         new Promise<void>((resolve) => {
           const img = new Image()
           const timer = window.setTimeout(() => {
+            img.onload = null
+            img.onerror = null
             img.src = ''
             resolve()
           }, timeoutMs)
@@ -382,21 +430,31 @@ export function preloadEditorMedia(
             window.clearTimeout(timer)
             resolve()
           }
-          img.crossOrigin = 'anonymous'
+          // Sin crossOrigin para evitar CORS failures en dev (media/ sin CORS headers).
+          // SuperDoc resuelve los src via storage.image.media igualmente.
           img.src = url
         })
     )
   ).then(() => undefined)
 }
 
-/** Hydrates media, patches DOM, and preloads images — call before showing the canvas. */
+/** Hydrates media, patches DOM, and preloads images — call before showing the canvas.
+ *
+ * El preload corre en background (fire-and-forget) con un timeout agresivo para
+ * evitar congelar el lienzo cuando las imágenes tardan en cargar (CORS dev, red lenta).
+ * La hidratación síncrona inicial ya es suficiente para que SuperDoc pinte los src.
+ */
 export async function prepareEditorMediaForDisplay(
   instance: InstanceType<typeof SuperDoc> | null | undefined,
   media: SuperdocMediaMap | null | undefined
 ): Promise<void> {
   const clean = sanitizeMediaMap(media ?? {})
   if (Object.keys(clean).length === 0) return
+  // Hidratación síncrona inmediata — no esperar al preload para mostrar el editor.
   hydrateSuperdocMedia(instance, clean)
-  await preloadEditorMedia(clean)
-  hydrateSuperdocMedia(instance, clean)
+  // Preload en background: cuando termina vuelve a hidratar (por si el editor
+  // remontó entre tanto), pero no bloquea la carga visual del lienzo.
+  void preloadEditorMedia(clean, { timeoutMs: 3_000 }).then(() => {
+    hydrateSuperdocMedia(instance, clean)
+  })
 }

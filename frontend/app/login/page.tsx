@@ -5,8 +5,9 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
 import { motion } from 'framer-motion'
-import { ArrowRight, Eye, EyeOff, Loader2, Rocket, Sparkles } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react'
 import ReCAPTCHA from 'react-google-recaptcha'
+import Image from 'next/image'
 
 // Custom GitHub Icon since it might not be exported as 'Github' in some versions
 const GithubIcon = ({ className }: { className?: string }) => (
@@ -178,9 +179,14 @@ export default function LoginPage() {
       <div className="w-full lg:w-[35%] xl:w-[30%] bg-white px-8 py-6 lg:px-12 lg:py-8 flex flex-col relative z-10 shadow-xl lg:shadow-none overflow-y-auto">
         {/* Logo */}
         <Link href="/" className="flex items-center gap-2 mb-6">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
-            <Rocket className="h-6 w-6 text-primary-foreground" />
-          </div>
+          <Image
+            src="/wordy-logo.png"
+            alt="Logo Wordy"
+            width={40}
+            height={40}
+            className="h-10 w-10 rounded-xl object-contain"
+            priority
+          />
           <span className="text-xl font-bold tracking-tight text-slate-900">Wordy</span>
         </Link>
 

@@ -1,9 +1,10 @@
 'use client'
 
 import Link from 'next/link'
+import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Menu, Rocket, X } from 'lucide-react'
+import { Menu, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/lib/AuthContext'
 import { useEffect, useRef, useState } from 'react'
@@ -57,7 +58,14 @@ export function Header() {
         <Link href="/" className="group flex items-center gap-3">
           <motion.div whileHover={{ rotate: 8, scale: 1.06 }} className="relative grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-primary/25 via-primary/15 to-transparent ring-1 ring-primary/25">
             <div className="absolute inset-0 rounded-xl bg-primary/10 blur-lg" />
-            <Rocket className="relative h-5 w-5 text-primary" />
+            <Image
+              src="/wordy-logo.png"
+              alt="Logo Wordy"
+              width={24}
+              height={24}
+              className="relative h-6 w-6 object-contain"
+              priority
+            />
           </motion.div>
           <div className="flex items-center gap-2">
             <span className="text-lg font-black tracking-tight text-foreground transition-colors group-hover:text-primary">Wordy</span>

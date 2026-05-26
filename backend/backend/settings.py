@@ -55,6 +55,13 @@ if "test" in sys.argv:
 
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,.railway.app").split(",") if h.strip()]
 
+# Trust Railway (and any reverse proxy) HTTPS forwarding so that
+# request.build_absolute_uri() returns https:// URLs in production.
+# Without this, asset proxy URLs stored in _wordyMedia would be http://, which
+# browsers block as mixed content when the frontend is served over HTTPS.
+USE_X_FORWARDED_HOST = True
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 _default_cors = "http://localhost:3000,https://herramientaoptimizacionpbm-production.up.railway.app"
 CORS_ALLOWED_ORIGINS = [o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", _default_cors).split(",") if o.strip()]
 GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
@@ -257,7 +264,7 @@ if USE_OBJECT_STORAGE:
     AWS_STORAGE_BUCKET_NAME = _object_bucket
     AWS_S3_ACCESS_KEY_ID = _env("AWS_S3_ACCESS_KEY_ID", "R2_ACCESS_KEY_ID")
     AWS_S3_SECRET_ACCESS_KEY = _env("AWS_S3_SECRET_ACCESS_KEY", "R2_SECRET_ACCESS_KEY")
-    AWS_S3_ENDPOINT_URL = _env("AWS_S3_ENDPOINT_URL", "R2_ENDPOINT") or None
+    AWS_S3_ENDPOINT_URL = (_env("AWS_S3_ENDPOINT_URL", "R2_ENDPOINT") or "").rstrip("/") or None
     AWS_S3_CUSTOM_DOMAIN = _env("AWS_S3_CUSTOM_DOMAIN", "R2_PUBLIC_HOST") or None
     AWS_S3_REGION_NAME = _env("AWS_S3_REGION_NAME") or "auto"
     AWS_S3_SIGNATURE_VERSION = "s3v4"

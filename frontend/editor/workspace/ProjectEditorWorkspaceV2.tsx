@@ -50,11 +50,12 @@ import {
 } from '@/lib/editor/assetProxyUrl'
 import {
   extractWordyMedia,
+  mediaKeyFromSrc,
+  normalizeMediaMap,
   patchDomImageSources,
   prepareEditorMediaForDisplay,
   preparePmJsonForSuperDoc,
   readSuperdocMedia,
-  sanitizeMediaMap,
   scheduleMediaHydration,
   seedMediaOnEditor,
   WORDY_MEDIA_KEY,
@@ -65,9 +66,12 @@ import { createSuperdocImageUploadHandler } from '@/lib/editor/superdocImageUplo
 import {
   isStaleEmptyEditorPm,
   isSubstantivePmJson,
+  mergeSectionsPreservingBodies,
   pmPlainTextLength,
+  pmJsonHasImages,
   resolveEditorBootstrap,
   sectionsHaveSubstantiveBody,
+  shouldPersistMarkdownAsSectionBodies,
 } from '@/lib/editor-v2/documentContent'
 import { editorDebugLog } from '@/lib/editor-v2/editorDebug'
 import { applyChatProjectPatch } from '@/lib/editor/applyChatProjectPatch'
@@ -419,11 +423,18 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
               )
             : null
           const mdSubstantive = (md?.trim().length ?? 0) > 40
-          if (!mdSubstantive && sectionsHaveSubstantiveBody(sections)) {
+          const pmTextLen = pmPlainTextLength(json)
+          const savePm = isSubstantivePmJson(json)
+          const pmHasImages = pmJsonHasImages(json)
+          if (!savePm && !mdSubstantive && sectionsHaveSubstantiveBody(sections)) {
             return
           }
+          const safeMarkdownBodies =
+            !pmHasImages &&
+            bodies &&
+            shouldPersistMarkdownAsSectionBodies(sections, bodies, md)
           const nextSections =
-            bodies && bodies.length === sections.length
+            safeMarkdownBodies && bodies
               ? sections.map((s, i) => ({ ...s, body: bodies[i] ?? s.body }))
               : sections
           const patchSections = nextSections.map((s) => ({
@@ -432,27 +443,54 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
             body: s.body,
             bodyPm: s.bodyPm ?? {},
           }))
-          const pmTextLen = pmPlainTextLength(json)
-          const savePm = isSubstantivePmJson(json)
           editorDebugLog('autosave', {
             mdChars: md.length,
             pmTextLen,
             savePm,
+            safeMarkdownBodies: !!safeMarkdownBodies,
             sectionBodyTotal: nextSections.reduce((n, s) => n + (s.body?.length ?? 0), 0),
           })
           const patch: Parameters<typeof updateProject>[1] = {
             name,
-            sections: patchSections,
             editorSchemaVersion: 1,
           }
-          if (savePm) {
-            const media = readSuperdocMedia(inst)
-            const hasMedia = Object.keys(media).length > 0
-            patch.editorDocumentPm = hasMedia ? { ...json, [WORDY_MEDIA_KEY]: media } : json
+          if (safeMarkdownBodies || !sectionsHaveSubstantiveBody(sections)) {
+            patch.sections = patchSections
           }
+          if (savePm) {
+            const media = normalizeMediaMap(readSuperdocMedia(inst), projectId)
+            // SuperDoc keys media by `word/media/<fileName>`; ensure every image
+            // node src has an HTTP proxy URL in _wordyMedia (never another media key).
+            const augmented: Record<string, string> = { ...media }
+            const scanForAssets = (node: unknown): void => {
+              if (!node || typeof node !== 'object') return
+              if (Array.isArray(node)) { node.forEach(scanForAssets); return }
+              const n = node as Record<string, unknown>
+              if (n.type === 'image' && n.attrs && typeof n.attrs === 'object') {
+                const src = (n.attrs as Record<string, unknown>).src
+                if (typeof src === 'string' && src.startsWith('word/media/')) {
+                  const key = mediaKeyFromSrc(src)
+                  const existing = augmented[key]
+                  if (!existing || !existing.startsWith('http')) {
+                    const reconstructed = reconstructAssetUrlFromKey(key, projectId)
+                    if (reconstructed) augmented[key] = withInlineAssetRaw(reconstructed)
+                  }
+                }
+              }
+              if (Array.isArray(n.content)) n.content.forEach(scanForAssets)
+            }
+            scanForAssets(json)
+            const finalMedia = normalizeMediaMap(augmented, projectId)
+            const hasMedia = Object.keys(finalMedia).length > 0
+            patch.editorDocumentPm = hasMedia ? { ...json, [WORDY_MEDIA_KEY]: finalMedia } : json
+          }
+          if (!patch.sections && !patch.editorDocumentPm) return
+
           const updated = await updateProject(projectId, patch)
           if (updated) {
-            setSections(updated.sections ?? nextSections)
+            if (updated.sections?.length) {
+              setSections(mergeSectionsPreservingBodies(nextSections, updated.sections))
+            }
             // Do NOT call setEditorDocumentPm here: the editor is the live source
             // of truth while mounted; updating editorDocumentPm cascades into
             // superdocJsonOverride which causes SuperDoc to reload the document.
@@ -574,9 +612,15 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         getSuperDocInstance: () => superRef.current?.getInstance() ?? null,
       })
       if (!result) return
+      if (result.styleChangeOnly) {
+        allowAutosaveRef.current = false
+        window.setTimeout(() => {
+          allowAutosaveRef.current = true
+        }, 3000)
+      }
       documentFormatRef.current = result.documentFormat
       documentFormatOverridesRef.current = result.documentFormatOverrides
-      setSections(result.sections)
+      setSections(mergeSectionsPreservingBodies(sections, result.sections))
       setDocumentFormat(result.documentFormat)
       setDocumentFormatOverrides(result.documentFormatOverrides)
       if (result.projectName !== name) setName(result.projectName)
@@ -589,7 +633,10 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         templateStylesAppliedRef.current = false
         setEditorVisualReady(false)
         pendingImageInsertsRef.current = result.applyPmImageInserts ? inserts : []
-        setEditorDocumentPm(result.remountFromMarkdown ? {} : (result.editorDocumentPm ?? {}))
+        // If backend doesn't return a new `editorDocumentPm`, keep the current one.
+        // Otherwise we fall back to markdown bootstrap and can lose content when
+        // `sections.body` is empty/insubstantive (common after image inserts).
+        setEditorDocumentPm(result.remountFromMarkdown ? {} : (result.editorDocumentPm ?? editorDocumentPm))
         setSections(result.sections)
         setEditorSessionKey((k) => k + 1)
         pushHistory('Aplicaste cambios sugeridos por IA en el proyecto')
@@ -611,6 +658,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       template,
       name,
       sections,
+      editorDocumentPm,
       editorStyleProfile,
       pushHistory,
       applyPendingImageInserts,
@@ -730,18 +778,18 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
   const patchDomImagesFromStore = useCallback(() => {
     const inst = superRef.current?.getInstance()
-    const base = readSuperdocMedia(inst)
+    const base = normalizeMediaMap(readSuperdocMedia(inst), projectId)
 
-    // Augment with reconstructed URLs for any asset_ src values not yet in the map.
     const shell = document.querySelector('.editor-superdoc-shell')
     const augmented = { ...base }
     const root = shell instanceof HTMLElement ? shell : document.body
     root.querySelectorAll<HTMLImageElement>('img[src]').forEach((img) => {
       const src = img.getAttribute('src') ?? ''
-      if (!src.startsWith('word/media/asset_')) return
-      if (augmented[src]?.startsWith('http')) return
-      const url = reconstructAssetUrlFromKey(src, projectId)
-      if (url) augmented[src] = withInlineAssetRaw(url)
+      if (!src.startsWith('word/media/')) return
+      const key = mediaKeyFromSrc(src)
+      if (augmented[key]?.startsWith('http')) return
+      const url = reconstructAssetUrlFromKey(key, projectId)
+      if (url) augmented[key] = withInlineAssetRaw(url)
     })
 
     if (Object.keys(augmented).length === 0) return
@@ -760,17 +808,26 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     })
     return async (file: File) => {
       const url = await base(file)
-      const key = mediaKeyForAssetUrl(url)
+      const inlineUrl = withInlineAssetRaw(url)
+      // SuperDoc always uses `word/media/<file.name>` as node src and map key.
+      const superdocMediaPath = `word/media/${file.name}`
+      const assetKey = mediaKeyForAssetUrl(url)
       const inst = superRef.current?.getInstance()
       const merged = enrichMediaMapForEditor(
-        sanitizeMediaMap({
-          ...readSuperdocMedia(inst),
-          [key]: withInlineAssetRaw(url),
-        })
+        normalizeMediaMap(
+          {
+            ...readSuperdocMedia(inst),
+            [superdocMediaPath]: inlineUrl,
+            [assetKey]: inlineUrl,
+          },
+          projectId
+        )
       )
       seedMediaOnEditor(inst?.activeEditor ?? null, merged)
       scheduleMediaHydration(inst, merged, [0, 80, 250, 600])
-      return key
+      // SuperDoc expects a URL (or data URL), not a word/media key — otherwise
+      // storage.image.media gets a key as value → "Data URL decoding failed".
+      return inlineUrl
     }
   }, [projectId])
 
@@ -892,22 +949,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   }, [scheduleSave])
 
   const persistedMedia = useMemo(() => {
-    const fromPm = sanitizeMediaMap(extractWordyMedia(editorDocumentPm))
+    const fromPm = extractWordyMedia(editorDocumentPm)
     const fromMarkdown = buildMediaMapFromSectionBodies(sections)
-    const combined = { ...fromMarkdown, ...fromPm }
-
-    // Reconstruct URLs for asset_ keys that have no valid HTTP mapping.
-    // This fixes images uploaded with old code (before the mediaKeyForAssetUrl fix)
-    // whose _wordyMedia entry was a key-to-key mapping instead of key-to-URL.
-    for (const key of Object.keys(combined)) {
-      if (!key.startsWith('word/media/asset_')) continue
-      const v = combined[key]
-      if (v && (v.startsWith('http://') || v.startsWith('https://'))) continue
-      const reconstructed = reconstructAssetUrlFromKey(key, projectId)
-      if (reconstructed) combined[key] = withInlineAssetRaw(reconstructed)
-    }
-
-    return combined
+    return normalizeMediaMap({ ...fromMarkdown, ...fromPm }, projectId)
   }, [editorDocumentPm, sections, projectId])
 
   /** CORS-safe `?inline=1` URLs for SuperDoc display (not persisted to API). */

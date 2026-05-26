@@ -11,6 +11,48 @@ import re
 _THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _BRACKET_BLOCK_RE = re.compile(r"\[(?:[^\[\]]|\n){40,}\]", re.DOTALL)
 
+_SUP_RE = re.compile(r"<sup>(.*?)</sup>", re.DOTALL | re.IGNORECASE)
+_SUB_RE = re.compile(r"<sub>(.*?)</sub>", re.DOTALL | re.IGNORECASE)
+_INLINE_HTML_TAG_RE = re.compile(r"</?(?:b|i|em|strong|s|strike|u|span|mark)[^>]*>", re.IGNORECASE)
+
+_SUPERSCRIPT_MAP: dict[str, str] = {
+    "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+    "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+    "+": "⁺", "-": "⁻", "=": "⁼", "(": "⁽", ")": "⁾",
+    "a": "ᵃ", "b": "ᵇ", "c": "ᶜ", "d": "ᵈ", "e": "ᵉ",
+    "f": "ᶠ", "g": "ᵍ", "h": "ʰ", "i": "ⁱ", "j": "ʲ",
+    "k": "ᵏ", "l": "ˡ", "m": "ᵐ", "n": "ⁿ", "o": "ᵒ",
+    "p": "ᵖ", "r": "ʳ", "s": "ˢ", "t": "ᵗ", "u": "ᵘ",
+    "v": "ᵛ", "w": "ʷ", "x": "ˣ", "y": "ʸ", "z": "ᶻ",
+    "A": "ᴬ", "B": "ᴮ", "C": "ᶜ", "D": "ᴰ", "E": "ᴱ",
+    "G": "ᴳ", "H": "ᴴ", "I": "ᴵ", "J": "ᴶ", "K": "ᴷ",
+    "L": "ᴸ", "M": "ᴹ", "N": "ᴺ", "O": "ᴼ", "P": "ᴾ",
+    "R": "ᴿ", "S": "ˢ", "T": "ᵀ", "U": "ᵁ", "V": "ᵛ", "W": "ᵂ",
+}
+
+_SUBSCRIPT_MAP: dict[str, str] = {
+    "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄",
+    "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉",
+    "+": "₊", "-": "₋", "=": "₌", "(": "₍", ")": "₎",
+    "a": "ₐ", "e": "ₑ", "h": "ₕ", "i": "ᵢ", "j": "ⱼ",
+    "k": "ₖ", "l": "ₗ", "m": "ₘ", "n": "ₙ", "o": "ₒ",
+    "p": "ₚ", "r": "ᵣ", "s": "ₛ", "t": "ₜ", "u": "ᵤ",
+    "v": "ᵥ", "x": "ₓ",
+}
+
+
+def _to_unicode_script(text: str, table: dict[str, str]) -> str:
+    """Convert each character through table; fall back to original char if not found."""
+    return "".join(table.get(ch, ch) for ch in text)
+
+
+def _convert_html_inline(text: str) -> str:
+    """Replace <sup>/<sub> with Unicode equivalents; strip other inline HTML tags."""
+    text = _SUP_RE.sub(lambda m: _to_unicode_script(m.group(1), _SUPERSCRIPT_MAP), text)
+    text = _SUB_RE.sub(lambda m: _to_unicode_script(m.group(1), _SUBSCRIPT_MAP), text)
+    text = _INLINE_HTML_TAG_RE.sub("", text)
+    return text
+
 # Process-narration line patterns (Spanish + English common in reasoning models).
 _META_LINE_RE = re.compile(
     r"^\s*(?:"
@@ -157,6 +199,7 @@ def sanitize_section_markdown(raw: str) -> str:
     text = _extract_after_contenido_label(text)
     text = _drop_change_summary_blocks(text)
     text = _drop_meta_lines(text)
+    text = _convert_html_inline(text)
     return text.strip()
 
 

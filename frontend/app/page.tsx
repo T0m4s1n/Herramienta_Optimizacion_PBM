@@ -3,22 +3,22 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
- Rocket,
- Sun,
- Moon,
- ChevronDown,
- Search,
- Globe,
- ArrowRight,
- Headphones,
- Menu,
- X,
- FileText,
- LayoutTemplate,
- ListTree,
- Cloud,
- MessageSquare,
+  Sun,
+  Moon,
+  ChevronDown,
+  Search,
+  Globe,
+  ArrowRight,
+  Headphones,
+  Menu,
+  X,
+  FileText,
+  LayoutTemplate,
+  ListTree,
+  Cloud,
+  MessageSquare,
 } from 'lucide-react'
+import Image from 'next/image'
 import { cn } from '@/lib/utils'
 import Link from 'next/link'
 
@@ -134,14 +134,21 @@ export default function LandingPage() {
     )}
    >
     <div className="mx-auto flex h-20 items-center justify-between px-6 lg:px-10">
-     {/* Floating Logo (Light Version) */}
+     {/* Floating Logo */}
      <Link href="/" className="group flex items-center gap-2.5 transition-all">
-      <motion.div 
+      <motion.div
        whileHover={{ rotate: 12, scale: 1.1 }}
-       className="relative"
+       className="relative h-10 w-10"
       >
-       <div className="absolute inset-0 bg-primary/10 blur-xl rounded-full scale-150 animate-pulse" />
-       <Rocket className="relative h-7 w-7 text-primary transition-transform" />
+       <div className="absolute inset-0 rounded-full bg-primary/10 blur-xl scale-150 animate-pulse" />
+       <Image
+        src="/wordy-logo.png"
+        alt="Logo Wordy"
+        width={32}
+        height={32}
+        className="relative h-8 w-8 rounded-xl object-contain"
+        priority
+      />
       </motion.div>
       <span className={cn('text-xl font-bold tracking-tighter group-hover:text-primary transition-colors', isDark ? 'text-white' : 'text-slate-900')}>Wordy</span>
      </Link>
@@ -591,11 +598,17 @@ export default function LandingPage() {
    </section>
 
    <footer className={cn('border-t transition-colors duration-300', isDark ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-white')}>
-    <div className="container mx-auto px-6 py-12 lg:px-10 lg:py-14">
+      <div className="container mx-auto px-6 py-12 lg:px-10 lg:py-14">
      <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
       <div className="lg:col-span-1">
        <Link href="/" className="inline-flex items-center gap-2 text-slate-900">
-        <Rocket className="h-5 w-5 text-primary" />
+        <Image
+          src="/wordy-logo.png"
+          alt="Logo Wordy"
+          width={20}
+          height={20}
+          className="h-5 w-5 rounded object-contain"
+        />
         <span className="text-lg font-black tracking-tight">Wordy</span>
        </Link>
        <p className="mt-3 max-w-xs text-sm leading-relaxed text-slate-600">

@@ -4,6 +4,15 @@ import { LEGACY_ROUTE_REDIRECTS } from './lib/routes';
 
 const nextConfig: NextConfig = {
   transpilePackages: ['superdoc', '@superdoc-dev/react'],
+  // Vue compile-time flags for superdoc (Turbopack + webpack)
+  compiler: {
+    define: {
+      __VUE_OPTIONS_API__: true,
+      __VUE_PROD_DEVTOOLS__: false,
+      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,
+    },
+  },
+  turbopack: {},
   /**
    * Legal legacy paths and Spanish app routes → English paths (permanent 308).
    */

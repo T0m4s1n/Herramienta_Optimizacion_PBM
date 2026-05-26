@@ -9,7 +9,13 @@ import { mergeLiveSectionsForRemount } from '@/lib/editor/mergeLiveSectionsForRe
 import { getCoverSectionTitle } from '@/lib/editor/documentTemplateStyles'
 import { reapplyEditorDocumentStyles } from '@/lib/editor/reapplyEditorDocumentStyles'
 import { buildCoverMarkdownFromRecord, type ThesisCoverWithConfidence } from '@/lib/thesisCoverContent'
-import { isSubstantivePmJson } from '@/lib/editor-v2/documentContent'
+import {
+  isSubstantivePmJson,
+  mergeSectionsPreservingBodies,
+  pmPlainTextLength,
+  sectionBodiesCharTotal,
+  shouldPersistMarkdownAsSectionBodies,
+} from '@/lib/editor-v2/documentContent'
 import type { EditorStyleProfile, ProjectSavedCitation, ProjectSection } from '@/lib/projectTypes'
 import { updateProject } from '@/lib/projectsStorage'
 
@@ -42,6 +48,8 @@ export type ApplyChatProjectPatchResult = {
   savedCitations?: ProjectSavedCitation[]
   thesisCover?: ThesisCoverWithConfidence
   remountEditor: boolean
+  /** Typography/format changed without remounting the editor. */
+  styleChangeOnly: boolean
   /** Insert figures in the editor (live or after remount). */
   imageInserts: ChatImageInsertPatch[]
   /** When true, remount from section markdown (do not reuse stale PM). */
@@ -106,6 +114,11 @@ export async function applyChatProjectPatch(
   let nextThesisCover: ThesisCoverWithConfidence | undefined
   const imageInserts = collectImageInserts(patch)
   let rewrittenSectionId: string | null = null
+  const styleOnlyIntent =
+    !patch.rewrittenSection &&
+    !patch.thesisCover &&
+    imageInserts.length === 0 &&
+    (typeof patch.documentFormat === 'string' || !!patch.documentFormatOverrides)
 
   if (typeof patch.documentFormat === 'string' && patch.documentFormat.trim()) {
     apiPatch.documentFormat = patch.documentFormat.trim()
@@ -137,16 +150,56 @@ export async function applyChatProjectPatch(
     nextSaved = apiPatch.savedCitations
   }
 
-  if (Array.isArray(patch.sections) && patch.sections.length > 0) {
+  if (!styleOnlyIntent && Array.isArray(patch.sections) && patch.sections.length > 0) {
     const fromPatch = patch.sections as Array<{ id?: string; title?: string; body?: string }>
+    let contentChanged = false
+    const beforeTotal = nextSections.reduce((n, s) => n + ((s.body ?? '').trim().length), 0)
+
     nextSections = nextSections.map((s) => {
       const hit = fromPatch.find(
         (p) => (p.id && p.id === s.id) || (p.title && p.title.trim().toUpperCase() === s.title.trim().toUpperCase())
       )
-      return hit && typeof hit.body === 'string' ? { ...s, body: hit.body } : s
+      if (!hit || typeof hit.body !== 'string') return s
+
+      const incoming = hit.body
+      const currentBody = (s.body ?? '').toString()
+
+      // If the incoming patch provides an empty body, and we already have
+      // content, treat it as "no-op". This prevents wiping content when
+      // markdown extraction breaks (e.g., after images).
+      if (incoming.trim().length === 0 && currentBody.trim().length > 0) {
+        return s
+      }
+
+      if (incoming.trim() !== currentBody.trim()) contentChanged = true
+      return { ...s, body: incoming }
     })
-    apiPatch.sections = nextSections.map((s) => ({ id: s.id, title: s.title, body: s.body }))
-    remountEditor = true
+
+    const afterTotal = nextSections.reduce((n, s) => n + ((s.body ?? '').trim().length), 0)
+    const hasStyleChange =
+      apiPatch.documentFormat !== undefined || apiPatch.documentFormatOverrides !== undefined
+
+    // Only remount + persist sections when we truly changed content.
+    // For style-only patches (common case), this avoids rebuilding the editor
+    // from markdown that may be incomplete after images.
+    if (contentChanged) {
+      // Safety: if the incoming patch would shrink the document drastically, it's
+      // likely an extraction failure (common after images). In that case, keep
+      // the existing section bodies and apply only the style changes.
+      //
+      // We only activate this guard when style changes are part of the patch.
+      const shrinkRatio = beforeTotal > 0 ? afterTotal / beforeTotal : 1
+      const suspiciousWipe = beforeTotal > 400 && afterTotal < 200
+      const suspiciousShrink = beforeTotal > 800 && shrinkRatio < 0.35
+
+      if (hasStyleChange && (suspiciousWipe || suspiciousShrink)) {
+        // Revert the section bodies to the original input (do not persist sections).
+        nextSections = input.sections
+      } else {
+        apiPatch.sections = nextSections.map((s) => ({ id: s.id, title: s.title, body: s.body }))
+        remountEditor = true
+      }
+    }
   }
 
   const rewritten = patch.rewrittenSection
@@ -191,6 +244,7 @@ export async function applyChatProjectPatch(
       savedCitations: nextSaved,
       thesisCover: nextThesisCover,
       remountEditor: false,
+      styleChangeOnly: false,
       remountFromMarkdown: false,
       imageInserts,
       applyPmImageInserts: true,
@@ -230,9 +284,36 @@ export async function applyChatProjectPatch(
     }
   }
 
+  if (remountEditor) {
+    const snap = await exportLiveEditorSnapshot(input.getSuperDocInstance(), input.sections)
+    const livePmText = snap ? pmPlainTextLength(snap.editorDocumentPm) : 0
+    const sectionBodyTotal = sectionBodiesCharTotal(nextSections)
+    if (snap && livePmText > 200 && sectionBodyTotal < livePmText * 0.3) {
+      remountEditor = false
+      remountFromMarkdown = false
+      delete apiPatch.sections
+      if (isSubstantivePmJson(snap.editorDocumentPm)) {
+        apiPatch.editorDocumentPm = snap.editorDocumentPm
+        apiPatch.editorSchemaVersion = 1
+      }
+      nextSections = input.sections
+    }
+  }
+
+  const styleChangeOnly = hasStyleChange && !remountEditor && styleOnlyIntent
+  if (styleChangeOnly && !apiPatch.editorDocumentPm) {
+    const snap = await exportLiveEditorSnapshot(input.getSuperDocInstance(), input.sections)
+    if (snap && isSubstantivePmJson(snap.editorDocumentPm)) {
+      apiPatch.editorDocumentPm = snap.editorDocumentPm
+      apiPatch.editorSchemaVersion = 1
+    }
+  }
+
   const updated = await updateProject(input.projectId, apiPatch)
   if (updated) {
-    if (updated.sections?.length) nextSections = updated.sections
+    if (updated.sections?.length) {
+      nextSections = mergeSectionsPreservingBodies(nextSections, updated.sections)
+    }
     if (updated.documentFormat) nextFormat = updated.documentFormat
     if (updated.documentFormatOverrides) nextOverrides = updated.documentFormatOverrides
     if (updated.name) nextName = updated.name
@@ -280,9 +361,12 @@ export async function applyChatProjectPatch(
     savedCitations: nextSaved,
     thesisCover: nextThesisCover,
     remountEditor,
+    styleChangeOnly,
     remountFromMarkdown,
     imageInserts: applyPmImageInserts ? imageInserts : [],
     applyPmImageInserts,
-    editorDocumentPm: remountFromMarkdown ? {} : undefined,
+    editorDocumentPm: remountFromMarkdown
+      ? {}
+      : (apiPatch.editorDocumentPm as Record<string, unknown> | undefined),
   }
 }

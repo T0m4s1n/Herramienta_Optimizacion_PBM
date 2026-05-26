@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { Rocket } from 'lucide-react'
+import Image from 'next/image'
 import { motion } from 'framer-motion'
 import GranularBackground from '@/components/GranularBackground'
 
@@ -26,7 +26,14 @@ export function AuthSplitLayout({ children, eyebrow, title, description }: AuthS
             animate={{ scale: 1, opacity: 1 }}
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary"
           >
-            <Rocket className="h-6 w-6 text-primary-foreground" />
+            <Image
+              src="/wordy-logo.png"
+              alt="Logo Wordy"
+              width={32}
+              height={32}
+              className="h-8 w-8 rounded-lg object-contain"
+              priority
+            />
           </motion.div>
           <span className="text-xl font-bold tracking-tight text-slate-900">Wordy</span>
         </Link>

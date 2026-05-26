@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ComponentType } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import {
   ChevronRight,
@@ -11,7 +12,6 @@ import {
   LayoutGrid,
   Plus,
   Menu,
-  Rocket,
   Settings,
   Clock3,
   User,
@@ -305,9 +305,16 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
         <div className="border-b border-[#D8D8D8] px-4 py-5">
           <Link
             href="/projects"
-            className="flex items-center gap-2 rounded-md px-1 py-1 text-[#171717] transition hover:bg-white/50"
+            className="flex items-center gap-2 rounded-md px-1 py-1 text-[#171717] transition hover:bg白/50"
           >
-            <Rocket className="h-7 w-7 shrink-0 text-primary" strokeWidth={1.9} />
+            <Image
+              src="/wordy-logo.png"
+              alt="Logo Wordy"
+              width={32}
+              height={32}
+              className="h-8 w-8 shrink-0 rounded-lg object-contain"
+              priority
+            />
             <span className="text-[26px] font-black tracking-tight">Wordy</span>
           </Link>
         </div>
@@ -343,7 +350,14 @@ export function ProyectosShell({ children }: { children: React.ReactNode }) {
       >
         <div className="flex items-center justify-between border-b border-[#D8D8D8] px-4 py-4">
           <Link href="/projects" className="flex items-center gap-2 font-bold" onClick={() => setMobileNav(false)}>
-            <Rocket className="h-7 w-7 text-primary" />
+            <Image
+              src="/wordy-logo.png"
+              alt="Logo Wordy"
+              width={28}
+              height={28}
+              className="h-7 w-7 rounded-lg object-contain"
+              priority
+            />
             Wordy
           </Link>
           <button

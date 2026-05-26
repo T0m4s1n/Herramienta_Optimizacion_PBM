@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import Image from 'next/image'
 import {
   Check,
   ChevronDown,
@@ -703,6 +704,14 @@ export function EditorWorkspaceHeader({
         >
           <ChevronLeft className="h-4 w-4" />
         </Link>
+        <Image
+          src="/wordy-logo.png"
+          alt="Logo Wordy"
+          width={20}
+          height={20}
+          className="h-5 w-5 shrink-0 object-contain"
+          priority
+        />
 
         <input
           value={name}

@@ -999,7 +999,24 @@ export async function uploadProjectAsset(
       res.status
     )
   }
-  return data.asset
+  // Normalize the proxy URL scheme: Django may return http:// if it runs
+  // behind a reverse proxy without SECURE_PROXY_SSL_HEADER set. Replace the
+  // origin with the configured API base so stored URLs are always HTTPS in prod.
+  const asset = data.asset
+  if (asset.url) {
+    try {
+      const apiBase = getPbmApiBaseUrl()
+      const parsed = new URL(asset.url)
+      const baseParsed = new URL(apiBase)
+      if (parsed.hostname === baseParsed.hostname && parsed.protocol !== baseParsed.protocol) {
+        parsed.protocol = baseParsed.protocol
+        asset.url = parsed.toString()
+      }
+    } catch {
+      // keep original url on parse error
+    }
+  }
+  return asset
 }
 
 export async function listProjectAssets(projectId: string): Promise<ProjectAsset[]> {

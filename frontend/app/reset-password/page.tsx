@@ -6,8 +6,9 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
+import Image from 'next/image'
 import { motion } from 'framer-motion'
-import { Rocket, Loader2, CheckCircle2, KeyRound } from 'lucide-react'
+import { Loader2, CheckCircle2, KeyRound } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   consumePasswordResetToken,
@@ -188,7 +189,14 @@ export default function ResetPasswordPage() {
         <div className="mb-8 flex justify-center">
           <Link href="/" className="flex items-center gap-2">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary shadow-lg shadow-primary/20">
-              <Rocket className="h-7 w-7 text-white" />
+              <Image
+                src="/wordy-logo.png"
+                alt="Logo Wordy"
+                width={32}
+                height={32}
+                className="h-8 w-8 rounded-xl object-contain"
+                priority
+              />
             </div>
             <span className="text-2xl font-bold tracking-tight text-white">Wordy</span>
           </Link>

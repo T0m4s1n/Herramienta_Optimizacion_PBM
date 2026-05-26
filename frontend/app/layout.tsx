@@ -27,6 +27,14 @@ const fontVars = `${poppins.variable} ${sourceSerif4.variable}`
 export const metadata: Metadata = {
   title: "Wordy",
   description: "Una plataforma inteligente para gestionar tus proyectos",
+  icons: {
+    icon: [
+      { url: "/icon.png?v=2", type: "image/png", sizes: "32x32" },
+      { url: "/icon.png?v=2", type: "image/png", sizes: "192x192" },
+    ],
+    shortcut: "/icon.png?v=2",
+    apple: "/apple-icon.png?v=2",
+  },
 }
 
 export default function RootLayout({

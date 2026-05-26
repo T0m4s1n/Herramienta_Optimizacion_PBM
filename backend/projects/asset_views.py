@@ -202,27 +202,33 @@ class ProjectAssetRawView(APIView):
         if not asset or not asset.file:
             return error_response("NOT_FOUND", "Asset not found", status.HTTP_404_NOT_FOUND)
 
-        # `?inline=1` serves bytes in the API response (with middleware CORS).
-        # SuperDoc `fetch(url)` on DOCX export; 302 to R2 or /media often fails
-        # CORS from the frontend origin (localhost:3000).
-        if request.GET.get("inline") == "1":
-            mime = (asset.mime_type or "application/octet-stream").split(";")[0].strip()
+        mime = (asset.mime_type or "application/octet-stream").split(";")[0].strip()
+
+        # `?inline=1` OR filesystem storage (dev): serve bytes directly so that
+        # cross-origin fetch (SuperDoc export, editor preload) always gets CORS headers
+        # from the corsheaders middleware, avoiding blocked requests against /media/.
+        from django.core.files.storage import FileSystemStorage
+        using_filesystem = isinstance(asset.file.storage, FileSystemStorage)
+
+        if request.GET.get("inline") == "1" or using_filesystem:
             try:
-                return FileResponse(asset.file.open("rb"), content_type=mime)
+                response = FileResponse(asset.file.open("rb"), content_type=mime)
+                # Allow browsers to cache the bytes (immutable asset content).
+                response["Cache-Control"] = "public, max-age=86400, immutable"
+                return response
             except Exception:
                 return error_response("NOT_FOUND", "Asset file unavailable", status.HTTP_404_NOT_FOUND)
 
-        # `.file.url` yields signed (S3Storage) or public (/media/) URL transparently.
-        # 302 (temporary) because the signed URL changes each time;
-        # the browser should not cache the redirect.
+        # Object storage (R2/S3): redirect to a fresh signed URL.
+        # `.file.url` yields signed URL transparently.
+        # 302 (temporary) because the signed URL changes each time.
         try:
             target = asset.file.url
         except Exception:
             return error_response("NOT_FOUND", "Asset URL unavailable", status.HTTP_404_NOT_FOUND)
 
         response = HttpResponseRedirect(target)
-        # Browsers honor these hints to avoid aggressively caching the
-        # 302 response (the signed URL changes each time).
+        # Prevent browsers from caching the 302 (signed URLs expire).
         response["Cache-Control"] = "no-store, private, max-age=0"
         response["Pragma"] = "no-cache"
         return response

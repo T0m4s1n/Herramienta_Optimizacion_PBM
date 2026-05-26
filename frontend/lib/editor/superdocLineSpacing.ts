@@ -65,12 +65,6 @@ export function applyLineSpacingToBlock(
 
   const line = lineHeightMultiplierToLineTwips(multiplier)
   try {
-    paragraphApi.clearSpacing?.({ target })
-  } catch {
-    /* noop */
-  }
-
-  try {
     const result = paragraphApi.setSpacing({
       target,
       line,

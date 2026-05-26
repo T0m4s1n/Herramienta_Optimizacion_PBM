@@ -138,6 +138,8 @@ function applyLineHeightToAllBlocks(
     if (!nodeId) continue
     const type = block.type ?? 'paragraph'
     if (type !== 'paragraph' && type !== 'heading' && type !== 'listItem') continue
+    const textLen = (block.text ?? '').length
+    if (textLen === 0 && type === 'paragraph') continue
 
     const target = paragraphBlockTarget(nodeId, type)
     if (applyLineSpacingToBlock(paragraphApi, target, multiplier)) {
