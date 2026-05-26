@@ -269,10 +269,10 @@ def _extract_stream_delta(event: dict) -> tuple[str, str]:
 
 
 def _extract_fim_stream_delta(event: dict) -> str:
-    """Extrae el delta para el endpoint `/completions` (FIM).
+    """Extract the delta for the `/completions` (FIM) endpoint.
 
-    A diferencia de chat/completions, los chunks de `completions` no usan
-    `delta.content` sino `choices[0].text` directamente.
+    Unlike chat/completions, `completions` chunks use `choices[0].text`
+    directly instead of `delta.content`.
     """
     choices = event.get("choices")
     if not isinstance(choices, list) or not choices:
@@ -357,7 +357,7 @@ def chat_completion_stream(*, system: str, user: str) -> Iterator[AIProviderStre
 def document_completion_stream(
     *, system: str, user: str, model: str
 ) -> Iterator[AIProviderStreamChunk]:
-    """Stream sin thinking/reasoning: solo texto que va al documento (prepare fallback)."""
+    """Stream without thinking/reasoning: document text only (prepare fallback)."""
     yield from _stream_chat_completion(system=system, user=user, model=model, reasoning_effort=None)
 
 

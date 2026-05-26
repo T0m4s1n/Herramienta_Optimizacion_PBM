@@ -943,7 +943,7 @@ _INLINE_META_LINE_RE = re.compile(
 
 
 def _inline_edit_stream_delta(chunk: AIProviderStreamChunk) -> str:
-    """Solo texto visible; excluye reasoning/thinking del proveedor (DeepSeek, etc.)."""
+    """Visible text only; excludes provider reasoning/thinking (DeepSeek, etc.)."""
     if chunk.kind == "thinking":
         return ""
     return chunk.delta if isinstance(chunk.delta, str) else ""
@@ -1043,8 +1043,8 @@ class ProjectAIInlineEditView(APIView):
         context = payload.get("context") or {}
         custom_instruction = (payload.get("customInstruction") or "").strip()
         # mode: 'insert' → FIM (Fill In the Middle, ~30–50% faster time-to-first-token);
-        # 'replace' → chat completion (necesita instruction-following).
-        # Default 'replace' por backward-compat con la firma original.
+        # 'replace' → chat completion (needs instruction-following).
+        # Default 'replace' for backward-compat with the original signature.
         edit_mode = (payload.get("mode") or "replace").strip().lower()
 
         if not selected_text:
@@ -1069,7 +1069,7 @@ class ProjectAIInlineEditView(APIView):
         system_prompt = (
             "Document editor. Reply ONLY with text that replaces the selection. "
             "Same language as the fragment. Forbidden: explain, English meta-text, repeat "
-            "instrucciones, comillas envolventes, encabezados o etiquetas."
+            "instructions, wrapping quotes, headings, or tags."
         )
         user_prompt = _build_inline_edit_user_prompt(
             action=action,
@@ -1078,12 +1078,12 @@ class ProjectAIInlineEditView(APIView):
             context=context,
         )
 
-        # ---- FIM prompt para mode='insert' ----
-        # Para "insert" no tenemos texto a transformar: el `selectedText` es el bloque actual
+        # ---- FIM prompt for mode='insert' ----
+        # For "insert" there is no text to transform: `selectedText` is the current block
         # and the model should continue naturally. FIM works well here because:
         # - No instruction-following needed ("write this")—just continue context.
-        # - El proveedor optimiza el TTFT para FIM (objetivo: code/text completion).
-        # Construimos prefix = before + selectedText, suffix = after; FIM rellena entre ambos.
+        # - The provider optimizes TTFT for FIM (code/text completion).
+        # Build prefix = before + selectedText, suffix = after; FIM fills the gap.
         fim_prefix = ""
         fim_suffix = ""
         if edit_mode == "insert":
@@ -1166,7 +1166,7 @@ class ProjectAIInlineEditView(APIView):
             except AIProviderError as e:
                 yield _sse(
                     "failed",
-                    {"errorCode": e.code, "message": "Error del proveedor IA durante el stream."},
+                    {"errorCode": e.code, "message": "AI provider error during stream."},
                 )
             except Exception:
                 yield _sse(
