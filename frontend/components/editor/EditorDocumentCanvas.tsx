@@ -10,14 +10,22 @@ type EditorDocumentCanvasProps = {
   wideViewport: boolean
   children: ReactNode
   paperSize?: PaperSizeId
+  /** SuperDoc's own zoom (percent): the page box follows the zoomed page so it stays centered. */
+  zoomPercent?: number
 }
 
 export function EditorDocumentCanvas({
   wideViewport,
   children,
   paperSize = 'carta',
+  zoomPercent = 100,
 }: EditorDocumentCanvasProps) {
-  const page = PAPER_SIZES[paperSize]
+  const paper = PAPER_SIZES[paperSize]
+  const zoom = zoomPercent / 100
+  const page = {
+    pageWidthPx: Math.round(paper.pageWidthPx * zoom),
+    pageHeightPx: Math.round(paper.pageHeightPx * zoom),
+  }
 
   return (
     <motion.div

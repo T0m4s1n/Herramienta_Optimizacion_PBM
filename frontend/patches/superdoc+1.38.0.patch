@@ -1,0 +1,26 @@
+diff --git a/node_modules/superdoc/dist/chunks/src-BVQIVWN5.es.js b/node_modules/superdoc/dist/chunks/src-BVQIVWN5.es.js
+index e3b3697..7f012e8 100644
+--- a/node_modules/superdoc/dist/chunks/src-BVQIVWN5.es.js
++++ b/node_modules/superdoc/dist/chunks/src-BVQIVWN5.es.js
+@@ -98620,7 +98620,7 @@ function hydrateImageBlocks(blocks, mediaFiles) {
+ 			const base64 = normalizedMedia.get(normalized);
+ 			if (!base64) continue;
+ 			const finalExt = extension ?? inferExtensionFromPath(normalized) ?? "jpeg";
+-			return base64.startsWith("data:") ? base64 : `data:image/${finalExt};base64,${base64}`;
++			return base64.startsWith("data:") || /^(https?:|blob:)/i.test(base64) ? base64 : `data:image/${finalExt};base64,${base64}`;
+ 		}
+ 	};
+ 	const hydrateRuns = (runs) => {
+diff --git a/node_modules/superdoc/dist/chunks/src-Cr1Y8HpM.cjs b/node_modules/superdoc/dist/chunks/src-Cr1Y8HpM.cjs
+index 1d5275b..fdce053 100644
+--- a/node_modules/superdoc/dist/chunks/src-Cr1Y8HpM.cjs
++++ b/node_modules/superdoc/dist/chunks/src-Cr1Y8HpM.cjs
+@@ -98711,7 +98711,7 @@ function hydrateImageBlocks(blocks, mediaFiles) {
+ 			const base64 = normalizedMedia.get(normalized);
+ 			if (!base64) continue;
+ 			const finalExt = extension ?? inferExtensionFromPath(normalized) ?? "jpeg";
+-			return base64.startsWith("data:") ? base64 : `data:image/${finalExt};base64,${base64}`;
++			return base64.startsWith("data:") || /^(https?:|blob:)/i.test(base64) ? base64 : `data:image/${finalExt};base64,${base64}`;
+ 		}
+ 	};
+ 	const hydrateRuns = (runs) => {

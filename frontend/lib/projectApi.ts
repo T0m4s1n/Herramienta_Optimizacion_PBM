@@ -47,6 +47,15 @@ export type PrepareJob = {
   finishedAt: string | null
   errorCode: string | null
   reasoningText?: string
+  currentSectionIndex?: number
+  /** Per-section drafting status written by the backend worker. */
+  sectionProgress?: PrepareSectionProgress[]
+}
+
+export type PrepareSectionProgress = {
+  title: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+  words: number
 }
 
 export type AiMessageResponse = {
@@ -163,10 +172,17 @@ export type CoverSuggestResponse = {
   layoutId: string
 }
 
-export async function suggestProjectCover(projectId: string): Promise<CoverSuggestResponse> {
+/**
+ * AI cover suggestion. `fields` are the values currently in the form (even unsaved):
+ * the backend keeps them and only fills the empty ones.
+ */
+export async function suggestProjectCover(
+  projectId: string,
+  fields?: Record<string, string>
+): Promise<CoverSuggestResponse> {
   return pbmFetch<CoverSuggestResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/cover/suggest`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify(fields ? { fields } : {}), timeoutMs: 90000 }
   )
 }
 
@@ -186,7 +202,7 @@ export async function getProjectRequirementsStatus(projectId: string) {
 export async function uploadRequirementAttachment(projectId: string, file: File) {
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('You must sign in to attach files.', 'UNAUTHORIZED', 401)
+    throw new ApiError('Inicia sesión para adjuntar archivos.', 'UNAUTHORIZED', 401)
   }
   const form = new FormData()
   form.append('file', file)
@@ -212,7 +228,7 @@ export async function uploadRequirementAttachment(projectId: string, file: File)
   if (!res.ok || !data.attachment) {
     const code = (data.error?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
     throw new ApiError(
-      data.error?.message || `Request failed (${res.status})`,
+      data.error?.message || 'Algo salió mal. Intenta de nuevo.',
       code,
       res.status
     )
@@ -268,11 +284,51 @@ export async function autofillRequirementsFromAttachments(
   }
 }
 
+export type BriefField = keyof ProjectRequirementsPayload
+
+export type BriefAISuggestPayload = {
+  /** Short free-text description of the document written by the user. */
+  description?: string
+  /** Current (possibly unsaved) form values: gives the AI context and avoids repeating them. */
+  current?: Partial<ProjectRequirementsPayload>
+  /** Fields to propose. Omitted = every field that is empty in `current`. */
+  fields?: BriefField[]
+  /** Planned section titles, for extra context. */
+  sections?: string[]
+  /** Attachments to read. Omitted = all project attachments. */
+  attachmentIds?: string[]
+}
+
+export type BriefAISuggestResponse = {
+  suggestions: Partial<Record<BriefField, string>>
+  sources: Array<{ attachmentId: string; filename: string; readable: boolean }>
+}
+
+/** Proposes brief fields with AI (`POST …/requirements/ai-suggest`). Throws ApiError. */
+export async function suggestRequirementsWithAI(projectId: string, payload: BriefAISuggestPayload) {
+  return pbmFetch<BriefAISuggestResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/requirements/ai-suggest`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      // Reading attachments + a reasoning model can take a while.
+      timeoutMs: 120000,
+    }
+  )
+}
+
 export async function createPrepareJob(
   projectId: string,
-  options?: { reasoning?: ReasoningPayload; timeoutMs?: number }
+  options?: {
+    reasoning?: ReasoningPayload
+    timeoutMs?: number
+    /** Planned sections (min paragraphs) so the backend worker drafts with the right depth. */
+    plannedSections?: Array<{ title: string; minParagraphs: number }>
+  }
 ) {
-  const payload = options?.reasoning?.effort ? { reasoning: { effort: options.reasoning.effort } } : {}
+  const payload: Record<string, unknown> = {}
+  if (options?.reasoning?.effort) payload.reasoning = { effort: options.reasoning.effort }
+  if (options?.plannedSections?.length) payload.options = { plannedSections: options.plannedSections }
   const data = await pbmFetch<{ job: PrepareJob }>(`/api/projects/${encodeURIComponent(projectId)}/prepare`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -311,7 +367,7 @@ export async function requestDocumentSelectionAssist(
   input: DocumentSelectionAssistRequest
 ): Promise<DocumentSelectionAssistResult> {
   if (input.action === 'custom' && !input.customInstruction?.trim()) {
-    throw new ApiError('Custom action instruction is required.', 'INVALID', 400)
+    throw new ApiError('Escribe una instrucción para la IA.', 'INVALID', 400)
   }
   const body: Record<string, unknown> = {
     sectionId: input.sectionId,
@@ -350,7 +406,7 @@ export async function requestDocumentSelectionAssist(
   const fromMessage = data.message?.response?.trim() ?? ''
   const replacementText = fromFields || fromMessage
   if (!replacementText) {
-    throw new ApiError('The backend did not return text to replace the selection.', 'UNKNOWN', 502)
+    throw new ApiError('La IA no devolvió texto para reemplazar la selección.', 'UNKNOWN', 502)
   }
   return { replacementText, message: data.message }
 }
@@ -393,11 +449,11 @@ export async function streamInlineEdit(
   }
 ): Promise<{ text: string }> {
   if (input.action === 'custom' && !input.customInstruction?.trim()) {
-    throw new ApiError('Custom action instruction is required.', 'INVALID', 400)
+    throw new ApiError('Escribe una instrucción para la IA.', 'INVALID', 400)
   }
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('You must sign in to use AI.', 'UNAUTHORIZED', 401)
+    throw new ApiError('Inicia sesión para usar la IA.', 'UNAUTHORIZED', 401)
   }
   const body: Record<string, unknown> = {
     selectedText: input.selectedText,
@@ -439,7 +495,7 @@ export async function streamInlineEdit(
     )
     if (res.status === 404 || res.status === 405 || res.status === 501) {
       throw new ApiError(
-        'Inline-edit endpoint is not available on this backend.',
+        'La edición con IA no está disponible en este momento.',
         'NOT_FOUND',
         res.status
       )
@@ -454,7 +510,7 @@ export async function streamInlineEdit(
           detail = parsed?.error?.message ?? ''
           if (parsed?.error?.code) {
             throw new ApiError(
-              detail || 'Failed to start editing.',
+              detail || 'No se pudo iniciar la edición con IA.',
               parsed.error.code as ApiErrorCode,
               res.status
             )
@@ -464,7 +520,7 @@ export async function streamInlineEdit(
         if (parseError instanceof ApiError) throw parseError
       }
       throw new ApiError(
-        `Could not open edit stream (${res.status})`,
+        'No se pudo iniciar la edición con IA. Intenta de nuevo.',
         'UNKNOWN',
         res.status
       )
@@ -508,7 +564,7 @@ export async function streamInlineEdit(
           }
         } else if (event === 'failed') {
           throw new ApiError(
-            parsed.message || 'AI failed during editing.',
+            parsed.message || 'La IA falló mientras editaba. Intenta de nuevo.',
             (parsed.errorCode as ApiErrorCode | undefined) ?? 'AI_PROVIDER_ERROR',
             502
           )
@@ -531,8 +587,8 @@ export async function streamInlineEdit(
     if (!finalText) {
       throw new ApiError(
         receivedAny
-          ? 'AI returned empty text.'
-          : 'Edit stream finished with no content.',
+          ? 'La IA no devolvió contenido.'
+          : 'La IA no devolvió contenido.',
         'AI_PROVIDER_ERROR',
         502
       )
@@ -541,7 +597,7 @@ export async function streamInlineEdit(
   } catch (error) {
     if (controller.signal.aborted) {
       throw new ApiError(
-        'Editing took too long to respond.',
+        'La edición con IA tardó demasiado. Intenta de nuevo.',
         'TIMEOUT',
         408
       )
@@ -629,8 +685,8 @@ export async function waitForAiMessageOutcomes(
       if (failed) {
         throw new ApiError(
           failed.errorCode
-            ? `AI did not complete the work (${failed.errorCode}).`
-            : 'AI did not complete the work.',
+            ? 'La IA no pudo completar el trabajo. Intenta de nuevo.'
+            : 'La IA no pudo completar el trabajo. Intenta de nuevo.',
           (failed.errorCode as ApiErrorCode | undefined) ?? 'AI_PROVIDER_ERROR',
           502
         )
@@ -641,7 +697,7 @@ export async function waitForAiMessageOutcomes(
   }
 
   throw new ApiError(
-    'AI took too long to complete one or more requests.',
+    'La IA tardó demasiado en responder. Intenta de nuevo.',
     'AI_PROVIDER_TIMEOUT',
     408
   )
@@ -687,7 +743,7 @@ export async function sendAiEditMessageStream(
 ) {
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('You must sign in to use AI.', 'UNAUTHORIZED', 401)
+    throw new ApiError('Inicia sesión para usar la IA.', 'UNAUTHORIZED', 401)
   }
   const payload = buildAiMessagePayload(input)
   const controller = new AbortController()
@@ -710,7 +766,7 @@ export async function sendAiEditMessageStream(
       }
     )
     if (!res.ok || !res.body) {
-      throw new ApiError(`Could not open AI stream (${res.status})`, 'UNKNOWN', res.status)
+      throw new ApiError('No se pudo conectar con la IA. Intenta de nuevo.', 'UNKNOWN', res.status)
     }
 
     const reader = res.body.getReader()
@@ -740,7 +796,7 @@ export async function sendAiEditMessageStream(
         handlers?.onEvent?.(event, parsed)
         if (event === 'message_failed') {
           throw new ApiError(
-            parsed.message || 'AI generation failed during the stream.',
+            parsed.message || 'La IA falló mientras generaba el contenido. Intenta de nuevo.',
             (parsed.errorCode as ApiErrorCode | undefined) ?? 'UNKNOWN',
             500
           )
@@ -758,7 +814,7 @@ export async function sendAiEditMessageStream(
     const hasText = !!(lastPayload.response?.trim())
     const hasActions = !!(lastPayload.appliedActions?.length)
     if (!hasText && !hasActions) {
-      throw new ApiError('AI stream finished with no content.', 'UNKNOWN', 502)
+      throw new ApiError('La IA no devolvió contenido.', 'UNKNOWN', 502)
     }
 
     return {
@@ -777,7 +833,7 @@ export async function sendAiEditMessageStream(
     } satisfies AiMessageResponse
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new ApiError('The request took too long to respond.', 'TIMEOUT', 408)
+      throw new ApiError('La solicitud tardó demasiado en responder. Intenta de nuevo.', 'TIMEOUT', 408)
     }
     // Compatibility fallback when the backend has no stream or an unstable stream.
     return sendAiEditMessage(input)
@@ -795,6 +851,7 @@ type PrepareEventPayload = {
   errorCode?: string
   reasoningText?: string
   currentSectionIndex?: number
+  sectionProgress?: PrepareSectionProgress[]
 }
 
 type PrepareEventsHandlers = {
@@ -806,7 +863,7 @@ type PrepareEventsHandlers = {
 export async function streamPrepareEvents(projectId: string, handlers: PrepareEventsHandlers) {
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('You must sign in to listen for events.', 'UNAUTHORIZED', 401)
+    throw new ApiError('Inicia sesión para continuar.', 'UNAUTHORIZED', 401)
   }
   const controller = new AbortController()
   const res = await fetch(
@@ -837,7 +894,7 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
     const code = (errorObj?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
     const message =
       (typeof errorObj?.message === 'string' ? errorObj.message : null) ??
-      `Could not open stream (${res.status})`
+      'No se pudo conectar para seguir el progreso. Intenta de nuevo.'
     const details: Record<string, unknown> = {}
     if (errorObj) {
       for (const [key, val] of Object.entries(errorObj)) {
@@ -849,7 +906,7 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
     throw new ApiError(message, code, res.status, Object.keys(details).length ? details : undefined)
   }
   if (!res.body) {
-    throw new ApiError(`Could not open stream (${res.status})`, 'UNKNOWN', res.status)
+    throw new ApiError('No se pudo conectar para seguir el progreso. Intenta de nuevo.', 'UNKNOWN', res.status)
   }
 
   const decoder = new TextDecoder()
@@ -894,7 +951,7 @@ export async function streamPrepareEvents(projectId: string, handlers: PrepareEv
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        handlers.onError?.(error instanceof Error ? error : new Error('Stream interrupted'))
+        handlers.onError?.(error instanceof Error ? error : new Error('Se interrumpió la conexión.'))
       }
     }
   }
@@ -956,7 +1013,7 @@ export async function uploadProjectAsset(
 ): Promise<ProjectAsset> {
   const token = getStoredToken()
   if (!token) {
-    throw new ApiError('You must sign in to upload images.', 'UNAUTHORIZED', 401)
+    throw new ApiError('Inicia sesión para subir imágenes.', 'UNAUTHORIZED', 401)
   }
 
   // Probe dimensions on the client — backend accepts them as hints and stores
@@ -994,7 +1051,7 @@ export async function uploadProjectAsset(
   if (!res.ok || !data.asset) {
     const code = (data.error?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
     throw new ApiError(
-      data.error?.message || `Request failed (${res.status})`,
+      data.error?.message || 'Algo salió mal. Intenta de nuevo.',
       code,
       res.status
     )

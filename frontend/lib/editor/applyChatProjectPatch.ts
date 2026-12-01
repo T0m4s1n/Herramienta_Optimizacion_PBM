@@ -7,7 +7,7 @@ import { isProjectAssetProxyUrl, normalizeAssetProxyUrl } from '@/lib/editor/ass
 import { exportLiveEditorSnapshot } from '@/lib/editor/exportLiveEditorSnapshot'
 import { mergeLiveSectionsForRemount } from '@/lib/editor/mergeLiveSectionsForRemount'
 import { getCoverSectionTitle } from '@/lib/editor/documentTemplateStyles'
-import { reapplyEditorDocumentStyles } from '@/lib/editor/reapplyEditorDocumentStyles'
+import { applyDocumentDefaults } from '@/lib/editor/applyDocumentDefaults'
 import { buildCoverMarkdownFromRecord, type ThesisCoverWithConfidence } from '@/lib/thesisCoverContent'
 import {
   isSubstantivePmJson,
@@ -318,7 +318,10 @@ export async function applyChatProjectPatch(
     if (updated.documentFormatOverrides) nextOverrides = updated.documentFormatOverrides
     if (updated.name) nextName = updated.name
     if (updated.savedCitations) nextSaved = updated.savedCitations
-    if (updated.thesisCover) {
+    // Only when THIS patch changed the cover. The server always returns thesisCover, and its
+    // bodyMarkdown never matches the pipeline's PORTADA text byte for byte: without this guard every
+    // chat change (even a citation) rebuilt the cover and remounted the editor from markdown.
+    if (apiPatch.thesisCover && updated.thesisCover) {
       nextThesisCover = updated.thesisCover
       const coverSection = findCoverSection(nextSections, input.templateId)
       if (coverSection && updated.thesisCover) {
@@ -335,15 +338,12 @@ export async function applyChatProjectPatch(
   if (!remountEditor && hasStyleChange) {
     const inst = input.getSuperDocInstance()
     if (inst) {
+      // Same Word-like path as on load: document defaults (one styles update) + one indent
+      // transaction. The old per-block formatting (reapplyEditorDocumentStyles) issued thousands of
+      // Document API calls, one relayout each: pages looked blank until it caught up.
       window.setTimeout(() => {
-        reapplyEditorDocumentStyles(inst, {
-          templateId: input.templateId,
-          sections: nextSections,
-          editorStyleProfile: input.editorStyleProfile,
-          documentFormat: nextFormat,
-          documentFormatOverrides: nextOverrides,
-        })
-      }, 250)
+        applyDocumentDefaults(inst, nextFormat, nextOverrides)
+      }, 0)
     }
   }
 

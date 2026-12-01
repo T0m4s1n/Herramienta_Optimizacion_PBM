@@ -599,3 +599,15 @@ html {
   }
 }
 
+
+/*
+ * Word-like caret with multiple line spacing (APA double spacing).
+ * SuperDoc draws the caret across the whole line box (e.g. 37 px at 12 pt double spacing) while
+ * the glyphs are centered inside it, so the caret stuck out above the text. Scale it around its
+ * center to the text height; --wordy-caret-scale is set from the document format
+ * (lib/editor/applyDocumentDefaults.ts).
+ */
+.presentation-editor__selection-caret {
+  transform: scaleY(var(--wordy-caret-scale, 1));
+  transform-origin: center;
+}

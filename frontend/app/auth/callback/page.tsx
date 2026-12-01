@@ -112,7 +112,7 @@ export default function AuthCallbackPage() {
           }
           setMessage(
             linkProvResult.reason === 'PROVIDER_NOT_ENABLED'
-              ? 'OAuth no está configurado en el servidor.'
+              ? 'El inicio de sesión con este proveedor no está disponible en este momento.'
               : 'No se pudo vincular el proveedor. Inténtalo de nuevo.'
           )
           return
@@ -170,7 +170,7 @@ export default function AuthCallbackPage() {
           }
           setMessage(
             linkResult.reason === 'PROVIDER_NOT_ENABLED'
-              ? 'OAuth no está configurado en el servidor.'
+              ? 'El inicio de sesión con este proveedor no está disponible en este momento.'
               : 'No se pudo validar tu identidad. Inténtalo de nuevo.'
           )
           return
@@ -200,7 +200,7 @@ export default function AuthCallbackPage() {
       if (!cancelled && !result.ok) {
         setMessage(
           result.reason === 'PROVIDER_NOT_ENABLED'
-            ? 'OAuth no está configurado en el servidor.'
+            ? 'El inicio de sesión con este proveedor no está disponible en este momento.'
             : 'No se pudo validar tu cuenta. Inténtalo de nuevo.'
         )
         return

@@ -59,7 +59,8 @@ export type CoverLayoutProfile = {
 
 function formatAdvisorLine(advisor: string): string {
   let line = normalizeLine(advisor)
-  if (line && !/^asesor\s*:/i.test(line)) {
+  // Keep an explicit role the user (or the AI) wrote: «Director: …», «Tutora: …».
+  if (line && !/^(asesora?|directora?|director|tutora?|codirectora?|codirector)\s*:/i.test(line)) {
     line = `Asesor: ${line}`
   }
   return line

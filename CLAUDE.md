@@ -2,6 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository. `AGENTS.md` at the repo root has the same information for other coding agents.
 
+**Full end-to-end documentation lives in `docs/`** — read these before exploring the code:
+- `docs/ARCHITECTURE.md` — infra, backend/frontend structure, auth/2FA, every AI flow (prompts, tools, SSE), editor sync, known issues, "where to change X" recipes.
+- `docs/DATA.md` — all models, JSON field schemas, API contracts, client storage keys, error codes, migrations.
+- `docs/DESIGN.md` — design tokens, typography, components/class recipes, academic document formats, editor anatomy.
+
 ## Repo shape
 
 Monorepo with two top-level apps:
@@ -110,7 +115,7 @@ The 2FA flow spans several files and must be understood as a whole:
 - `frontend/lib/twoFactor.ts` — API client for all 5 endpoints. Pending state stored in `sessionStorage` key `wordy_pending_2fa_v1`.
 - `frontend/lib/authAccounts.ts` — `loginWithPassword` returns a discriminated union: `{ ok:true, kind:'session', user, token }` | `{ ok:true, kind:'requires_2fa', pendingToken, expiresAt }` | `{ ok:false }`.
 - Login page redirects to `/login/verify` on `requires_2fa`; recover flow is at `/login/recover`.
-- `/cuenta/seguridad` — enroll/disable wizard using `TwoFactorEnrollWizard`, `OtpInput`, `BackupCodesPanel` components.
+- `/account/security` — enroll/disable wizard using `TwoFactorEnrollWizard`, `OtpInput`, `BackupCodesPanel` components.
 
 ### API surface
 

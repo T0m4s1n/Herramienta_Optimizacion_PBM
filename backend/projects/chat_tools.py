@@ -79,8 +79,10 @@ CHAT_TOOLS: list[dict] = [
         "function": {
             "name": "rewrite_section",
             "description": (
-                "Rewrite a document section body. "
-                "Use when the user asks to improve, expand, summarize, or reformulate a specific section."
+                "Rewrite a document section body, or add new content to it. "
+                "Use when the user asks to improve, expand, summarize, or reformulate a specific section. "
+                "To ADD a sub-section or paragraphs to an existing section, set mode='append' and send only "
+                "the new content: never claim a proposal is ready without calling this tool."
             ),
             "parameters": {
                 "type": "object",
@@ -99,6 +101,14 @@ CHAT_TOOLS: list[dict] = [
                             "Final section body only in Markdown (no «Suggested title», "
                             "no «Contenido:», no process narration or «Apply changes» prompts). "
                             "Images: ![alt](url) with the URL from find_web_image or create_diagram."
+                        ),
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["replace", "append"],
+                        "description": (
+                            "'replace' (default): new_content is the whole new body. "
+                            "'append': new_content is added at the end of the current body."
                         ),
                     },
                 },
@@ -497,6 +507,12 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
         section = secs[0] if secs else None
     if section is None:
         return "No sections found in the project.", "Section not found", {}
+
+    # Adding content (e.g. a new sub-section) used to require re-sending the whole body, so the agent
+    # often skipped the tool and just claimed «the proposal is ready».
+    if (args.get("mode") or "").strip().lower() == "append":
+        current = (section.body or "").rstrip()
+        new_content = f"{current}\n\n{new_content}" if current else new_content
 
     image_inserts: list[dict] = []
     for img in parse_markdown_images(new_content):

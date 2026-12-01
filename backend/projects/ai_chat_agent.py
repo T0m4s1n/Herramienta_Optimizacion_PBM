@@ -18,6 +18,12 @@ from .ai_provider import AIProviderError, chat_completion_reasoning_with_tools
 from .chat_tools import CHAT_TOOLS, dispatch_chat_tool, tool_args_preview
 from .document_formats import FORMATS
 from .models import AIMessage, ProjectSection
+from .reference_material import build_reference_block
+from .ai_context import get_project_ai_context
+
+# Character budgets for the user's reference material in each prompt.
+COMPOSE_REFERENCE_BUDGET = 9000
+CHAT_REFERENCE_BUDGET = 4000
 
 
 _IMAGE_PLACEHOLDER_RE = _re.compile(r'\[IMAGEN:\s*([^\]]{1,200})\]', _re.IGNORECASE)
@@ -215,12 +221,18 @@ def run_compose_section_stream(project, message, request=None):
         "Tables: use GFM syntax (| Header | … | / | --- | … | / | cell | … |). "
         "Images: write [IMAGEN: English search terms] where a real illustration would add value. "
         "Flow/sequence diagrams: use a ```mermaid block with valid Mermaid code. "
-        "Forbidden: meta-text, process narration, placeholders like [Author name] or [Title]."
+        "Forbidden: meta-text, process narration, placeholders like [Author name] or [Title]. "
+        "When the prompt includes the user's reference material, ground the section on it: "
+        "reuse its facts, figures and terminology faithfully and never contradict it."
     )
+    user_prompt = message.prompt
+    reference = build_reference_block(project, message.prompt, COMPOSE_REFERENCE_BUDGET)
+    if reference:
+        user_prompt = f"{message.prompt}\n\n{reference}"
 
     full_response = ""
     try:
-        for chunk in chat_completion_stream(system=system, user=message.prompt):
+        for chunk in chat_completion_stream(system=system, user=user_prompt):
             if chunk.kind != "content" or not chunk.delta:
                 continue
             full_response += chunk.delta
@@ -296,6 +308,17 @@ def run_agent_chat_stream(project, message, request=None):
 
     cfg = get_ai_config()
     system_prompt = _agent_system_prompt(project)
+    try:
+        # Shared per-project context (template guide, brief, structure, files overview).
+        system_prompt += "\n\n" + get_project_ai_context(project)
+    except Exception:
+        pass  # the chat still works without it
+    reference = build_reference_block(project, message.prompt, CHAT_REFERENCE_BUDGET)
+    if reference:
+        system_prompt += (
+            "\n\nThe user attached reference files to this project. Excerpts relevant to the current "
+            "request follow; use them when answering or rewriting.\n\n" + reference
+        )
     messages: list[dict] = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": message.prompt},

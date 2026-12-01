@@ -25,6 +25,10 @@ from projects.prepare_jobs import (
 )
 
 
+LONG_ONE = "Cuerpo uno " + "con desarrollo suficiente " * 10
+LONG_TWO = "Cuerpo dos " + "con desarrollo suficiente " * 10
+
+
 class SetJobStateTestCase(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(email="u@example.com", password="Password123!", name="U")
@@ -215,8 +219,13 @@ class RunPrepareJobTestCase(TestCase):
             reasoning_effort="medium",
         )
 
-    def test_run_prepare_job_light_success(self):
-        """Normal mode: light prepare without a monolithic AI draft."""
+    @patch(
+        "projects.section_compose.chat_completion_stream",
+        side_effect=lambda **_kw: iter([AIProviderStreamChunk(delta="Texto redactado por el worker.")]),
+    )
+    @patch("projects.document_plan.chat_completion_streamed", side_effect=AIProviderError("AI_DOWN", "down"))
+    def test_run_prepare_job_light_success(self, _plan, _stream):
+        """Normal mode: styles/cover, then the worker drafts each section itself (no browser needed)."""
         run_prepare_job(self.job.id)
 
         self.job.refresh_from_db()
@@ -224,8 +233,10 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.job.status, PrepareJob.STATUS_DONE)
         self.assertEqual(self.job.progress, 100)
         self.assertEqual(self.project.status, Project.STATUS_DRAFT)
-        sec = ProjectSection.objects.get(project=self.project, title="S1")
-        self.assertEqual(sec.body.strip(), "")
+        sec = ProjectSection.objects.get(project=self.project)
+        self.assertEqual(sec.title, "1. S1")  # the structure stage numbers headings
+        self.assertEqual(sec.body.strip(), "Texto redactado por el worker.")
+        self.assertEqual(self.job.section_progress, [{"title": "S1", "status": "done", "words": 5}])
         self.assertIsInstance(self.project.editor_style_profile, dict)
         self.assertGreater(len(self.project.editor_style_profile), 0)
 
@@ -276,9 +287,14 @@ class RunPrepareJobTestCase(TestCase):
         self.assertEqual(self.job.status, PrepareJob.STATUS_FAILED)
         self.assertEqual(self.job.error_code, "AI_PROVIDER_ERROR")
 
+    @patch(
+        "projects.section_compose.chat_completion_stream",
+        side_effect=lambda **_kw: iter([AIProviderStreamChunk(delta="no debería usarse")]),
+    )
     @patch("projects.ai_provider.prepare_chat_completion", return_value=MagicMock(text=""))
     @patch("projects.prepare_jobs.chat_completion_reasoning_with_tools")
-    def test_run_prepare_job_with_tool_calls(self, mock_tools, _mock_prepare):
+    def test_run_prepare_job_with_tool_calls(self, mock_tools, _mock_prepare, _stream):
+        """Extensive mode: tool output is kept; only sections still too short go to the per-section pass."""
         self.job.reasoning_effort = "high"
         self.job.save(update_fields=["reasoning_effort"])
         ProjectSection.objects.create(project=self.project, title="S2", body="", position=1)
@@ -296,11 +312,11 @@ class RunPrepareJobTestCase(TestCase):
                                 "sections": [
                                     {
                                         "section_index": 0,
-                                        "content_blocks": [{"type": "paragraph", "text": "Cuerpo uno"}],
+                                        "content_blocks": [{"type": "paragraph", "text": LONG_ONE}],
                                     },
                                     {
                                         "section_index": 1,
-                                        "content_blocks": [{"type": "paragraph", "text": "Cuerpo dos"}],
+                                        "content_blocks": [{"type": "paragraph", "text": LONG_TWO}],
                                     },
                                 ]
                             }
@@ -316,8 +332,9 @@ class RunPrepareJobTestCase(TestCase):
         self.job.refresh_from_db()
         self.assertEqual(self.job.status, PrepareJob.STATUS_DONE)
         rows = list(ProjectSection.objects.filter(project=self.project).order_by("position", "id"))
-        self.assertEqual(rows[0].body, "Cuerpo uno")
-        self.assertEqual(rows[1].body, "Cuerpo dos")
+        self.assertEqual(rows[0].body, LONG_ONE.strip())
+        _stream.assert_not_called()
+        self.assertEqual(rows[1].body, LONG_TWO.strip())
 
     @patch("projects.prepare_jobs.time.sleep", lambda *a, **k: None)
     def test_run_prepare_job_missing_job_returns_early(self):

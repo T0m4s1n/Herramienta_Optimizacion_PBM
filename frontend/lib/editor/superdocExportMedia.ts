@@ -75,13 +75,87 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
   })
 }
 
+/** Longest side of a rasterized image, to keep the .docx reasonably small. */
+const MAX_RASTER_SIDE_PX = 2400
+
+type ImageFormat = 'png' | 'svg' | 'other-raster' | 'unknown'
+
+/** Sniffs the real format: asset media keys always end in `.png`, whatever the bytes are. */
+async function detectImageFormat(blob: Blob): Promise<ImageFormat> {
+  const head = new Uint8Array(await blob.slice(0, 512).arrayBuffer())
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return 'png'
+  const text = new TextDecoder().decode(head).trimStart().toLowerCase()
+  if (blob.type.includes('svg') || text.startsWith('<svg') || (text.startsWith('<?xml') && text.includes('<svg'))) {
+    return 'svg'
+  }
+  if (blob.type.startsWith('image/')) return 'other-raster'
+  return 'unknown'
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Could not decode the image for export'))
+    img.src = src
+  })
+}
+
+/**
+ * Draws an image into a canvas and returns a PNG data URL.
+ * `scale` upsamples vector sources (SVG) so diagrams stay sharp when printed.
+ */
+function rasterizeToPng(img: HTMLImageElement, scale: number): string {
+  const w = img.naturalWidth || img.width || 800
+  const h = img.naturalHeight || img.height || 600
+  const factor = Math.min(scale, MAX_RASTER_SIDE_PX / Math.max(w, h))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(w * factor))
+  canvas.height = Math.max(1, Math.round(h * factor))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D context unavailable')
+  // White background: transparent diagrams render on black in some Word viewers.
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/png')
+}
+
+/**
+ * Returns the image as a PNG data URL. The media key is `word/media/asset_<id>.png` and Word
+ * trusts that extension: SVG diagrams (Kroki/Mermaid) or JPEG/WebP bytes stored under it showed
+ * «The picture can't be displayed». Non-PNG sources are converted to a real PNG here.
+ */
+async function blobToPngDataUrl(blob: Blob): Promise<string> {
+  const format = await detectImageFormat(blob)
+  if (format === 'png' || format === 'unknown') return blobToDataUrl(blob)
+  if (format === 'svg') {
+    // A data: URL (not blob:) keeps the canvas untainted even though Mermaid labels use <foreignObject>.
+    const svgText = await blob.text()
+    const img = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`)
+    return rasterizeToPng(img, 2)
+  }
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    return rasterizeToPng(await loadImage(objectUrl), 1)
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
 async function httpUrlToDataUrl(url: string): Promise<string> {
   const fetchUrl = assetRawUrlForExportFetch(url)
   const res = await fetch(fetchUrl)
   if (!res.ok) {
     throw new Error(`Could not download image for export (${res.status})`)
   }
-  return blobToDataUrl(await res.blob())
+  const blob = await res.blob()
+  try {
+    return await blobToPngDataUrl(blob)
+  } catch (err) {
+    if (process.env.NODE_ENV !== 'production') console.warn('[Wordy] PNG conversion failed, exporting original bytes', err)
+    return blobToDataUrl(blob)
+  }
 }
 
 function alignImageNodesToMediaKeys(ed: EditorWithImageStorage, media: SuperdocMediaMap): void {

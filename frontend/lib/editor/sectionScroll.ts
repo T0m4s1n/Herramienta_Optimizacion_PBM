@@ -1,4 +1,5 @@
 import type { ProjectSection } from '@/lib/projectTypes'
+import { scrollEditorToLine } from '@/lib/editor/editorScroll'
 
 function normalizeTitle(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -21,8 +22,7 @@ export function scrollToSection(
   sectionId: string,
   sections: ReadonlyArray<Pick<ProjectSection, 'id' | 'title'>>
 ): boolean {
-  const host = document.querySelector('.editor-superdoc-editor-host')
-  if (!host) return false
+  const host = document.querySelector('.editor-superdoc-editor-host') ?? document.body
 
   const byId = host.querySelector(`[data-section-id="${sectionId}"]`)
   if (byId instanceof HTMLElement) {
@@ -40,5 +40,7 @@ export function scrollToSection(
       return true
     }
   }
-  return false
+  // Paged SuperDoc view: headings are `.superdoc-line` divs on virtualized pages (no <h2>).
+  void scrollEditorToLine((text) => normalizeTitle(text) === targetNorm)
+  return true
 }

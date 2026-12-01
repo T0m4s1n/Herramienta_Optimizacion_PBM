@@ -130,11 +130,11 @@ export async function pbmFetch<T>(
     })
   } catch (error) {
     if (controller.signal.aborted && error instanceof DOMException && error.name === 'AbortError') {
-      throw new ApiError('The request took too long to respond.', 'TIMEOUT', 408, undefined)
+      throw new ApiError('La solicitud tardó demasiado en responder. Intenta de nuevo.', 'TIMEOUT', 408, undefined)
     }
     if (error instanceof TypeError) {
       throw new ApiError(
-        'Could not connect to the server. Check network/CORS or backend availability.',
+        'No pudimos conectarnos. Revisa tu conexión a internet e intenta de nuevo.',
         'NETWORK',
         0,
         undefined
@@ -142,7 +142,7 @@ export async function pbmFetch<T>(
     }
     throw error instanceof ApiError
       ? error
-      : new ApiError(error instanceof Error ? error.message : 'Unexpected network error.', 'UNKNOWN', 0, undefined)
+      : new ApiError(error instanceof Error ? error.message : 'Ocurrió un error de conexión inesperado.', 'UNKNOWN', 0, undefined)
   } finally {
     globalThis.clearTimeout(timeout)
   }
@@ -162,7 +162,7 @@ export async function pbmFetch<T>(
         ? (data as { error?: Record<string, unknown> & { code?: string; message?: string } }).error
         : undefined
     const code = (errorObj?.code as ApiErrorCode | undefined) ?? 'UNKNOWN'
-    const message = (typeof errorObj?.message === 'string' ? errorObj.message : null) ?? `Request failed (${res.status})`
+    const message = (typeof errorObj?.message === 'string' ? errorObj.message : null) ?? 'Algo salió mal. Intenta de nuevo.'
     const details: Record<string, unknown> = {}
     if (errorObj) {
       for (const [key, val] of Object.entries(errorObj)) {

@@ -2,6 +2,11 @@
 
 Guía para agentes de código (Cursor, Claude Code, etc.). `CLAUDE.md` en la raíz duplica esta información con matices para Claude Code.
 
+**La documentación completa end-to-end está en `docs/`** — léela antes de explorar el código:
+- `docs/ARCHITECTURE.md` — infra, estructura backend/frontend, auth/2FA, todos los flujos de IA (prompts, tools, SSE), sincronización del editor, issues conocidos y recetas "dónde tocar para…".
+- `docs/DATA.md` — modelos, esquemas de los campos JSON, contratos de API, claves de almacenamiento del cliente, códigos de error, migraciones.
+- `docs/DESIGN.md` — tokens de diseño, tipografía, recetas de componentes, formatos académicos del documento, anatomía del editor.
+
 ## Monorepo layout
 
 - `frontend/` — Next.js 16.2.4 (App Router), React 19, Tailwind v4, TypeScript. Alias `@/*` → `frontend/*`.

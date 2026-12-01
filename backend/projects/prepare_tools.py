@@ -6,6 +6,8 @@ serialized as the `role:"tool"` message content back to the model.
 from __future__ import annotations
 
 import json
+import os
+import re
 import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus
@@ -146,6 +148,37 @@ def find_web_image(project: Project, query: str, alt: str, request=None) -> dict
     return {"asset_id": str(asset.id), "url": proxy_url, "attribution": attribution}
 
 
+_MERMAID_SQUARE = re.compile(r"(\b[\w-]+)\[(?![\"\[(/\\])([^\]\n]+?)\]")
+_MERMAID_DIAMOND = re.compile(r"(\b[\w-]+)\{(?![\"{])([^}\n]+?)\}")
+_MERMAID_EDGE = re.compile(r"\|(?!\")([^|\n]+?)\|")
+
+
+def sanitize_mermaid(source: str) -> str:
+    """
+    Quote node/edge labels so Spanish text with parentheses, colons, commas or accents doesn't break
+    the Mermaid parser (the most common reason AI diagrams failed to render and silently vanished).
+    """
+    def q(text: str) -> str:
+        return '"' + text.strip().replace('"', "'") + '"'
+
+    out = _MERMAID_SQUARE.sub(lambda m: f"{m.group(1)}[{q(m.group(2))}]", source or "")
+    out = _MERMAID_DIAMOND.sub(lambda m: f"{m.group(1)}{{{q(m.group(2))}}}", out)
+    out = _MERMAID_EDGE.sub(lambda m: f"|{q(m.group(1))}|", out)
+    return out.strip()
+
+
+def _render_kroki(source: str) -> bytes:
+    req = Request(
+        f"{_KROKI_URL}/mermaid/svg",
+        data=source.encode("utf-8"),
+        # Kroki (behind Cloudflare) answers 403 to the default Python-urllib agent.
+        headers={"Content-Type": "text/plain; charset=utf-8", "User-Agent": _UA},
+        method="POST",
+    )
+    with urlopen(req, timeout=20) as resp:
+        return resp.read()
+
+
 def create_diagram(project: Project, mermaid_source: str, caption: str, request=None) -> dict:
     """Render Mermaid source to SVG via Kroki and persist as ProjectAsset.
 
@@ -154,18 +187,15 @@ def create_diagram(project: Project, mermaid_source: str, caption: str, request=
     if not mermaid_source.strip():
         return {"error": "empty mermaid_source"}
 
-    kroki_url = f"{_KROKI_URL}/mermaid/svg"
-    encoded = mermaid_source.encode("utf-8")
-    req = Request(
-        kroki_url,
-        data=encoded,
-        headers={"Content-Type": "text/plain; charset=utf-8"},
-        method="POST",
-    )
     try:
-        with urlopen(req, timeout=20) as resp:
-            svg_bytes = resp.read()
-    except (HTTPError, URLError, OSError) as e:
+        svg_bytes = _render_kroki(mermaid_source)
+    except HTTPError:
+        # Usually a syntax error in AI-written labels: retry once with quoted labels.
+        try:
+            svg_bytes = _render_kroki(sanitize_mermaid(mermaid_source))
+        except (HTTPError, URLError, OSError) as e:
+            return {"error": f"Could not render diagram with Kroki: {e}"}
+    except (URLError, OSError) as e:
         return {"error": f"Could not render diagram with Kroki: {e}"}
 
     if len(svg_bytes) > _MAX_BYTES:
@@ -239,15 +269,16 @@ def add_citation(project: Project, reference: dict) -> dict:
 _S2_FIELDS = "title,authors,year,externalIds,journal,venue,publicationTypes"
 _S2_TIMEOUT = 10
 _CR_TIMEOUT = 10
+_OA_TIMEOUT = 10
+_OPENALEX_API = "https://api.openalex.org/works"
 
 
 def _format_apa_authors(raw_authors: list[dict]) -> str:
-    """Convert Semantic Scholar author objects to APA author string (max 5 + et al.)."""
-    names = [a.get("name", "").strip() for a in raw_authors if a.get("name")]
+    """Convert author objects to an author string. APA 7 lists up to 20 authors (no «et al.» in the
+    reference list): a trailing «… Name et al.» was later parsed as an author called «al»."""
+    names = [a.get("name", "").strip() for a in raw_authors if a.get("name")][:20]
     if not names:
         return ""
-    if len(names) > 5:
-        return ", ".join(names[:5]) + " et al."
     if len(names) == 1:
         return names[0]
     return ", ".join(names[:-1]) + ", & " + names[-1]
@@ -277,10 +308,12 @@ def _build_apa_from_s2(paper: dict) -> str:
 
 def _search_semantic_scholar(query: str, limit: int) -> list[dict]:
     params = f"query={quote_plus(query)}&limit={limit}&fields={_S2_FIELDS}"
-    req = Request(
-        f"{_SEMANTIC_SCHOLAR_API}?{params}",
-        headers={"User-Agent": _UA},
-    )
+    headers = {"User-Agent": _UA}
+    # Without a key, Semantic Scholar shares a tiny anonymous quota and answers 429 almost always.
+    api_key = os.getenv("SEMANTIC_SCHOLAR_API_KEY", "").strip()
+    if api_key:
+        headers["x-api-key"] = api_key
+    req = Request(f"{_SEMANTIC_SCHOLAR_API}?{params}", headers=headers)
     with urlopen(req, timeout=_S2_TIMEOUT) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
 
@@ -301,6 +334,53 @@ def _search_semantic_scholar(query: str, limit: int) -> list[dict]:
             "url": (f"https://doi.org/{doi}" if doi else ""),
             "journal": journal[:300],
             "apa": _build_apa_from_s2(p),
+        })
+    return results
+
+
+def _search_openalex(query: str, limit: int) -> list[dict]:
+    """OpenAlex: free, no API key, relevance-ranked scholarly search (journal articles/reviews with DOI)."""
+    params = (
+        f"search={quote_plus(query)}&per-page={limit}"
+        "&filter=has_doi:true,type:article|review"
+        "&select=doi,display_name,publication_year,authorships,primary_location"
+    )
+    req = Request(f"{_OPENALEX_API}?{params}", headers={"User-Agent": _UA})
+    with urlopen(req, timeout=_OA_TIMEOUT) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    results = []
+    for w in data.get("results") or []:
+        title = re.sub(r"<[^>]+>", "", w.get("display_name") or "").strip()
+        year = w.get("publication_year")
+        if not title or not year:
+            continue
+        doi = re.sub(r"^https?://(dx\.)?doi\.org/", "", (w.get("doi") or "").strip(), flags=re.I)
+        authors = [
+            {"name": ((a.get("author") or {}).get("display_name") or "").strip()}
+            for a in (w.get("authorships") or [])
+        ]
+        authors_str = _format_apa_authors([a for a in authors if a["name"]])
+        if not authors_str:
+            continue  # an uncitable record («(2024). Title.»)
+        source = ((w.get("primary_location") or {}).get("source") or {})
+        journal = (source.get("display_name") or "").strip()
+        paper = {
+            "title": title,
+            "authors": [a for a in authors if a["name"]],
+            "year": year,
+            "journal": {"name": journal},
+            "externalIds": {"DOI": doi},
+        }
+        results.append({
+            "scholar_id": "",
+            "title": title[:600],
+            "authors": authors_str[:400],
+            "year": str(year),
+            "doi": doi[:256],
+            "url": (f"https://doi.org/{doi}" if doi else ""),
+            "journal": journal[:300],
+            "apa": _build_apa_from_s2(paper),
         })
     return results
 
@@ -329,12 +409,11 @@ def _search_crossref_fallback(query: str, limit: int) -> list[dict]:
         container = ((item.get("container-title") or [""])[0]).strip()
         raw_authors = item.get("author") or []
         apa_authors_parts = []
-        for a in raw_authors[:5]:
+        for a in raw_authors[:20]:
             family = a.get("family", "")
             given_init = a.get("given", "")[:1]
             apa_authors_parts.append(f"{family}, {given_init}." if given_init else family)
-        if len(raw_authors) > 5:
-            apa_authors_parts.append("et al.")
+        # APA 7 lists up to 20 authors; never «& et al.».
         authors_str = (
             ", ".join(apa_authors_parts[:-1]) + ", & " + apa_authors_parts[-1]
             if len(apa_authors_parts) > 1
@@ -377,6 +456,14 @@ def search_scholar(query: str, limit: int = 6) -> dict:
         results = _search_semantic_scholar(q, limit)
     except (HTTPError, URLError, json.JSONDecodeError, OSError):
         results = []
+
+    # Crossref matches loose words («case study», «validation») and returned off-topic records;
+    # OpenAlex ranks by relevance and needs no key, so it goes before it.
+    if not results:
+        try:
+            results = _search_openalex(q, limit)
+        except (HTTPError, URLError, json.JSONDecodeError, OSError):
+            results = []
 
     if not results:
         try:

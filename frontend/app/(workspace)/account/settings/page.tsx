@@ -136,8 +136,7 @@ export default function AjustesPage() {
                 Cuenta y preferencias
               </div>
               <p className="max-w-2xl text-sm leading-relaxed text-[#605E5C] sm:text-[15px]">
-                Preferencias guardadas en este dispositivo. Cuando conectes un backend, se sincronizarán con tu
-                cuenta.
+                Tus preferencias se guardan en este dispositivo.
               </p>
             </div>
 
