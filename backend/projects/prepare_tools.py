@@ -6,6 +6,7 @@ serialized as the `role:"tool"` message content back to the model.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus
@@ -146,6 +147,37 @@ def find_web_image(project: Project, query: str, alt: str, request=None) -> dict
     return {"asset_id": str(asset.id), "url": proxy_url, "attribution": attribution}
 
 
+_MERMAID_SQUARE = re.compile(r"(\b[\w-]+)\[(?![\"\[(/\\])([^\]\n]+?)\]")
+_MERMAID_DIAMOND = re.compile(r"(\b[\w-]+)\{(?![\"{])([^}\n]+?)\}")
+_MERMAID_EDGE = re.compile(r"\|(?!\")([^|\n]+?)\|")
+
+
+def sanitize_mermaid(source: str) -> str:
+    """
+    Quote node/edge labels so Spanish text with parentheses, colons, commas or accents doesn't break
+    the Mermaid parser (the most common reason AI diagrams failed to render and silently vanished).
+    """
+    def q(text: str) -> str:
+        return '"' + text.strip().replace('"', "'") + '"'
+
+    out = _MERMAID_SQUARE.sub(lambda m: f"{m.group(1)}[{q(m.group(2))}]", source or "")
+    out = _MERMAID_DIAMOND.sub(lambda m: f"{m.group(1)}{{{q(m.group(2))}}}", out)
+    out = _MERMAID_EDGE.sub(lambda m: f"|{q(m.group(1))}|", out)
+    return out.strip()
+
+
+def _render_kroki(source: str) -> bytes:
+    req = Request(
+        f"{_KROKI_URL}/mermaid/svg",
+        data=source.encode("utf-8"),
+        # Kroki (behind Cloudflare) answers 403 to the default Python-urllib agent.
+        headers={"Content-Type": "text/plain; charset=utf-8", "User-Agent": _UA},
+        method="POST",
+    )
+    with urlopen(req, timeout=20) as resp:
+        return resp.read()
+
+
 def create_diagram(project: Project, mermaid_source: str, caption: str, request=None) -> dict:
     """Render Mermaid source to SVG via Kroki and persist as ProjectAsset.
 
@@ -154,18 +186,15 @@ def create_diagram(project: Project, mermaid_source: str, caption: str, request=
     if not mermaid_source.strip():
         return {"error": "empty mermaid_source"}
 
-    kroki_url = f"{_KROKI_URL}/mermaid/svg"
-    encoded = mermaid_source.encode("utf-8")
-    req = Request(
-        kroki_url,
-        data=encoded,
-        headers={"Content-Type": "text/plain; charset=utf-8"},
-        method="POST",
-    )
     try:
-        with urlopen(req, timeout=20) as resp:
-            svg_bytes = resp.read()
-    except (HTTPError, URLError, OSError) as e:
+        svg_bytes = _render_kroki(mermaid_source)
+    except HTTPError:
+        # Usually a syntax error in AI-written labels: retry once with quoted labels.
+        try:
+            svg_bytes = _render_kroki(sanitize_mermaid(mermaid_source))
+        except (HTTPError, URLError, OSError) as e:
+            return {"error": f"Could not render diagram with Kroki: {e}"}
+    except (URLError, OSError) as e:
         return {"error": f"Could not render diagram with Kroki: {e}"}
 
     if len(svg_bytes) > _MAX_BYTES:
@@ -329,12 +358,11 @@ def _search_crossref_fallback(query: str, limit: int) -> list[dict]:
         container = ((item.get("container-title") or [""])[0]).strip()
         raw_authors = item.get("author") or []
         apa_authors_parts = []
-        for a in raw_authors[:5]:
+        for a in raw_authors[:20]:
             family = a.get("family", "")
             given_init = a.get("given", "")[:1]
             apa_authors_parts.append(f"{family}, {given_init}." if given_init else family)
-        if len(raw_authors) > 5:
-            apa_authors_parts.append("et al.")
+        # APA 7 lists up to 20 authors; never «& et al.».
         authors_str = (
             ", ".join(apa_authors_parts[:-1]) + ", & " + apa_authors_parts[-1]
             if len(apa_authors_parts) > 1

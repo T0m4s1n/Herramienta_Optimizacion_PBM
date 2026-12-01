@@ -313,6 +313,10 @@ def _stream_chat_completion(
     if reasoning_effort:
         payload["thinking"] = {"type": "enabled"}
         payload["reasoning_effort"] = reasoning_effort
+    elif _thinking_on_by_default(cfg.api_url, model):
+        # DeepSeek v4 reasons by default: ~20 s and thousands of hidden tokens per call before the first
+        # word (measured 22.8 s → 4.8 s for one paragraph). Calls that want reasoning pass reasoning_effort.
+        payload["thinking"] = {"type": "disabled"}
 
     body = json.dumps(payload).encode("utf-8")
     req = Request(
@@ -347,6 +351,18 @@ def _stream_chat_completion(
         raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider aborted by worker timeout") from e
     except (URLError, socket.timeout, TimeoutError) as e:
         raise AIProviderError("AI_PROVIDER_TIMEOUT", "AI provider timeout") from e
+
+
+def _thinking_on_by_default(api_url: str, model: str) -> bool:
+    """Providers whose models reason unless told not to (only these understand ``thinking: disabled``)."""
+    return "deepseek" in f"{api_url} {model}".lower()
+
+
+def chat_completion_streamed(*, system: str, user: str) -> AIProviderResult:
+    """Like ``chat_completion`` but read as a stream: AI_TIMEOUT applies to each chunk instead of the
+    whole answer, so slow reasoning models (or prompts with attachments) don't time out."""
+    text = "".join(c.delta for c in chat_completion_stream(system=system, user=user) if c.kind == "content")
+    return AIProviderResult(text=text.strip())
 
 
 def chat_completion_stream(*, system: str, user: str) -> Iterator[AIProviderStreamChunk]:

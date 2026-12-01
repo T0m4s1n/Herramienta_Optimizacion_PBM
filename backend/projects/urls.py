@@ -15,6 +15,8 @@ from .ai_views import (
     ProjectRequirementsAttachmentsView,
     ProjectCoverSuggestView,
     ProjectRequirementsAutofillView,
+    ProjectRequirementsAISuggestView,
+    ProjectAIContextView,
     ProjectRequirementsStatusView,
     ProjectRequirementsView,
 )
@@ -47,6 +49,8 @@ urlpatterns = [
         ProjectRequirementsAttachmentContentView.as_view(),
     ),
     path("projects/<uuid:id>/requirements/autofill", ProjectRequirementsAutofillView.as_view()),
+    path("projects/<uuid:id>/requirements/ai-suggest", ProjectRequirementsAISuggestView.as_view()),
+    path("projects/<uuid:id>/ai-context", ProjectAIContextView.as_view()),
     path("projects/<uuid:id>/cover/suggest", ProjectCoverSuggestView.as_view()),
     path("projects/<uuid:id>/prepare", ProjectPrepareView.as_view()),
     path("projects/<uuid:id>/prepare/cancel", ProjectPrepareCancelView.as_view()),
