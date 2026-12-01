@@ -7,6 +7,7 @@ import { Loader2 } from 'lucide-react'
 
 import { DocumentAnalysisPanel } from '@/components/ai/DocumentAnalysisPanel'
 import { EditorAIChatPanel } from '@/components/ai/EditorAIChatPanel'
+import { EditorConfirmDialog } from '@/components/editor/EditorConfirmDialog'
 import { EditorDocumentCanvas } from '@/components/editor/EditorDocumentCanvas'
 import { EditorDocumentLoader } from '@/components/editor/EditorDocumentLoader'
 import { EditorReferencesPanel, normalizeCitationsLoaded } from '@/components/editor/EditorReferencesPanel'
@@ -121,6 +122,18 @@ import { SuperDocUIProvider } from 'superdoc/ui/react'
 
 const paperSize: PaperSizeId = 'carta'
 const SIDE_PANEL_WIDTH_PX = 340
+
+/** Saves a Blob as a file. The object URL is revoked later: revoking right after click() can cancel the download. */
+function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}
 const CHAT_PANEL_WIDTH_PX_DEFAULT = 460
 
 export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
@@ -212,10 +225,31 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     editorSessionKey,
   })
 
-  const { zoomPercent, fitToWidth, scale, setZoom, stepZoom, toggleFit } = useEditorZoom({
+  const { zoomPercent, fitToWidth, setZoom, syncZoomFromEditor, stepZoom, toggleFit } = useEditorZoom({
     paperSize,
     wideViewport: editorViewportWide,
   })
+
+  // Zoom goes through SuperDoc's own zoom, never a CSS transform on a wrapper: SuperDoc places the
+  // caret and the selection from getBoundingClientRect() divided by ITS zoom, so an external
+  // scale() was applied twice and the caret drifted away from where the text was inserted.
+  useEffect(() => {
+    if (!editorVisualReady) return
+    const inst = superRef.current?.getInstance()
+    if (inst && inst.getZoom() !== zoomPercent) inst.setZoom(zoomPercent)
+  }, [editorVisualReady, editorSessionKey, zoomPercent])
+
+  // The ribbon and the View menu change the zoom inside SuperDoc: mirror it in the status bar.
+  useEffect(() => {
+    if (!editorVisualReady) return
+    const inst = superRef.current?.getInstance()
+    if (!inst) return
+    const onZoomChange = ({ zoom }: { zoom: number }) => syncZoomFromEditor(zoom)
+    inst.on('zoomChange', onZoomChange)
+    return () => {
+      inst.off('zoomChange', onZoomChange)
+    }
+  }, [editorVisualReady, editorSessionKey, syncZoomFromEditor])
 
   const pageNumbersConfig = useMemo(
     () =>
@@ -877,65 +911,69 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     [authorInputs]
   )
 
-  /** Exporting with pending author blocks would ship placeholders: ask first. */
-  const confirmExportWithPendingInputs = useCallback(() => {
-    if (!authorInputs.length) return true
-    return window.confirm(
-      `Quedan ${authorInputs.length} ${authorInputs.length === 1 ? 'aporte pendiente' : 'aportes pendientes'} («✍️ Tu aporte»). ` +
-        'Si exportas ahora, esos bloques aparecerán en el documento. ¿Exportar de todos modos?'
-    )
-  }, [authorInputs])
+  /**
+   * Exporting with pending author blocks would ship placeholders: ask first, with an in-app
+   * dialog. `window.confirm` is suppressed by embedded browsers (it returned false instantly and
+   * the export was silently cancelled).
+   */
+  const [pendingExport, setPendingExport] = useState<(() => void) | null>(null)
+  const guardExport = useCallback(
+    (run: () => void) => {
+      if (!authorInputs.length) run()
+      else setPendingExport(() => run)
+    },
+    [authorInputs.length]
+  )
 
-  const handleExportWord = useCallback(async () => {
+  /** Builds the .docx in the browser (media inlined, page numbers applied). */
+  const buildDocxBlob = useCallback(async (): Promise<{ blob: Blob; fileName: string } | null> => {
     const inst = superRef.current?.getInstance()
-    if (!inst) return
-    if (!confirmExportWithPendingInputs()) return
-    setExportState('working')
+    if (!inst) return null
     let restoreMedia: (() => void) | null = null
     try {
       restoreMedia = await inlineMediaForDocxExport(inst)
       const raw = await inst.export({ triggerDownload: false })
-      let blob = raw instanceof Blob ? raw : null
-      if (!blob || blob.size === 0) {
+      const blob = raw instanceof Blob ? raw : null
+      if (!blob || blob.size === 0) return null
+      return {
+        blob: await applyPageNumbersToExportedBlob(blob, pageNumbersConfig),
+        fileName: `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.docx`,
+      }
+    } finally {
+      restoreMedia?.()
+    }
+  }, [name, pageNumbersConfig])
+
+  const handleExportWord = useCallback(async () => {
+    setExportState('working')
+    try {
+      const built = await buildDocxBlob()
+      if (!built) {
         setExportState('error')
+        window.setTimeout(() => setExportState('idle'), 2500)
         return
       }
-      blob = await applyPageNumbersToExportedBlob(blob, pageNumbersConfig)
-      const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.docx`
-      const { url } = await uploadProjectDocxExport(projectId, blob, safe)
-      window.open(url, '_blank', 'noopener,noreferrer')
+      // Download the blob directly: a window.open() after these awaits has lost the click's user
+      // activation and popup blockers swallow it.
+      downloadBlob(built.blob, built.fileName)
       pushHistory('Exportaste el documento a Word (.docx)')
       setExportState('idle')
+      // Server copy (export history) — the user already has the file, so a failure here is not fatal.
+      try {
+        await uploadProjectDocxExport(projectId, built.blob, built.fileName)
+      } catch (err) {
+        if (process.env.NODE_ENV !== 'production') console.warn('[Wordy] DOCX export upload failed', err)
+      }
     } catch {
       setExportState('error')
       window.setTimeout(() => setExportState('idle'), 2500)
-    } finally {
-      restoreMedia?.()
     }
-  }, [projectId, name, pageNumbersConfig, pushHistory, confirmExportWithPendingInputs])
+  }, [projectId, buildDocxBlob, pushHistory])
 
   const handleExportWordLocal = useCallback(async () => {
-    const inst = superRef.current?.getInstance()
-    if (!inst) return
-    if (!confirmExportWithPendingInputs()) return
-    let restoreMedia: (() => void) | null = null
-    try {
-      restoreMedia = await inlineMediaForDocxExport(inst)
-      const raw = await inst.export({ triggerDownload: false })
-      let blob = raw instanceof Blob ? raw : null
-      if (!blob || blob.size === 0) return
-      blob = await applyPageNumbersToExportedBlob(blob, pageNumbersConfig)
-      const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.docx`
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = safe
-      a.click()
-      URL.revokeObjectURL(url)
-    } finally {
-      restoreMedia?.()
-    }
-  }, [name, pageNumbersConfig, confirmExportWithPendingInputs])
+    const built = await buildDocxBlob()
+    if (built) downloadBlob(built.blob, built.fileName)
+  }, [buildDocxBlob])
 
   const handleExportMarkdown = useCallback(async () => {
     const inst = superRef.current?.getInstance()
@@ -1263,7 +1301,25 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   return (
     <SuperDocUIProvider key={editorSessionKey}>
       <EditorSearchCommandsProvider onOpenSearch={openSearchTab} onCloseSearch={closeSearchTab}>
-      <EditorSuperDocKeyboardShortcuts onSave={handleSave} onExportWord={() => void handleExportWord()} />
+      <EditorSuperDocKeyboardShortcuts
+        onSave={handleSave}
+        onExportWord={() => guardExport(() => void handleExportWord())}
+      />
+      <EditorConfirmDialog
+        open={pendingExport !== null}
+        title="Hay aportes pendientes"
+        message={
+          `Quedan ${authorInputs.length} ${authorInputs.length === 1 ? 'aporte pendiente' : 'aportes pendientes'} («✍️ Tu aporte»). ` +
+          'Si exportas ahora, esos bloques aparecerán en el documento.'
+        }
+        confirmLabel="Exportar de todos modos"
+        onCancel={() => setPendingExport(null)}
+        onConfirm={() => {
+          const run = pendingExport
+          setPendingExport(null)
+          run?.()
+        }}
+      />
       <SuperDocUIRegisterBridge bridgeRef={superDocUiBridgeRef} />
       <EditorSelectionAIToolbar
         projectId={projectId}
@@ -1326,8 +1382,8 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           exportState={exportState}
           onSave={handleSave}
           onRetrySave={handleRetrySave}
-          onExportWord={() => void handleExportWord()}
-          onExportWordLocal={() => void handleExportWordLocal()}
+          onExportWord={() => guardExport(() => void handleExportWord())}
+          onExportWordLocal={() => guardExport(() => void handleExportWordLocal())}
           onExportMarkdown={() => void handleExportMarkdown()}
           onExportHtml={() => void handleExportHtml()}
         />
@@ -1569,15 +1625,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
             <p className="mx-3 mt-2 text-xs font-semibold text-red-600 sm:mx-6">{imageUploadError}</p>
           )}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <EditorDocumentCanvas wideViewport={editorViewportWide} paperSize={paperSize}>
+            <EditorDocumentCanvas wideViewport={editorViewportWide} paperSize={paperSize} zoomPercent={zoomPercent}>
               <div className="relative min-h-0 w-full flex-1">
-              <div
-                className="min-h-0 w-full origin-top"
-                style={{
-                  transform: `scale(${scale})`,
-                  width: scale < 1 ? `${100 / scale}%` : '100%',
-                }}
-              >
+              <div className="min-h-0 w-full">
             {canMountEditor ? (
               <SuperDocWorkspaceEditor
                 ref={superRef}

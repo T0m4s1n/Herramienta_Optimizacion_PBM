@@ -30,7 +30,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "simple-icons": "^16.17.0",
-    "superdoc": "^1.32.0",
+    "superdoc": "^1.38.0",
     "tailwind-merge": "^3.5.0",
     "zod": "^4.3.6"
   },
