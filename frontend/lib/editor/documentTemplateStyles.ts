@@ -63,32 +63,32 @@ const THESIS_COVER_PARAGRAPH_STYLES: ParagraphStyleSpec[] = [
 
 const THESIS_UCC_LAYOUT: CoverLayoutProfile = {
   id: 'thesis_ucc',
-  label: 'Thesis cover (UCC / academic)',
-  description: 'Classic thesis layout. Empty fields show no filler text.',
+  label: 'Portada de tesis (formato académico)',
+  description: 'Diseño clásico de tesis. Los campos vacíos no aparecen en la portada.',
   mode: 'structured',
   typography: { fontFamily: 'Times New Roman', fontSizePt: 12 },
   fields: [
-    { id: 'title', label: 'Thesis title', transform: 'upper' },
-    { id: 'author1', label: 'Student 1', transform: 'upper' },
-    { id: 'author2', label: 'Student 2', transform: 'upper', optional: true },
-    { id: 'advisor', label: 'Advisor', hint: 'Optional «Advisor:» prefix' },
-    { id: 'university', label: 'University', transform: 'upper' },
-    { id: 'faculty', label: 'Faculty', transform: 'upper' },
-    { id: 'program', label: 'Program', transform: 'upper' },
-    { id: 'city', label: 'City', transform: 'upper' },
-    { id: 'year', label: 'Year' },
+    { id: 'title', label: 'Título del trabajo', transform: 'upper' },
+    { id: 'author1', label: 'Autor(a)', transform: 'upper' },
+    { id: 'author2', label: 'Segundo autor(a)', transform: 'upper', optional: true },
+    { id: 'advisor', label: 'Asesor(a) o director(a)', hint: 'Puedes anteponer «Asesor:» o «Director:».' },
+    { id: 'university', label: 'Universidad', transform: 'upper' },
+    { id: 'faculty', label: 'Facultad', transform: 'upper' },
+    { id: 'program', label: 'Programa académico', transform: 'upper' },
+    { id: 'city', label: 'Ciudad', transform: 'upper' },
+    { id: 'year', label: 'Año' },
   ],
 }
 
 const REPORT_SIMPLE_LAYOUT: CoverLayoutProfile = {
   id: 'report_simple',
-  label: 'Report cover',
+  label: 'Portada de informe',
   mode: 'structured',
   typography: { fontFamily: 'Calibri', fontSizePt: 12 },
   fields: [
-    { id: 'title', label: 'Title', transform: 'upper' },
-    { id: 'author1', label: 'Author / team' },
-    { id: 'year', label: 'Date or year' },
+    { id: 'title', label: 'Título', transform: 'upper' },
+    { id: 'author1', label: 'Autor(a) o equipo' },
+    { id: 'year', label: 'Fecha o año' },
   ],
 }
 

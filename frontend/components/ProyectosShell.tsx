@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ComponentType } from 'react'
+import { useEffect, useRef, useState, type ComponentType } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
@@ -27,7 +27,6 @@ import {
   type ProjectCreationState,
 } from '@/lib/projectCreationState'
 import { getPrepareStatus } from '@/lib/projectApi'
-import { updateProject } from '@/lib/projectsStorage'
 import { cn } from '@/lib/utils'
 
 const EDITOR_PATH = /^\/projects\/[^/]+\/edit\/?$/
@@ -93,6 +92,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname() || ''
   const [recent, setRecent] = useState<Project[]>([])
   const [creationById, setCreationById] = useState<Record<string, ProjectCreationState>>({})
+  const recentRef = useRef<Project[]>([])
 
   useEffect(() => {
     let mounted = true
@@ -102,6 +102,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
       const sorted = [...items]
         .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
         .slice(0, 4)
+      recentRef.current = sorted
       setRecent(sorted)
     }
     void load()
@@ -127,22 +128,34 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
     // Timers para mostrar brevemente "100%" antes de borrar el estado de un proyecto
     // que terminó en segundo plano (sin el usuario en la página /preparing).
     const completionFlashTimers = new Map<string, number>()
-    const poll = window.setInterval(async () => {
+    /**
+     * The backend worker is the source of truth. We sync every project that either has a
+     * local creation state or is in `review` on the server (generation started from another
+     * tab/device), and map the job status onto the sidebar.
+     */
+    const syncWithWorker = async () => {
       const map = getAllProjectCreationStates()
-      const activeIds = Object.entries(map)
-        .filter(([, state]) => state.phase === 'creating')
-        .map(([id]) => id)
-        .filter((id) => !preparingOnPageId || id.toLowerCase() !== preparingOnPageId)
+      const candidates = new Set<string>([
+        ...Object.keys(map),
+        ...recentRef.current.filter((p) => p.status === 'review').map((p) => p.id),
+      ])
+      const activeIds = Array.from(candidates).filter(
+        (id) => !preparingOnPageId || id.toLowerCase() !== preparingOnPageId
+      )
       if (!activeIds.length) return
       await Promise.all(
         activeIds.map(async (projectId) => {
           try {
             const job = await getPrepareStatus(projectId)
+            // No job yet (still on the brief/cover steps), project gone, or cancelled by the user:
+            // there is nothing running to show.
+            if (!job.id || job.status === 'cancelled') {
+              if (map[projectId]) clearProjectCreationState(projectId)
+              return
+            }
             if (job.status === 'done') {
-              // Importante: si la página /preparing está activa para OTRO proyecto,
-              // la composición de secciones (no el backend) decide el 100%. Para los
-              // background jobs aquí ya no hay composición, así que mostramos un flash
-              // de 100% para que la barra no salte de ~95% a invisible.
+              // The backend worker drafted every section: show a brief 100% flash so the
+              // bar doesn't jump from ~95% to invisible.
               if (completionFlashTimers.has(projectId)) return
               const currentProgress = map[projectId]?.progress ?? 0
               if (currentProgress < 100) {
@@ -160,24 +173,23 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                 clearProjectCreationState(projectId)
               }, 1200)
               completionFlashTimers.set(projectId, timeoutId)
-              await updateProject(projectId, { status: 'draft' }).catch(() => null)
+              // The worker already marked the project as draft; refresh the list so routing sees it.
+              window.dispatchEvent(new CustomEvent('wordy-projects-changed'))
               return
             }
-            if (job.status === 'failed' || job.status === 'cancelled') {
+            if (job.status === 'failed') {
               setProjectCreationState(projectId, {
                 phase: 'retry_wait',
                 attempt: map[projectId]?.attempt ?? 1,
-                lastError: job.message || 'La preparación falló.',
+                lastError: job.message || 'La generación se detuvo.',
                 nextRetryAt: null,
                 progress: Math.max(0, Math.min(100, job.progress || 0)),
-                message: job.message || 'La preparación falló.',
+                message: job.message || 'La generación se detuvo. Ábrelo para reintentar.',
               })
               return
             }
-            // Background polling: el backend devuelve 0..100 para la fase prepare. Como
-            // no habrá composición (el usuario no está en /preparing), mostramos su
-            // rango directo. La página /preparing, cuando está abierta, rescala a 0..70
-            // y luego completa hasta 99 con la composición; ese caso está excluido arriba.
+            // Background polling: the worker reports the whole generation as 0..100, the same
+            // scale /preparing shows, so generation keeps going (and showing) from any page.
             setProjectCreationState(projectId, {
               phase: 'creating',
               attempt: map[projectId]?.attempt ?? 0,
@@ -191,8 +203,11 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
           }
         })
       )
-    }, 4000)
+    }
+    const firstSync = window.setTimeout(() => void syncWithWorker(), 600)
+    const poll = window.setInterval(() => void syncWithWorker(), 4000)
     return () => {
+      window.clearTimeout(firstSync)
       mounted = false
       if (debounceProjectsChanged) window.clearTimeout(debounceProjectsChanged)
       window.removeEventListener('wordy-projects-changed', onChanged)
@@ -239,11 +254,11 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                 {(isCreating || isRetryWait) && (
                   <span
                     className={cn(
-                      'ml-auto text-[10px] font-bold',
-                      isComplete ? 'text-blue-600' : 'text-slate-500'
+                      'ml-auto shrink-0 text-[10px] font-bold tabular-nums',
+                      isComplete ? 'text-blue-600' : isRetryWait ? 'text-[#A4262C]' : 'text-slate-500'
                     )}
                   >
-                    {isCreating ? (isComplete ? 'Listo' : `${progress}%`) : 'pausado'}
+                    {isCreating ? (isComplete ? 'Listo' : `${progress}%`) : 'Detenido'}
                   </span>
                 )}
               </Link>
@@ -257,18 +272,18 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                           ? 'bg-blue-600'
                           : isCreating
                             ? 'bg-gradient-to-r from-primary to-blue-500'
-                            : 'bg-amber-400'
+                            : 'bg-[#E8A0A5]'
                       )}
-                      style={{ width: `${isCreating ? progress : 100}%` }}
+                      style={{ width: `${Math.max(isCreating ? progress : creation?.progress ?? 0, 4)}%` }}
                     />
                   </div>
-                  <p className="mt-1 line-clamp-1 text-[10px] text-slate-500">
-                    {creation?.message ||
-                      (isCreating
-                        ? isComplete
-                          ? 'Preparación lista.'
-                          : 'Preparando en segundo plano...'
-                        : 'Esperando reintento')}
+                  <p
+                    className={cn('mt-1 line-clamp-2 text-[10px] leading-snug', isRetryWait ? 'text-[#A4262C]' : 'text-slate-500')}
+                    title={creation?.message ?? undefined}
+                  >
+                    {isRetryWait
+                      ? 'Se detuvo. Ábrelo para reintentar; se conserva lo ya redactado.'
+                      : creation?.message || (isComplete ? 'Documento listo.' : 'Redactando en segundo plano…')}
                   </p>
                 </div>
               )}

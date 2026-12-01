@@ -20,14 +20,12 @@ import {
   cancelPrepareJob,
   createPrepareJob,
   getPrepareStatus,
-  getProjectRequirements,
   getProjectRequirementsStatus,
+  type PrepareSectionProgress,
   type ReasoningEffort,
-  sendAiEditMessageStream,
   streamPrepareEvents,
 } from '@/lib/projectApi'
 import { getGenerationPreferences } from '@/lib/generationPreferences'
-import { normalizeMarkdownAssetUrls } from '@/lib/editor/assetProxyUrl'
 import { templateHasStyledSections } from '@/lib/editor/documentTemplateStyles'
 import { projectNeedsStylesStep, stylesRoute } from '@/lib/projectStylesFlow'
 import {
@@ -35,17 +33,7 @@ import {
   projectCreationStepLabel,
 } from '@/components/project-creation/ProjectCreationStepper'
 import { ApiError } from '@/lib/pbmApi'
-import { countSectionWords, projectHasRequiredBrief, sectionsNeedingGeneration } from '@/lib/projectBrief'
-import {
-  buildParallelSectionPrompt,
-  buildTableOfContentsBody,
-  extractSectionBodyFromAi,
-  isBibliographySection,
-  isTableOfContentsSection,
-  mergeCitations,
-  parseBibliographyToCitations,
-  sectionsForParallelGeneration,
-} from '@/lib/prepareComposeSections'
+import { projectHasRequiredBrief } from '@/lib/projectBrief'
 import {
   clearProjectCreationState,
   getProjectCreationState,
@@ -322,26 +310,6 @@ function SectionsPanel({
   )
 }
 
-/** Encola trabajo con límite de concurrencia (evita disparar decenas de hilos IA a la vez). */
-async function runPool<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  worker: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = new Array(items.length)
-  let nextIndex = 0
-  const runWorker = async () => {
-    while (true) {
-      const i = nextIndex++
-      if (i >= items.length) break
-      results[i] = await worker(items[i], i)
-    }
-  }
-  const workers = Math.max(1, Math.min(concurrency, items.length))
-  await Promise.all(Array.from({ length: workers }, () => runWorker()))
-  return results
-}
-
 export default function PreparandoProyectoPage() {
   const params = useParams()
   const router = useRouter()
@@ -387,6 +355,8 @@ export default function PreparandoProyectoPage() {
    * cuando cambia la fase (p. ej. backend done=100 → composición empezando en sección 0). */
   const progressRef = useRef(0)
   const attemptNumberRef = useRef(0)
+  const applySectionProgressRef = useRef<(rows?: PrepareSectionProgress[]) => void>(() => {})
+  const haltTimersAndStreamRef = useRef<() => void>(() => {})
 
   /** Setter único de progreso para toda la página:
    * - Monotónico (Math.max contra el valor previo) → la barra nunca retrocede.
@@ -529,7 +499,7 @@ export default function PreparandoProyectoPage() {
         return 'La IA tardó demasiado en responder. Intenta nuevamente en unos segundos.'
       }
       if (error.code === 'NETWORK') {
-        return 'No pudimos contactar a la IA por un problema de red/CORS. Reintenta en un momento.'
+        return 'No pudimos contactar a la IA. Revisa tu conexión y reintenta en un momento.'
       }
       if (error.status === 400 || error.code === 'VALIDATION_ERROR' || error.code === 'UNKNOWN') {
         return 'La IA no pudo procesar la solicitud en este intento. Ajusta requisitos o reintenta.'
@@ -541,252 +511,27 @@ export default function PreparandoProyectoPage() {
       : 'La IA no respondió correctamente. Intenta nuevamente.'
   }, [])
 
-  const composeDocumentBySections = useCallback(async () => {
-    if (cancelledByErrorRef.current) return false
-
-    let project = await getProject(projectId)
-    for (let syncAttempt = 0; syncAttempt < 6 && (!project?.sections?.length); syncAttempt += 1) {
-      await new Promise((r) => setTimeout(r, 200))
-      project = await getProject(projectId)
-    }
-    if (!project?.sections?.length) return true
-
-    const requirements = await getProjectRequirements(projectId).catch(() => null)
-    const context = [
-      requirements?.contexto ? `Contexto: ${requirements.contexto}` : '',
-      requirements?.historias ? `Antecedentes: ${requirements.historias}` : '',
-      requirements?.documentos ? `Documentos: ${requirements.documentos}` : '',
-      requirements?.ideas ? `Ideas clave: ${requirements.ideas}` : '',
-      requirements?.objetivo ? `Objetivo: ${requirements.objetivo}` : '',
-      requirements?.audiencia ? `Audiencia: ${requirements.audiencia}` : '',
-      requirements?.tono ? `Tono: ${requirements.tono}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n')
-
-    const generationPrefs = getGenerationPreferences(projectId)
-    const extensiveMode = !!generationPrefs.extensiveMode
-
-    const sections = project.sections.map((s) => ({ ...s }))
-    const minWords = extensiveMode ? 22 : 16
-    // Must use `sections` (copies) so section.body = body in runOneSection mutates the same
-    // objects that updateProject reads at the end. Using project.sections here would cause empty bodies.
-    const sectionsForGeneration = sectionsNeedingGeneration({ ...project, sections }, minWords)
-    if (sectionsForGeneration.length === 0) {
-      applyUiProgress(99, { message: 'Sin secciones pendientes. Guardando…' })
-      await updateProject(projectId, { status: 'draft' }).catch(() => null)
-      return true
-    }
-
-    for (const s of sections) {
-      if (isTableOfContentsSection(s.title)) {
-        s.body = buildTableOfContentsBody(sections)
-      }
-    }
-
-    setTotalSections(sectionsForGeneration.length)
-    setCompletedSections(0)
-    setSectionStatuses(
-      sectionsForGeneration.map((s) => ({ title: s.title, status: 'pending' as const, words: 0 }))
-    )
-    const outline = sectionsForParallelGeneration(project)
-      .map((s, i) => `${i + 1}. ${s.title}`)
-      .join('\n')
-
-    const sectionRequestTimeoutMs = extensiveMode ? 360_000 : 210_000
-
-    const updateSection = (idx: number, patch: Partial<SectionStatus>) => {
-      setSectionStatuses((prev) =>
-        prev.map((s, j) => (j === idx ? { ...s, ...patch } : s))
-      )
-    }
-
-    const countWords = (text: string) =>
-      (text || '')
-        .replace(/[#>*`_-]/g, ' ')
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean).length
-
-    const COMPOSE_BASE = 70
-    const COMPOSE_RANGE = 29
-    let sectionsCompletedCounter = 0
-    let sectionsStartedCounter = 0
-    const computeComposeProgress = () => {
-      const total = Math.max(1, sectionsForGeneration.length)
-      // Cuenta cada inicio como 30% de avance de su sección, cada fin como el 70% restante.
-      const fractional = sectionsCompletedCounter + sectionsStartedCounter * 0.3
-      return COMPOSE_BASE + Math.min(COMPOSE_RANGE, (fractional / total) * COMPOSE_RANGE)
-    }
-
-    const runOneSection = async (i: number) => {
-      if (cancelledByErrorRef.current) return
-      const section = sectionsForGeneration[i]
-      const existing = section.body.trim()
-
-      updateSection(i, { status: 'running', words: 0 })
-      const startMsg = `Generando ${i + 1}/${sectionsForGeneration.length}: ${section.title}`
-      setStatusMessage(startMsg)
-      sectionsStartedCounter += 1
-      applyUiProgress(computeComposeProgress(), { message: startMsg })
-
-      const sectionPref = generationPrefs.plannedSections.find(
-        (pref) => pref.title.trim().toLowerCase() === section.title.trim().toLowerCase()
-      )
-      const minParagraphs = sectionPref?.minParagraphs ?? (extensiveMode ? 6 : 3)
-      const prompt = buildParallelSectionPrompt({
-        projectName: project.name,
-        sectionTitle: section.title,
-        outline,
-        contextBlock: context,
-        minParagraphs,
-        extensiveMode,
-        existingBody: existing || undefined,
-      })
-
-      let lastError: unknown = null
-
-      for (let attempt = 0; attempt < (extensiveMode ? 2 : 1); attempt += 1) {
-        if (cancelledByErrorRef.current) return
-        try {
-          if (attempt > 0) {
-            setStatusMessage(`Reintentando "${section.title}"…`)
-          } else {
-            setStatusMessage(`Generando "${section.title}"…`)
-          }
-
-          const result = await sendAiEditMessageStream(
-            {
-              projectId,
-              prompt,
-              timeoutMs: sectionRequestTimeoutMs,
-              compose: true,
-            },
-            {
-              onEvent: () => {
-                if (cancelledByErrorRef.current) return
-              },
-            }
-          )
-
-          const text = (result.response ?? '').trim()
-          if (!text) {
-            throw new ApiError('La IA devolvió texto vacío en el stream.', 'UNKNOWN', 502)
-          }
-          const body = extractSectionBodyFromAi(text, section.title)
-          if (body) {
-            section.body = normalizeMarkdownAssetUrls(body)
-            setCompletedSections((prev) => prev + 1)
-          }
-          updateSection(i, { status: 'done', title: section.title, words: countWords(section.body) })
-          sectionsStartedCounter = Math.max(0, sectionsStartedCounter - 1)
-          sectionsCompletedCounter += 1
-          applyUiProgress(computeComposeProgress(), {
-            message: `Sección "${section.title}" lista (${sectionsCompletedCounter}/${sectionsForGeneration.length}).`,
-          })
-          return
-        } catch (error) {
-          lastError = error
-          const rateLimited = error instanceof ApiError && error.status === 429
-          if (rateLimited && attempt === 0) {
-            await new Promise((r) => setTimeout(r, 1200))
-            continue
-          }
-          break
-        }
-      }
-      updateSection(i, { status: 'failed', words: 0 })
-      sectionsStartedCounter = Math.max(0, sectionsStartedCounter - 1)
-      throw lastError ??
-        new ApiError(`No se pudo generar la sección "${section.title}".`, 'UNKNOWN', 502)
-    }
-
-    const targets = sectionsForGeneration
-    const sectionAiConcurrency = extensiveMode ? 3 : 5
-    setStatusMessage(
-      `Completando ${targets.length} sección${targets.length === 1 ? '' : 'es'} (${sectionAiConcurrency} en paralelo)…`
-    )
-
-    await runPool(targets, sectionAiConcurrency, (section) => {
-      const i = sectionsForGeneration.findIndex((s) => s.id === section.id)
-      return runOneSection(i >= 0 ? i : 0)
-    })
-
-    if (cancelledByErrorRef.current) return false
-
-    const bibSection = sections.find((s) => isBibliographySection(s.title))
-    let savedCitations = project.savedCitations ?? []
-    if (bibSection) {
-      setStatusMessage('Generando bibliografía y referencias…')
-      applyUiProgress(96, { message: 'Bibliografía y panel de referencias…' })
-      const bibPrompt = [
-        'Redacta ÚNICAMENTE entradas bibliográficas en APA 7 (español).',
-        'Una referencia por párrafo, sin encabezados ni explicaciones.',
-        'Usa obras reales y verificables sobre el tema; sin placeholders entre corchetes.',
-        '',
-        `Proyecto: ${project.name}`,
-        context ? `Contexto:\n${context}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
-      try {
-        const bibResult = await sendAiEditMessageStream(
-          { projectId, prompt: bibPrompt, timeoutMs: sectionRequestTimeoutMs, compose: true },
-          { onEvent: () => {} }
-        )
-        const bibBody = extractSectionBodyFromAi(bibResult.response ?? '', bibSection.title)
-        if (bibBody) {
-          bibSection.body = normalizeMarkdownAssetUrls(bibBody)
-          savedCitations = mergeCitations(
-            savedCitations,
-            parseBibliographyToCitations(bibBody)
-          )
-        }
-      } catch {
-        /* bibliografía opcional; el editor puede completarla después */
-      }
-    }
-
-    setCompletedSections(sectionsForGeneration.length)
-    applyUiProgress(99, { message: 'Guardando borrador en el servidor…' })
-    await updateProject(projectId, {
-      sections: sections.map((s) => ({ id: s.id, title: s.title, body: s.body })),
-      savedCitations,
-    })
-
-    return true
-  }, [applyUiProgress, projectId])
-
+  /** The backend worker already drafted and saved every section: just open the editor. */
   const finalizeDraftAndOpenEditor = useCallback(async () => {
     if (composingRef.current || cancelledByErrorRef.current) return
     composingRef.current = true
     try {
-      setStatusMessage('Finalizando borrador…')
-      const ok = await composeDocumentBySections()
-      if (!ok) {
-        cancelProcess('No se pudo generar el borrador por secciones.')
-        return
-      }
       applyUiProgress(100, { final: true })
-      await updateProject(projectId, { status: 'draft' }).catch(() => null)
+      setStatusMessage('Documento listo. Abriendo el editor…')
       clearProjectCreationState(projectId)
       router.replace(`/projects/${projectId}/edit`)
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Error al generar contenido por secciones.'
-      scheduleRetry(message, attemptNumber + 1)
     } finally {
       composingRef.current = false
     }
-  }, [
-    applyUiProgress,
-    attemptNumber,
-    cancelProcess,
-    composeDocumentBySections,
-    projectId,
-    router,
-    scheduleRetry,
-  ])
+  }, [applyUiProgress, projectId, router])
+
+  /** Mirrors the worker's per-section status (SSE payload or polled job). */
+  const applySectionProgress = useCallback((rows?: PrepareSectionProgress[]) => {
+    if (!rows?.length) return
+    setSectionStatuses(rows.map((r) => ({ title: r.title, status: r.status, words: r.words })))
+    setTotalSections(rows.length)
+    setCompletedSections(rows.filter((r) => r.status === 'done').length)
+  }, [])
 
   useLayoutEffect(() => {
     finalizeDraftRef.current = finalizeDraftAndOpenEditor
@@ -796,7 +541,11 @@ export default function PreparandoProyectoPage() {
     abandonProcessRef.current = abandonProcess
     isMissingResourceErrorRef.current = isMissingResourceError
     attemptNumberRef.current = attemptNumber
+    applySectionProgressRef.current = applySectionProgress
+    haltTimersAndStreamRef.current = haltTimersAndStream
   }, [
+    applySectionProgress,
+    haltTimersAndStream,
     finalizeDraftAndOpenEditor,
     cancelProcess,
     scheduleRetry,
@@ -899,15 +648,13 @@ export default function PreparandoProyectoPage() {
       retryCountdownIntervalRef.current = undefined
     }
     setRetryCountdownSec(null)
-    // El backend usa 0..100 para "prepare", pero la UI reserva 0..70 para esa fase
-    // y 70..99 para la composición de secciones (la parte larga). 100 se setea al
-    // terminar todo. Así evitamos que la barra salte hacia atrás entre fases.
+    // The backend worker reports the whole generation (setup + every section) as 0..100.
     resetProgressBaseline()
     setCurrentSectionIndex(null)
     setSectionStatuses([])
     setCompletedSections(0)
     setTotalSections(0)
-    const PREPARE_RANGE = 70
+    const PREPARE_RANGE = 100
     const startPollingFallback = () => {
       pollingIntervalRef.current = window.setInterval(async () => {
         if (cancelled || cancelledByErrorRef.current) return
@@ -919,9 +666,8 @@ export default function PreparandoProyectoPage() {
           setStatusMessage(message)
           if (job.phase) setCurrentPhase(job.phase)
           if (job.reasoningText) setReasoningText(job.reasoningText)
-          if (typeof (job as { currentSectionIndex?: number }).currentSectionIndex === 'number') {
-            setCurrentSectionIndex((job as { currentSectionIndex?: number }).currentSectionIndex!)
-          }
+          if (typeof job.currentSectionIndex === 'number') setCurrentSectionIndex(job.currentSectionIndex)
+          applySectionProgressRef.current(job.sectionProgress)
           if (job.status === 'done') {
             setReasoningText('')
             if (pollingIntervalRef.current) {
@@ -942,7 +688,7 @@ export default function PreparandoProyectoPage() {
         } catch (error) {
           if (isMissingResourceErrorRef.current(error)) {
             abandonProcessRef.current(
-              'El proyecto ya no existe en el servidor. Volviendo al listado.'
+              'Este proyecto ya no existe. Volviendo a tus proyectos.'
             )
             return
           }
@@ -958,25 +704,38 @@ export default function PreparandoProyectoPage() {
         const startMsg = `Iniciando intento ${attemptNumber + 1} de preparación…`
         setStatusMessage(startMsg)
         applyUiProgress(4, { message: startMsg })
+        // Coming back after the worker finished (e.g. the user left this page): open the editor.
+        const latest = await getPrepareStatus(projectId).catch(() => null)
+        if (latest?.status === 'done') {
+          void finalizeDraftRef.current()
+          return
+        }
         await updateProject(projectId, { status: 'review' }).catch(() => null)
         const generationPrefs = getGenerationPreferences(projectId)
         const prepareReasoningEffort: ReasoningEffort = generationPrefs.extensiveMode ? 'high' : 'none'
+        // Idempotent on the backend: if a worker is already running we attach to it.
         const createdJob = await createPrepareJob(projectId, {
           reasoning: { effort: prepareReasoningEffort },
           timeoutMs: 60_000,
+          plannedSections: generationPrefs.plannedSections.map((s) => ({
+            title: s.title,
+            minParagraphs: s.minParagraphs,
+          })),
         })
+        applySectionProgressRef.current(createdJob.sectionProgress)
         const createdMsg = createdJob.message || 'Preparando...'
         setStatusMessage(createdMsg)
         applyUiProgress(((createdJob.progress || 0) * PREPARE_RANGE) / 100, { message: createdMsg })
       } catch (error) {
         if (error instanceof ApiError && error.code === 'REQUIREMENTS_REQUIRED') {
-          setStatusMessage('Continuando con composición por secciones…')
-          void finalizeDraftRef.current()
+          haltTimersAndStreamRef.current()
+          clearProjectCreationState(projectId)
+          router.replace(`/projects/${projectId}/requirements`)
           return
         }
         if (isMissingResourceErrorRef.current(error)) {
           abandonProcessRef.current(
-            'El proyecto ya no existe en el servidor. Volviendo al listado.'
+            'Este proyecto ya no existe. Volviendo a tus proyectos.'
           )
           return
         }
@@ -999,6 +758,7 @@ export default function PreparandoProyectoPage() {
             if (typeof payload.currentSectionIndex === 'number') {
               setCurrentSectionIndex(payload.currentSectionIndex)
             }
+            applySectionProgressRef.current(payload.sectionProgress)
             if (payload.message) setStatusMessage(payload.message)
             if (event === 'completed') {
               setReasoningText('')
@@ -1012,7 +772,7 @@ export default function PreparandoProyectoPage() {
               }
               if (payload.errorCode === 'NOT_FOUND') {
                 abandonProcessRef.current(
-                  'El proyecto ya no existe en el servidor. Volviendo al listado.'
+                  'Este proyecto ya no existe. Volviendo a tus proyectos.'
                 )
                 return
               }
@@ -1030,7 +790,7 @@ export default function PreparandoProyectoPage() {
       } catch (streamError) {
         if (isMissingResourceErrorRef.current(streamError)) {
           abandonProcessRef.current(
-            'El proyecto ya no existe en el servidor. Volviendo al listado.'
+            'Este proyecto ya no existe. Volviendo a tus proyectos.'
           )
           return
         }
@@ -1057,6 +817,7 @@ export default function PreparandoProyectoPage() {
     projectId,
     resetProgressBaseline,
     retryCountdownSec,
+    router,
     runNonce,
     showIntro,
   ])
@@ -1085,7 +846,7 @@ export default function PreparandoProyectoPage() {
     if (stoppingPrepare) return
     if (
       !confirm(
-        '¿Detener la preparación? Se cancela el trabajo en el servidor y dejarás de consultar el estado hasta que vuelvas a iniciar.'
+        '¿Detener la preparación? Se cancelará la generación en curso y podrás reiniciarla cuando quieras.'
       )
     ) {
       return
@@ -1277,7 +1038,13 @@ export default function PreparandoProyectoPage() {
                 </div>
               )}
               {!prepareFailed && (
-                <p className="mt-2 text-sm text-slate-600">{statusMessage}</p>
+                <>
+                  <p className="mt-2 text-sm text-slate-600">{statusMessage}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Puedes salir de esta página: seguiremos redactando en segundo plano y verás el avance en
+                    el menú lateral.
+                  </p>
+                </>
               )}
               <AnimatePresence>
                 {!prepareFailed && reasoningText && (
