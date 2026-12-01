@@ -117,7 +117,13 @@ function indentParagraphs(ed: PmEditor, firstLineTwips: number) {
       !afterCaptionLabel &&
       !text.startsWith('✍️')
     ) {
-      wanted = section === 'references' ? { left: 720, hanging: 720 } : { firstLine: firstLineTwips }
+      // A format without first-line indent removes the one a previous format added (APA → IEEE…).
+      wanted =
+        section === 'references'
+          ? { left: 720, hanging: 720 }
+          : firstLineTwips > 0
+            ? { firstLine: firstLineTwips }
+            : {}
     }
     afterCaptionLabel = CAPTION_LABEL.test(text)
 
@@ -156,7 +162,8 @@ export function applyDocumentDefaults(
   }
   try {
     const ok = applyDefaults(ed, formatId, overrides)
-    if (rules.firstLineIn > 0) indentParagraphs(ed, Math.round(rules.firstLineIn * 1440))
+    // Always run: with 0 it strips a first-line indent left by a previous format (no-op otherwise).
+    indentParagraphs(ed, Math.round(rules.firstLineIn * 1440))
     return ok
   } catch (err) {
     if (process.env.NODE_ENV !== 'production') console.warn('[Wordy] applyDocumentDefaults failed', err)

@@ -49,6 +49,22 @@ function imagesFromMarkdownBody(sectionId: string, body: string): ChatImageInser
   return out
 }
 
+function unionCitations(current: unknown, incoming: unknown[]): unknown[] {
+  const out = Array.isArray(current) ? [...current] : []
+  const keyOf = (c: unknown) => {
+    const o = (c ?? {}) as { id?: unknown; apa?: unknown }
+    return typeof o.apa === 'string' && o.apa.trim() ? o.apa.trim().toLowerCase() : String(o.id ?? '')
+  }
+  const seen = new Set(out.map(keyOf))
+  for (const c of incoming) {
+    const key = keyOf(c)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(c)
+  }
+  return out
+}
+
 /**
  * Merges patches from several agent tool calls (chronological order).
  * Avoids intermediate remounts that wipe already-inserted images.
@@ -85,7 +101,11 @@ export function mergeChatProjectPatches(patches: Record<string, unknown>[]): Rec
     if (typeof p.documentFormat === 'string') merged.documentFormat = p.documentFormat
     if (p.documentFormatOverrides) merged.documentFormatOverrides = p.documentFormatOverrides
     if (typeof p.name === 'string') merged.name = p.name
-    if (Array.isArray(p.savedCitations)) merged.savedCitations = p.savedCitations
+    if (Array.isArray(p.savedCitations)) {
+      // Each add_citation returns «saved list + its own citation» (earlier ones are still pending),
+      // so keeping the last patch dropped all but one: union them, in order, without duplicates.
+      merged.savedCitations = unionCitations(merged.savedCitations, p.savedCitations)
+    }
     if (p.thesisCover) merged.thesisCover = p.thesisCover
   }
 

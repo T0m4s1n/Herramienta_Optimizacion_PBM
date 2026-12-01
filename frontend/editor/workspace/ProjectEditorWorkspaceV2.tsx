@@ -87,7 +87,6 @@ import {
   extractAuthorLastName,
   resolvePageNumbersConfig,
 } from '@/lib/editor/resolvePageNumbersConfig'
-import { reapplyEditorDocumentStyles } from '@/lib/editor/reapplyEditorDocumentStyles'
 import { normalizeChangeHistoryList } from '@/lib/editor/changeHistory'
 import {
   applyDocumentSnapshotRestore,
@@ -109,6 +108,7 @@ import { getProject, updateProject, uploadProjectDocxExport } from '@/lib/projec
 import { AUTHOR_INPUT_SEARCH_TERM, extractAuthorInputs } from '@/lib/editor/authorInputs'
 import { scrollEditorToLine } from '@/lib/editor/editorScroll'
 import { applyDocumentDefaults } from '@/lib/editor/applyDocumentDefaults'
+import { ensureImageSizes } from '@/lib/editor/ensureImageSizes'
 import {
   applyUnsavedEditorBackup,
   clearUnsavedEditorBackup,
@@ -643,25 +643,20 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       )
       if (inserted > 0) {
         const persisted = await persistLiveEditorSnapshot(projectId, inst, sectionList, { name })
-        const next = persisted ?? sectionList
         if (persisted) setSections(persisted)
         window.setTimeout(() => {
           const editor = inst ?? null
-          reapplyEditorDocumentStyles(editor, {
-            templateId: template,
-            sections: next,
-            editorStyleProfile,
-            documentFormat: documentFormatRef.current,
-            documentFormatOverrides: documentFormatOverridesRef.current,
-            pageNumbers: pageNumbersConfig,
-            paperSize,
-          })
-          if (editor) scheduleMediaHydration(editor, readSuperdocMedia(editor), [0, 80, 250, 800])
+          // Word-like defaults (one styles update), not per-block formatting: see applyDocumentDefaults.
+          applyDocumentDefaults(editor, documentFormatRef.current, documentFormatOverridesRef.current)
+          if (editor) {
+            scheduleMediaHydration(editor, readSuperdocMedia(editor), [0, 80, 250, 800])
+            void ensureImageSizes(editor, readSuperdocMedia(editor))
+          }
         }, 250)
       }
       return inserted
     },
-    [projectId, name, template, editorStyleProfile, pageNumbersConfig, paperSize]
+    [projectId, name]
   )
 
   const handleChatProjectPatch = useCallback(
@@ -1649,6 +1644,8 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                   superDocUiBridgeRef.current?.(inst)
                   void (async () => {
                     await prepareEditorMediaForDisplay(inst, editorMedia)
+                    // Pipeline figures come without a size (100×100 on screen, 0×0 in the .docx).
+                    void ensureImageSizes(inst, editorMedia)
                     tagSectionHeadingsInEditor(sections)
                     enableSuperdocNativeSelection()
                     // TEMP: disabled — reapplyEditorDocumentStyles + applyPageNumberOverlay

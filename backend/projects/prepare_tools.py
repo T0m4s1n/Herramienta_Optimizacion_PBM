@@ -6,6 +6,7 @@ serialized as the `role:"tool"` message content back to the model.
 from __future__ import annotations
 
 import json
+import os
 import re
 import uuid
 from urllib.error import HTTPError, URLError
@@ -268,15 +269,16 @@ def add_citation(project: Project, reference: dict) -> dict:
 _S2_FIELDS = "title,authors,year,externalIds,journal,venue,publicationTypes"
 _S2_TIMEOUT = 10
 _CR_TIMEOUT = 10
+_OA_TIMEOUT = 10
+_OPENALEX_API = "https://api.openalex.org/works"
 
 
 def _format_apa_authors(raw_authors: list[dict]) -> str:
-    """Convert Semantic Scholar author objects to APA author string (max 5 + et al.)."""
-    names = [a.get("name", "").strip() for a in raw_authors if a.get("name")]
+    """Convert author objects to an author string. APA 7 lists up to 20 authors (no «et al.» in the
+    reference list): a trailing «… Name et al.» was later parsed as an author called «al»."""
+    names = [a.get("name", "").strip() for a in raw_authors if a.get("name")][:20]
     if not names:
         return ""
-    if len(names) > 5:
-        return ", ".join(names[:5]) + " et al."
     if len(names) == 1:
         return names[0]
     return ", ".join(names[:-1]) + ", & " + names[-1]
@@ -306,10 +308,12 @@ def _build_apa_from_s2(paper: dict) -> str:
 
 def _search_semantic_scholar(query: str, limit: int) -> list[dict]:
     params = f"query={quote_plus(query)}&limit={limit}&fields={_S2_FIELDS}"
-    req = Request(
-        f"{_SEMANTIC_SCHOLAR_API}?{params}",
-        headers={"User-Agent": _UA},
-    )
+    headers = {"User-Agent": _UA}
+    # Without a key, Semantic Scholar shares a tiny anonymous quota and answers 429 almost always.
+    api_key = os.getenv("SEMANTIC_SCHOLAR_API_KEY", "").strip()
+    if api_key:
+        headers["x-api-key"] = api_key
+    req = Request(f"{_SEMANTIC_SCHOLAR_API}?{params}", headers=headers)
     with urlopen(req, timeout=_S2_TIMEOUT) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
 
@@ -330,6 +334,53 @@ def _search_semantic_scholar(query: str, limit: int) -> list[dict]:
             "url": (f"https://doi.org/{doi}" if doi else ""),
             "journal": journal[:300],
             "apa": _build_apa_from_s2(p),
+        })
+    return results
+
+
+def _search_openalex(query: str, limit: int) -> list[dict]:
+    """OpenAlex: free, no API key, relevance-ranked scholarly search (journal articles/reviews with DOI)."""
+    params = (
+        f"search={quote_plus(query)}&per-page={limit}"
+        "&filter=has_doi:true,type:article|review"
+        "&select=doi,display_name,publication_year,authorships,primary_location"
+    )
+    req = Request(f"{_OPENALEX_API}?{params}", headers={"User-Agent": _UA})
+    with urlopen(req, timeout=_OA_TIMEOUT) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    results = []
+    for w in data.get("results") or []:
+        title = re.sub(r"<[^>]+>", "", w.get("display_name") or "").strip()
+        year = w.get("publication_year")
+        if not title or not year:
+            continue
+        doi = re.sub(r"^https?://(dx\.)?doi\.org/", "", (w.get("doi") or "").strip(), flags=re.I)
+        authors = [
+            {"name": ((a.get("author") or {}).get("display_name") or "").strip()}
+            for a in (w.get("authorships") or [])
+        ]
+        authors_str = _format_apa_authors([a for a in authors if a["name"]])
+        if not authors_str:
+            continue  # an uncitable record («(2024). Title.»)
+        source = ((w.get("primary_location") or {}).get("source") or {})
+        journal = (source.get("display_name") or "").strip()
+        paper = {
+            "title": title,
+            "authors": [a for a in authors if a["name"]],
+            "year": year,
+            "journal": {"name": journal},
+            "externalIds": {"DOI": doi},
+        }
+        results.append({
+            "scholar_id": "",
+            "title": title[:600],
+            "authors": authors_str[:400],
+            "year": str(year),
+            "doi": doi[:256],
+            "url": (f"https://doi.org/{doi}" if doi else ""),
+            "journal": journal[:300],
+            "apa": _build_apa_from_s2(paper),
         })
     return results
 
@@ -405,6 +456,14 @@ def search_scholar(query: str, limit: int = 6) -> dict:
         results = _search_semantic_scholar(q, limit)
     except (HTTPError, URLError, json.JSONDecodeError, OSError):
         results = []
+
+    # Crossref matches loose words («case study», «validation») and returned off-topic records;
+    # OpenAlex ranks by relevance and needs no key, so it goes before it.
+    if not results:
+        try:
+            results = _search_openalex(q, limit)
+        except (HTTPError, URLError, json.JSONDecodeError, OSError):
+            results = []
 
     if not results:
         try:
