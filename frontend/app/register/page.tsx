@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
@@ -14,7 +14,6 @@ import GranularBackground from '@/components/GranularBackground'
 import { registerStoredAccount } from '@/lib/authAccounts'
 import { startGithubOAuth, startGoogleOAuth } from '@/lib/oauthRedirect'
 import { securePasswordSchema } from '@/lib/passwordPolicy'
-import ReCAPTCHA from 'react-google-recaptcha'
 
 const registerSchema = z.object({
   firstName: z.string().min(2, 'El nombre es requerido'),
@@ -28,14 +27,13 @@ const registerSchema = z.object({
 
 type RegisterValues = z.infer<typeof registerSchema>
 
-const RECAPTCHA_SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY ?? ''
+/** Google/GitHub sign-up is disabled for now; flip to true to show the buttons again. */
+const SOCIAL_LOGIN_ENABLED = false
 
 export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [focusedField, setFocusedField] = useState<string | null>(null)
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
-  const recaptchaRef = useRef<ReCAPTCHA>(null)
   const { login } = useAuth()
   const router = useRouter()
 
@@ -49,10 +47,6 @@ export default function RegisterPage() {
   })
 
   const onSubmit = async (data: RegisterValues) => {
-    if (RECAPTCHA_SITE_KEY && !captchaToken) {
-      setError('root', { message: 'Completa el captcha antes de continuar.' })
-      return
-    }
     setIsLoading(true)
     const displayName = `${data.firstName} ${data.lastName}`.trim()
     const saved = await registerStoredAccount({
@@ -62,8 +56,6 @@ export default function RegisterPage() {
     })
     setIsLoading(false)
     if (!saved.ok) {
-      recaptchaRef.current?.reset()
-      setCaptchaToken(null)
       setError('email', {
         message:
           saved.reason === 'EMAIL_TAKEN'
@@ -161,6 +153,8 @@ export default function RegisterPage() {
                     {errors.root.message}
                   </p>
                 )}
+                {SOCIAL_LOGIN_ENABLED && (
+                <>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -198,6 +192,8 @@ export default function RegisterPage() {
                   <span className="mx-3 shrink text-[10px] uppercase font-bold text-slate-500">o correo electrónico</span>
                   <div className="flex-grow border-t border-slate-200"></div>
                 </div>
+                </>
+                )}
 
                 <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -278,23 +274,11 @@ export default function RegisterPage() {
                   </div>
                   {errors.acceptTerms && <p className="text-[10px] text-red-500 font-semibold">{errors.acceptTerms.message}</p>}
 
-                  {RECAPTCHA_SITE_KEY && (
-                    <div className="flex justify-center">
-                      <ReCAPTCHA
-                        ref={recaptchaRef}
-                        sitekey={RECAPTCHA_SITE_KEY}
-                        onChange={(token) => setCaptchaToken(token)}
-                        onExpired={() => setCaptchaToken(null)}
-                        hl="es"
-                      />
-                    </div>
-                  )}
-
                   {/* CTA Button */}
                   <motion.button
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    disabled={isLoading || (!!RECAPTCHA_SITE_KEY && !captchaToken)}
+                    disabled={isLoading}
                     className="flex w-full items-center justify-center rounded-xl bg-primary py-2.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/20 transition-all hover:shadow-primary/30 disabled:opacity-50"
                   >
                     {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Crear mi cuenta'}
