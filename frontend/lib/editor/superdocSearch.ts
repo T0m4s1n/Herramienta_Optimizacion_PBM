@@ -74,6 +74,7 @@ type TipTapEditor = {
 type PmNode = {
   type: { name: string }
   attrs?: Record<string, unknown>
+  textContent?: string
 }
 
 type SuperDocSearchMatch = {
@@ -149,6 +150,12 @@ function buildSectionBoundaries(
   const doc = editor?.state?.doc
   if (!doc) return []
 
+  // SuperDoc renders section titles as `paragraph` nodes with a HeadingN style (not `heading` nodes),
+  // so the old `heading`-only check never matched and every hit landed in the first section.
+  // Match each top-level heading to its section by title instead of by position.
+  const norm = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase()
+  const byTitle = new Map(sections.map((s) => [norm(s.title), s.id]))
+
   const boundaries: Array<{ boundary: number; sectionId: string }> = [
     { boundary: 0, sectionId: sectionIds[0]! },
   ]
@@ -160,6 +167,15 @@ function buildSectionBoundaries(
     if (name === 'heading' && level === 2 && sectionIndex < sectionIds.length - 1) {
       sectionIndex += 1
       boundaries.push({ boundary: pos, sectionId: sectionIds[sectionIndex]! })
+      return
+    }
+    if (name === 'paragraph') {
+      const pPr = (node.attrs?.paragraphProperties ?? {}) as { styleId?: unknown }
+      if (/^heading[12]$/i.test(String(pPr.styleId ?? ''))) {
+        const id = byTitle.get(norm(node.textContent ?? ''))
+        if (id) boundaries.push({ boundary: pos, sectionId: id })
+      }
+      return false
     }
   })
 

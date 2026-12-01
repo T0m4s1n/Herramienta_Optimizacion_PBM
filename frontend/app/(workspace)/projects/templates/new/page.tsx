@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useId } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
@@ -15,13 +15,22 @@ import {
   type SectionDraft,
 } from '@/components/PlannedSectionsEditor'
 import { createUserTemplate } from '@/lib/userTemplatesApi'
+import {
+  TemplateAIGuideEditor,
+  composeAIGuide,
+  EMPTY_AI_GUIDE,
+  type AIGuide,
+} from '@/components/TemplateAIGuideEditor'
+import { clearDraft, readDraft, useDraftAutosave } from '@/lib/localDraft'
+
+const TEMPLATE_DRAFT_KEY = 'new-template'
+type TemplateDraft = { name: string; aiGuide: AIGuide; sections: SectionDraft[] }
 
 export default function NuevaPlantillaPage() {
   const router = useRouter()
   const nameId = useId()
-  const hintId = useId()
   const [name, setName] = useState('')
-  const [structureHint, setStructureHint] = useState('')
+  const [aiGuide, setAiGuide] = useState<AIGuide>(EMPTY_AI_GUIDE)
   const [nameFocused, setNameFocused] = useState(false)
   const [sections, setSections] = useState<SectionDraft[]>(() => [
     newDraftSection('Introducción', 3),
@@ -30,6 +39,24 @@ export default function NuevaPlantillaPage() {
   ])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [draftChecked, setDraftChecked] = useState(false)
+  const [draftRestored, setDraftRestored] = useState(false)
+
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      const draft = readDraft<TemplateDraft>(TEMPLATE_DRAFT_KEY)
+      if (draft) {
+        setName(draft.name ?? '')
+        setAiGuide({ ...EMPTY_AI_GUIDE, ...draft.aiGuide })
+        if (draft.sections?.length) setSections(draft.sections)
+        setDraftRestored(true)
+      }
+      setDraftChecked(true)
+    })
+  }, [])
+
+  const draftValue = useMemo<TemplateDraft>(() => ({ name, aiGuide, sections }), [name, aiGuide, sections])
+  useDraftAutosave(TEMPLATE_DRAFT_KEY, draftValue, draftChecked && !saving, (d) => !d.name.trim())
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -55,7 +82,7 @@ export default function NuevaPlantillaPage() {
     setSaving(true)
     const created = await createUserTemplate({
       name: trimmed,
-      structureHint: structureHint.trim() || undefined,
+      structureHint: composeAIGuide(aiGuide) || undefined,
       sections: rows,
     })
     setSaving(false)
@@ -63,6 +90,7 @@ export default function NuevaPlantillaPage() {
       setError('No se pudo guardar. ¿Tienes sesión iniciada?')
       return
     }
+    clearDraft(TEMPLATE_DRAFT_KEY)
     window.dispatchEvent(new Event('wordy-user-templates-changed'))
     router.replace('/projects')
   }
@@ -78,6 +106,14 @@ export default function NuevaPlantillaPage() {
 
       <main className="relative z-10 mx-auto max-w-[1200px] px-4 pb-12 pt-8 sm:px-8 sm:pt-10 lg:px-10">
         <FloatingWorkspacePageHeading backHref="/projects" title="Nueva plantilla" />
+        {draftRestored && (
+          <p
+            role="status"
+            className="mb-6 rounded-lg border border-[#185ABD]/25 bg-[#F5F8FD] px-4 py-2.5 text-sm text-[#323130]"
+          >
+            Recuperamos la plantilla que dejaste sin guardar.
+          </p>
+        )}
         <form onSubmit={onSubmit} className="space-y-10 sm:space-y-12">
           <section className="space-y-6">
             <div className="space-y-2">
@@ -152,20 +188,16 @@ export default function NuevaPlantillaPage() {
             <div className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">Guía para la IA</p>
               <h2 className="text-xl font-semibold tracking-tight text-[#323130] sm:text-2xl">
-                Contexto opcional
+                Cómo debe escribir la IA
               </h2>
               <p className="text-sm text-[#605E5C]">
-                Describe tono, público o formato esperado; se usa cuando generes documentos con esta plantilla.
+                Opcional. Se aplica a cada documento que generes con esta plantilla. Elige opciones rápidas y, si
+                hace falta, añade indicaciones propias.
               </p>
             </div>
-            <textarea
-              id={hintId}
-              value={structureHint}
-              onChange={(e) => setStructureHint(e.target.value)}
-              placeholder="Ej. Informe ejecutivo en tono formal, secciones numeradas y citas APA."
-              rows={4}
-              className="w-full rounded-xl border border-[#E1DFDD] bg-white px-4 py-3 text-sm text-[#323130] shadow-sm transition-[border-color] focus:border-primary/35 focus:outline-none"
-            />
+            <div className="rounded-xl border border-[#E1DFDD] bg-white p-4 shadow-sm sm:p-6">
+              <TemplateAIGuideEditor value={aiGuide} onChange={setAiGuide} />
+            </div>
           </section>
 
           <section className="space-y-6">

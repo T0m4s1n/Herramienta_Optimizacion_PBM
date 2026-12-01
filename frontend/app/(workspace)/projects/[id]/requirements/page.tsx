@@ -1,54 +1,135 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Eye,
+  FileText,
+  Info,
   Loader2,
   Sparkles,
-  ArrowRight,
-  ChevronRight,
-  Paperclip,
-  FileText,
-  Eye,
-  Wand2,
+  Undo2,
+  UploadCloud,
   X,
 } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
 import { PROJECT_BRIEF_SENTINEL } from '@/lib/projectBrief'
+import { ApiError } from '@/lib/pbmApi'
 import {
   deleteRequirementAttachment,
   getRequirementAttachmentContent,
   getProjectRequirements,
   getProjectRequirementsStatus,
   putProjectRequirements,
-  autofillRequirementsFromAttachments,
+  suggestRequirementsWithAI,
   uploadRequirementAttachment,
+  type BriefField,
+  type ProjectRequirementsPayload,
   type RequirementAttachment,
 } from '@/lib/projectApi'
-import {
-  getGenerationPreferences,
-  setGenerationPreferences,
-} from '@/lib/generationPreferences'
+import { getGenerationPreferences, setGenerationPreferences } from '@/lib/generationPreferences'
 import { templateHasStyledSections } from '@/lib/editor/documentTemplateStyles'
 import { preparingRoute, stylesRoute } from '@/lib/projectStylesFlow'
-import { setProjectCreationState } from '@/lib/projectCreationState'
-import {
-  ProjectCreationStepper,
-  projectCreationStepLabel,
-} from '@/components/project-creation/ProjectCreationStepper'
+import { ProjectCreationStepper, projectCreationStepLabel } from '@/components/project-creation/ProjectCreationStepper'
+import { cn } from '@/lib/utils'
+import { clearDraft, readDraft, useDraftAutosave } from '@/lib/localDraft'
 
-function buildBriefBody(input: {
-  contexto: string
-  historias: string
-  documentos: string
-  ideas: string
-  objetivo: string
-  audiencia: string
-  tono: string
-  adjuntos: string[]
-}) {
+/* ------------------------------------------------------------------------- */
+/* Config                                                                     */
+/* ------------------------------------------------------------------------- */
+
+type Brief = ProjectRequirementsPayload
+
+const EMPTY_BRIEF: Brief = {
+  objetivo: '',
+  audiencia: '',
+  tono: '',
+  contexto: '',
+  historias: '',
+  ideas: '',
+  documentos: '',
+}
+
+type FieldDef = {
+  key: BriefField
+  label: string
+  hint: string
+  placeholder: string
+  rows: number
+}
+
+const ESSENTIAL_FIELDS: FieldDef[] = [
+  {
+    key: 'objetivo',
+    label: 'Objetivo',
+    hint: 'Qué debe lograr el documento.',
+    placeholder: 'Ej. Proponer un sistema de riego que reduzca el consumo de agua en pequeños cultivos.',
+    rows: 2,
+  },
+  {
+    key: 'audiencia',
+    label: 'Audiencia',
+    hint: 'Quién lo leerá y qué sabe del tema.',
+    placeholder: 'Ej. Jurado académico de ingeniería agrícola.',
+    rows: 1,
+  },
+  {
+    key: 'tono',
+    label: 'Tono y estilo',
+    hint: 'Cómo debe sonar. Elige uno o varios, o escríbelo.',
+    placeholder: 'Ej. formal, académico',
+    rows: 1,
+  },
+]
+
+const CONTEXT_FIELDS: FieldDef[] = [
+  {
+    key: 'contexto',
+    label: 'Contexto',
+    hint: 'Situación actual, por qué se escribe y su alcance.',
+    placeholder: 'Ej. La finca usa riego por inundación y pierde gran parte del agua…',
+    rows: 3,
+  },
+  {
+    key: 'historias',
+    label: 'Antecedentes',
+    hint: 'Decisiones previas, eventos importantes o restricciones.',
+    placeholder: 'Ej. En 2024 se probó un piloto que no prosperó por costos…',
+    rows: 3,
+  },
+  {
+    key: 'ideas',
+    label: 'Ideas clave',
+    hint: 'Puntos, hipótesis o mensajes que no pueden faltar.',
+    placeholder: '- Comparar costos de instalación\n- Medir ahorro de agua',
+    rows: 3,
+  },
+  {
+    key: 'documentos',
+    label: 'Fuentes y referencias',
+    hint: 'Enlaces, normas, reportes o materiales a considerar.',
+    placeholder: 'Ej. Norma técnica de riego, informe del ministerio 2023…',
+    rows: 2,
+  },
+]
+
+const ALL_FIELDS = [...ESSENTIAL_FIELDS, ...CONTEXT_FIELDS]
+
+const TONE_OPTIONS = ['formal', 'académico', 'técnico', 'ejecutivo', 'cercano', 'persuasivo']
+
+const ACCEPTED_EXT = ['.pdf', '.docx', '.doc', '.txt', '.md']
+const MAX_FILE_BYTES = 10 * 1024 * 1024
+
+/* ------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* ------------------------------------------------------------------------- */
+
+function buildBriefBody(input: Brief & { adjuntos: string[] }) {
   return [
     PROJECT_BRIEF_SENTINEL,
     '',
@@ -78,46 +159,90 @@ function buildBriefBody(input: {
   ].join('\n')
 }
 
-type ParsedReferenceInput = {
-  contexto?: string
-  historias?: string
-  documentos?: string
-  ideas?: string
-  objetivo?: string
-  audiencia?: string
-  tono?: string
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function parseReferenceTxt(raw: string): ParsedReferenceInput {
-  const text = raw.replace(/\r\n/g, '\n').trim()
-  if (!text) return {}
-  const normalized = `\n${text}`
-  const pickBlock = (labels: string[]) => {
-    const keyPattern = labels
-      .map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      .join('|')
-    const regex = new RegExp(
-      `\\n(?:${keyPattern})\\s*:\\s*([\\s\\S]*?)(?=\\n(?:contexto|historias|antecedentes|documentos|referencias|ideas|objetivo|audiencia|tono)\\s*:|$)`,
-      'i'
-    )
-    const match = normalized.match(regex)
-    return (match?.[1] ?? '').trim()
+function aiErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const code = String(error.code)
+    if (code === 'RATE_LIMITED' || error.status === 429)
+      return 'Hiciste varias solicitudes seguidas. Espera un minuto e intenta de nuevo.'
+    if (code === 'AI_PARSE_ERROR') return 'La IA devolvió una respuesta inesperada. Intenta de nuevo.'
+    if (code === 'TIMEOUT' || code === 'AI_PROVIDER_TIMEOUT')
+      return 'La IA tardó demasiado en responder. Intenta de nuevo en unos segundos.'
+    if (code === 'NETWORK') return error.message
+    if (error.status >= 500 || code.startsWith('AI_'))
+      return 'La IA no está disponible en este momento. Intenta de nuevo en unos segundos.'
   }
-
-  const parsed: ParsedReferenceInput = {
-    contexto: pickBlock(['contexto']),
-    historias: pickBlock(['historias', 'antecedentes']),
-    documentos: pickBlock(['documentos', 'referencias']),
-    ideas: pickBlock(['ideas']),
-    objetivo: pickBlock(['objetivo']),
-    audiencia: pickBlock(['audiencia']),
-    tono: pickBlock(['tono']),
-  }
-
-  const hasStructured = Object.values(parsed).some((value) => !!value)
-  if (!hasStructured) return { documentos: text }
-  return parsed
+  return 'No se pudo completar con IA. Intenta de nuevo.'
 }
+
+function uploadErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const code = String(error.code)
+    if (code === 'UNSUPPORTED_MEDIA' || error.status === 415) return 'Formato no compatible'
+    if (code === 'FILE_TOO_LARGE' || error.status === 413) return 'Supera 10 MB'
+    if (code === 'NETWORK') return 'Sin conexión'
+  }
+  return 'No se pudo subir'
+}
+
+function toneTokens(value: string) {
+  return value
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean)
+}
+
+type UploadItem = {
+  id: string
+  name: string
+  size: number
+  status: 'uploading' | 'ready' | 'error'
+  error?: string
+  attachment?: RequirementAttachment
+}
+
+type BriefDraft = { brief: Brief; description: string; aiFilled: BriefField[]; extensiveMode: boolean }
+
+const briefDraftKey = (projectId: string) => `brief:${projectId}`
+
+type AiNotice =
+  | { kind: 'success'; text: string; warn?: string; undo: { brief: Brief; aiFilled: BriefField[] } }
+  | { kind: 'info' | 'error'; text: string; warn?: string }
+
+/* ------------------------------------------------------------------------- */
+/* Small UI pieces                                                            */
+/* ------------------------------------------------------------------------- */
+
+function Card({
+  title,
+  description,
+  children,
+  className,
+}: {
+  title: string
+  description?: string
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={cn('rounded-xl border border-[#E1DFDD] bg-white shadow-sm', className)}>
+      <header className="border-b border-[#EDEBE9] px-5 py-4 sm:px-6">
+        <h2 className="text-[15px] font-semibold text-[#323130]">{title}</h2>
+        {description && <p className="mt-0.5 text-xs text-[#605E5C]">{description}</p>}
+      </header>
+      <div className="space-y-6 px-5 py-5 sm:px-6">{children}</div>
+    </section>
+  )
+}
+
+/* ------------------------------------------------------------------------- */
+/* Page                                                                       */
+/* ------------------------------------------------------------------------- */
 
 export default function RequisitosProyectoPage() {
   const params = useParams()
@@ -128,198 +253,31 @@ export default function RequisitosProyectoPage() {
   const [saving, setSaving] = useState(false)
   const [projectName, setProjectName] = useState('')
   const [projectTemplate, setProjectTemplate] = useState('thesis')
-  const [contexto, setContexto] = useState('')
-  const [historias, setHistorias] = useState('')
-  const [documentos, setDocumentos] = useState('')
-  const [ideas, setIdeas] = useState('')
-  const [objetivo, setObjetivo] = useState('')
-  const [audiencia, setAudiencia] = useState('')
-  const [tono, setTono] = useState('')
-  const [attachments, setAttachments] = useState<RequirementAttachment[]>([])
-  const [pendingFiles, setPendingFiles] = useState<File[]>([])
-  const [submitError, setSubmitError] = useState('')
+  const [brief, setBrief] = useState<Brief>(EMPTY_BRIEF)
+  const [aiFilled, setAiFilled] = useState<Set<BriefField>>(new Set())
+  const [description, setDescription] = useState('')
+  const [files, setFiles] = useState<UploadItem[]>([])
+  const [dragging, setDragging] = useState(false)
   const [extensiveMode, setExtensiveMode] = useState(false)
-  const [txtImportNotice, setTxtImportNotice] = useState('')
-  const [txtDropActive, setTxtDropActive] = useState(false)
-  const [autofillLoading, setAutofillLoading] = useState(false)
-  const [readingAttachmentId, setReadingAttachmentId] = useState<string | null>(null)
-  const [attachmentPreview, setAttachmentPreview] = useState<{
-    title: string
-    content: string
-  } | null>(null)
-  const completedCount = [contexto, historias, documentos, ideas, objetivo, audiencia, tono].filter(
-    (x) => x.trim().length > 0
-  ).length
+  const [submitError, setSubmitError] = useState('')
+  const [draftRestored, setDraftRestored] = useState(false)
 
-  const formatBytes = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  }
+  const [aiRunning, setAiRunning] = useState(false)
+  const [aiNotice, setAiNotice] = useState<AiNotice | null>(null)
+  const [suggestingField, setSuggestingField] = useState<BriefField | null>(null)
+  const [proposal, setProposal] = useState<{ key: BriefField; text: string } | null>(null)
+  const [fieldNote, setFieldNote] = useState<{ key: BriefField; text: string } | null>(null)
 
-  const mergeField = (current: string, nextValue?: string) => {
-    const next = (nextValue ?? '').trim()
-    if (!next) return current
-    const base = current.trim()
-    if (!base) return next
-    if (base.toLowerCase().includes(next.toLowerCase())) return current
-    return `${base}\n\n${next}`
-  }
+  const [readingId, setReadingId] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ title: string; content: string } | null>(null)
 
-  const handleReferenceTxtImport = async (file: File) => {
-    setSubmitError('')
-    setTxtImportNotice('')
-    try {
-      const raw = await file.text()
-      const parsed = parseReferenceTxt(raw)
-      setContexto((prev) => mergeField(prev, parsed.contexto))
-      setHistorias((prev) => mergeField(prev, parsed.historias))
-      setDocumentos((prev) => mergeField(prev, parsed.documentos))
-      setIdeas((prev) => mergeField(prev, parsed.ideas))
-      setObjetivo((prev) => mergeField(prev, parsed.objetivo))
-      setAudiencia((prev) => mergeField(prev, parsed.audiencia))
-      setTono((prev) => mergeField(prev, parsed.tono))
-      const touchedCount = Object.values(parsed).filter((v) => (v ?? '').trim().length > 0).length
-      setTxtImportNotice(
-        touchedCount > 1
-          ? `TXT procesado correctamente. Se actualizaron ${touchedCount} campos del brief.`
-          : 'TXT agregado en referencias. Puedes editar los campos antes de continuar.'
-      )
-    } catch {
-      setSubmitError('No se pudo leer el archivo TXT. Verifica el formato e intenta nuevamente.')
-    }
-  }
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const briefRef = useRef(brief)
+  useEffect(() => {
+    briefRef.current = brief
+  })
 
-  const applyParsedToForm = (parsed: ParsedReferenceInput) => {
-    setContexto((prev) => mergeField(prev, parsed.contexto))
-    setHistorias((prev) => mergeField(prev, parsed.historias))
-    setDocumentos((prev) => mergeField(prev, parsed.documentos))
-    setIdeas((prev) => mergeField(prev, parsed.ideas))
-    setObjetivo((prev) => mergeField(prev, parsed.objetivo))
-    setAudiencia((prev) => mergeField(prev, parsed.audiencia))
-    setTono((prev) => mergeField(prev, parsed.tono))
-  }
-
-  const runAutofillFromAttachments = async () => {
-    if (!projectId || autofillLoading) return
-    setSubmitError('')
-    setTxtImportNotice('')
-    setAutofillLoading(true)
-    try {
-      const savedIds = attachments.map((a) => a.id)
-      const apiResult = await autofillRequirementsFromAttachments(projectId, {
-        attachmentIds: savedIds,
-        mergeMode: 'overwrite_empty',
-      })
-      if (apiResult) {
-        applyParsedToForm(apiResult)
-        setTxtImportNotice('Autollenado aplicado desde anexos (API). Revisa y ajusta antes de continuar.')
-        return
-      }
-
-      // Fallback local: procesa solo archivos de texto aún no subidos.
-      const readablePending = pendingFiles.filter((f) =>
-        /\.(txt|md|csv)$/i.test(f.name)
-      )
-      if (!readablePending.length) {
-        if (attachments.length) {
-          setDocumentos((prev) =>
-            mergeField(
-              prev,
-              attachments.map((a) => `${a.filename} (${a.mimeType || 'archivo'})`).join('\n')
-            )
-          )
-          setTxtImportNotice('API no disponible. Se agregó resumen de anexos por fallback local.')
-        } else {
-          setSubmitError('No hay anexos de texto para autollenado local.')
-        }
-        return
-      }
-      for (const file of readablePending) {
-        const raw = await file.text()
-        applyParsedToForm(parseReferenceTxt(raw))
-      }
-      setTxtImportNotice(
-        `Autollenado local aplicado con ${readablePending.length} anexo(s) de texto (fallback).`
-      )
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : 'No se pudo autollenar desde anexos.')
-    } finally {
-      setAutofillLoading(false)
-    }
-  }
-
-  const readSavedAttachment = async (file: RequirementAttachment) => {
-    if (!projectId) return
-    setSubmitError('')
-    setReadingAttachmentId(file.id)
-    try {
-      const fromApi = await getRequirementAttachmentContent(projectId, file.id, {
-        mode: 'preview',
-        maxChars: 12000,
-      })
-      if (fromApi?.content?.trim()) {
-        setAttachmentPreview({ title: file.filename, content: fromApi.content })
-        return
-      }
-      setAttachmentPreview({
-        title: file.filename,
-        content:
-          `No se pudo obtener contenido textual de este anexo desde API.\n\n` +
-          `Tipo: ${file.mimeType || 'desconocido'}\n` +
-          `Tamaño: ${formatBytes(file.sizeBytes)}\n\n` +
-          `Cuando backend implemente el endpoint de lectura, aquí verás el texto extraído.`,
-      })
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : 'No se pudo leer el anexo.')
-    } finally {
-      setReadingAttachmentId(null)
-    }
-  }
-
-  const readPendingAttachment = async (file: File) => {
-    setSubmitError('')
-    setReadingAttachmentId(`${file.name}-${file.lastModified}`)
-    try {
-      if (/\.(txt|md|csv)$/i.test(file.name) || file.type.startsWith('text/')) {
-        const content = await file.text()
-        setAttachmentPreview({
-          title: file.name,
-          content: content.slice(0, 16000) || '(archivo vacío)',
-        })
-      } else {
-        setAttachmentPreview({
-          title: file.name,
-          content:
-            `Este formato aún no tiene lectura local.\n\n` +
-            `Tipo: ${file.type || 'desconocido'}\n` +
-            `Tamaño: ${formatBytes(file.size)}\n\n` +
-            `Fallback actual: lectura local solo para TXT/MD/CSV.`,
-        })
-      }
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : 'No se pudo leer el archivo local.')
-    } finally {
-      setReadingAttachmentId(null)
-    }
-  }
-
-  const handleTxtDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setTxtDropActive(false)
-    const file = Array.from(e.dataTransfer.files ?? []).find((f) => {
-      const byType = f.type === 'text/plain'
-      const byExt = f.name.toLowerCase().endsWith('.txt')
-      return byType || byExt
-    })
-    if (!file) {
-      setSubmitError('El archivo arrastrado no es .txt válido.')
-      return
-    }
-    void handleReferenceTxtImport(file)
-  }
-
+  /* ---------- load ---------- */
   useEffect(() => {
     const load = async () => {
       if (!projectId) {
@@ -333,63 +291,282 @@ export default function RequisitosProyectoPage() {
       }
       setProjectName(p.name)
       setProjectTemplate(p.template)
-      const requirementsStatus = await getProjectRequirementsStatus(projectId).catch(() => ({
+      const status = await getProjectRequirementsStatus(projectId).catch(() => ({
         hasRequirements: false,
         missingFields: [],
       }))
-      if (requirementsStatus.hasRequirements) {
-        const requirements = await getProjectRequirements(projectId)
-        if (requirements) {
-          setContexto(requirements.contexto)
-          setHistorias(requirements.historias)
-          setDocumentos(requirements.documentos)
-          setIdeas(requirements.ideas)
-          setObjetivo(requirements.objetivo)
-          setAudiencia(requirements.audiencia)
-          setTono(requirements.tono)
-          setAttachments(requirements.attachments ?? [])
+      let serverBrief: Brief = EMPTY_BRIEF
+      if (status.hasRequirements) {
+        const r = await getProjectRequirements(projectId)
+        if (r) {
+          serverBrief = {
+            objetivo: r.objetivo,
+            audiencia: r.audiencia,
+            tono: r.tono,
+            contexto: r.contexto,
+            historias: r.historias,
+            ideas: r.ideas,
+            documentos: r.documentos,
+          }
+          setBrief({
+            objetivo: r.objetivo,
+            audiencia: r.audiencia,
+            tono: r.tono,
+            contexto: r.contexto,
+            historias: r.historias,
+            ideas: r.ideas,
+            documentos: r.documentos,
+          })
+          setFiles(
+            (r.attachments ?? []).map((a) => ({
+              id: a.id,
+              name: a.filename,
+              size: a.sizeBytes,
+              status: 'ready' as const,
+              attachment: a,
+            }))
+          )
         }
       }
-      const prefs = getGenerationPreferences(projectId)
-      setExtensiveMode(!!prefs.extensiveMode)
+      setExtensiveMode(!!getGenerationPreferences(projectId).extensiveMode)
+      const draft = readDraft<BriefDraft>(briefDraftKey(projectId))
+      if (draft) {
+        const draftBrief = { ...EMPTY_BRIEF, ...draft.brief }
+        const hasUnsavedChanges =
+          JSON.stringify(draftBrief) !== JSON.stringify(serverBrief) || !!draft.description?.trim()
+        if (hasUnsavedChanges) {
+          setBrief(draftBrief)
+          setDescription(draft.description ?? '')
+          setAiFilled(new Set(draft.aiFilled ?? []))
+          setExtensiveMode(!!draft.extensiveMode)
+          setDraftRestored(true)
+        }
+      }
       setLoading(false)
     }
     void load()
   }, [projectId, router])
 
+  /* ---------- local draft (survives reloads / closed tabs until "Continuar") ---------- */
+  const draftValue = useMemo<BriefDraft>(
+    () => ({ brief, description, aiFilled: Array.from(aiFilled), extensiveMode }),
+    [brief, description, aiFilled, extensiveMode]
+  )
+  useDraftAutosave(
+    projectId ? briefDraftKey(projectId) : null,
+    draftValue,
+    !loading && !saving,
+    (d) => !d.description.trim() && Object.values(d.brief).every((v) => !v.trim())
+  )
+
+  /* ---------- derived ---------- */
+  const completed = ALL_FIELDS.filter((f) => brief[f.key].trim()).length
+  const essentialsDone = ESSENTIAL_FIELDS.every((f) => brief[f.key].trim())
+  const uploading = files.some((f) => f.status === 'uploading')
+  const readyAttachments = files.filter((f) => f.status === 'ready' && f.attachment).map((f) => f.attachment!)
+  const plannedSectionTitles = () =>
+    getGenerationPreferences(projectId)
+      .plannedSections.map((s) => s.title.trim())
+      .filter(Boolean)
+
+  /* ---------- field editing ---------- */
+  const setField = (key: BriefField, value: string, fromAI = false) => {
+    setBrief((prev) => ({ ...prev, [key]: value }))
+    setAiFilled((prev) => {
+      const next = new Set(prev)
+      if (fromAI) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }
+
+  const toggleTone = (option: string) => {
+    const tokens = toneTokens(brief.tono)
+    const has = tokens.some((t) => t.toLowerCase() === option)
+    const next = has ? tokens.filter((t) => t.toLowerCase() !== option) : [...tokens, option]
+    setField('tono', next.join(', '))
+  }
+
+  /* ---------- attachments ---------- */
+  const addFiles = (incoming: File[]) => {
+    for (const file of incoming) {
+      const id = `local-${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 7)}`
+      const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+      const base: UploadItem = { id, name: file.name, size: file.size, status: 'uploading' }
+      if (!ACCEPTED_EXT.includes(ext)) {
+        setFiles((prev) => [...prev, { ...base, status: 'error', error: 'Formato no compatible' }])
+        continue
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        setFiles((prev) => [...prev, { ...base, status: 'error', error: 'Supera 10 MB' }])
+        continue
+      }
+      setFiles((prev) => [...prev, base])
+      uploadRequirementAttachment(projectId, file)
+        .then((attachment) =>
+          setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, status: 'ready', attachment } : f)))
+        )
+        .catch((error) =>
+          setFiles((prev) =>
+            prev.map((f) => (f.id === id ? { ...f, status: 'error', error: uploadErrorMessage(error) } : f))
+          )
+        )
+    }
+  }
+
+  const removeFile = async (item: UploadItem) => {
+    if (item.attachment) {
+      try {
+        await deleteRequirementAttachment(projectId, item.attachment.id)
+      } catch {
+        setSubmitError(`No se pudo quitar «${item.name}». Intenta de nuevo.`)
+        return
+      }
+    }
+    setFiles((prev) => prev.filter((f) => f.id !== item.id))
+  }
+
+  const openPreview = async (item: UploadItem) => {
+    if (!item.attachment) return
+    setReadingId(item.id)
+    try {
+      const res = await getRequirementAttachmentContent(projectId, item.attachment.id, {
+        mode: 'preview',
+        maxChars: 12000,
+      })
+      setPreview({
+        title: item.name,
+        content: res?.content?.trim()
+          ? res.content
+          : 'No pudimos extraer texto de este archivo. Si es un .doc antiguo o un PDF escaneado, conviértelo a .docx o a un PDF con texto seleccionable.',
+      })
+    } catch {
+      setSubmitError('No se pudo abrir la vista previa del archivo.')
+    } finally {
+      setReadingId(null)
+    }
+  }
+
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    setDragging(false)
+    addFiles(Array.from(e.dataTransfer.files ?? []))
+  }
+
+  /* ---------- AI ---------- */
+  const unreadableWarning = (sources: Array<{ filename: string; readable: boolean }>) => {
+    const names = sources.filter((s) => !s.readable).map((s) => `«${s.filename}»`)
+    return names.length ? `No pudimos leer el texto de ${names.join(', ')}.` : undefined
+  }
+
+  const runAIFill = async () => {
+    if (aiRunning) return
+    const empty = ALL_FIELDS.filter((f) => !brief[f.key].trim()).map((f) => f.key)
+    if (!empty.length) {
+      setAiNotice({
+        kind: 'info',
+        text: 'Todos los campos ya tienen contenido. Usa «Sugerir» en un campo para pedir otra propuesta.',
+      })
+      return
+    }
+    setAiRunning(true)
+    setAiNotice(null)
+    setProposal(null)
+    try {
+      const res = await suggestRequirementsWithAI(projectId, {
+        description: description.trim() || undefined,
+        current: brief,
+        fields: empty,
+        sections: plannedSectionTitles(),
+        attachmentIds: readyAttachments.map((a) => a.id),
+      })
+      // Only fill fields that are still empty: the user may have typed while waiting.
+      const latest = briefRef.current
+      const applied = (Object.entries(res.suggestions) as Array<[BriefField, string]>).filter(
+        ([key, value]) => value?.trim() && !latest[key].trim()
+      )
+      const warn = unreadableWarning(res.sources)
+      if (!applied.length) {
+        setAiNotice({
+          kind: 'info',
+          text: 'La IA no encontró información suficiente. Agrega una descripción o archivos con más detalle.',
+          warn,
+        })
+        return
+      }
+      const undo = { brief: latest, aiFilled: Array.from(aiFilled) }
+      setBrief({ ...latest, ...Object.fromEntries(applied) })
+      setAiFilled((prev) => new Set([...prev, ...applied.map(([k]) => k)]))
+      setAiNotice({
+        kind: 'success',
+        text: `La IA completó ${applied.length} ${applied.length === 1 ? 'campo' : 'campos'}. Revísalos: están marcados con ✨.`,
+        warn,
+        undo,
+      })
+    } catch (error) {
+      setAiNotice({ kind: 'error', text: aiErrorMessage(error) })
+    } finally {
+      setAiRunning(false)
+    }
+  }
+
+  const undoAIFill = () => {
+    if (aiNotice?.kind !== 'success') return
+    setBrief(aiNotice.undo.brief)
+    setAiFilled(new Set(aiNotice.undo.aiFilled))
+    setAiNotice(null)
+  }
+
+  const suggestField = async (key: BriefField) => {
+    if (suggestingField) return
+    setSuggestingField(key)
+    setFieldNote(null)
+    setProposal(null)
+    try {
+      const res = await suggestRequirementsWithAI(projectId, {
+        description: description.trim() || undefined,
+        current: brief,
+        fields: [key],
+        sections: plannedSectionTitles(),
+        attachmentIds: readyAttachments.map((a) => a.id),
+      })
+      const text = res.suggestions[key]?.trim()
+      if (!text) {
+        setFieldNote({ key, text: 'La IA no encontró información suficiente para este campo.' })
+      } else if (!briefRef.current[key].trim()) {
+        setField(key, text, true)
+      } else {
+        setProposal({ key, text })
+      }
+    } catch (error) {
+      setFieldNote({ key, text: aiErrorMessage(error) })
+    } finally {
+      setSuggestingField(null)
+    }
+  }
+
+  const applyProposal = (mode: 'replace' | 'append') => {
+    if (!proposal) return
+    const current = brief[proposal.key].trim()
+    setField(proposal.key, mode === 'replace' ? proposal.text : `${current}\n\n${proposal.text}`, true)
+    setProposal(null)
+  }
+
+  /* ---------- submit ---------- */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!projectId || saving) return
+    if (!projectId || saving || uploading) return
     setSubmitError('')
     setSaving(true)
+    // Don't lose the quick description if the user never ran the AI.
+    const finalBrief: Brief =
+      !brief.contexto.trim() && description.trim() ? { ...brief, contexto: description.trim() } : brief
     try {
-      const savedRequirements = await putProjectRequirements(projectId, {
-        contexto,
-        historias,
-        documentos,
-        ideas,
-        objetivo,
-        audiencia,
-        tono,
-      }).catch(() => null)
+      const savedRequirements = await putProjectRequirements(projectId, finalBrief).catch(() => null)
       setGenerationPreferences(projectId, { extensiveMode })
-      let uploaded: RequirementAttachment[] = []
-      try {
-        uploaded = await Promise.all(
-          pendingFiles.map((f) => uploadRequirementAttachment(projectId, f))
-        )
-      } catch {
-        // Si los adjuntos fallan, no bloqueamos todo el flujo de creación.
-      }
-      const allAttachments = [...(savedRequirements?.attachments ?? []), ...uploaded]
+      const allAttachments = savedRequirements?.attachments ?? readyAttachments
       const sectionBody = buildBriefBody({
-        contexto,
-        historias,
-        documentos,
-        ideas,
-        objetivo,
-        audiencia,
-        tono,
+        ...finalBrief,
         adjuntos: allAttachments.map(
           (a) => `${a.filename} · ${formatBytes(a.sizeBytes)} · ${a.mimeType || 'tipo-desconocido'}`
         ),
@@ -402,47 +579,23 @@ export default function RequisitosProyectoPage() {
       const plannedSectionPayload = generationPrefs.plannedSections
         .map((s) => {
           const title = s.title.trim()
-          return {
-            title,
-            body: bodyByTitle.get(title.toLowerCase()) ?? '',
-          }
+          return { title, body: bodyByTitle.get(title.toLowerCase()) ?? '' }
         })
         .filter((s) => s.title.length > 0)
-      // No enviamos un id fijo no-UUID para evitar 500 en backend al persistir sections.
-      const sectionPayload = [
-        { title: 'Brief inicial', body: sectionBody },
-        ...plannedSectionPayload,
-      ]
+      // No fixed non-UUID id: the backend would fail to persist the sections.
+      const sectionPayload = [{ title: 'Brief inicial', body: sectionBody }, ...plannedSectionPayload]
       const needsStyles = templateHasStyledSections(currentProject?.template ?? 'blank')
-      await updateProject(projectId, {
-        sections: sectionPayload,
-        status: 'review',
-      })
-      setGenerationPreferences(projectId, {
-        stylesConfigured: !needsStyles,
-      })
-      setProjectCreationState(projectId, {
-        phase: 'creating',
-        attempt: 0,
-        lastError: null,
-        nextRetryAt: null,
-      })
-      setAttachments(allAttachments)
-      setPendingFiles([])
+      await updateProject(projectId, { sections: sectionPayload, status: 'review' })
+      setGenerationPreferences(projectId, { stylesConfigured: !needsStyles })
       if (!savedRequirements) {
         setSubmitError(
-          'El backend no guardó requisitos (500), pero continuamos con el borrador para que no pierdas avance.'
+          'No pudimos guardar los requisitos, pero continuamos con el borrador para que no pierdas tu avance.'
         )
       }
-      router.replace(
-        needsStyles ? stylesRoute(projectId) : preparingRoute(projectId)
-      )
+      clearDraft(briefDraftKey(projectId))
+      router.replace(needsStyles ? stylesRoute(projectId) : preparingRoute(projectId))
     } catch (error) {
-      setSubmitError(
-        error instanceof Error
-          ? error.message
-          : 'No se pudieron guardar requisitos. Intenta nuevamente.'
-      )
+      setSubmitError(error instanceof Error ? error.message : 'No se pudieron guardar los requisitos. Intenta de nuevo.')
     } finally {
       setSaving(false)
     }
@@ -456,427 +609,514 @@ export default function RequisitosProyectoPage() {
     )
   }
 
-  return (
-    <div className="relative min-h-[calc(100vh-3rem)] bg-[radial-gradient(1200px_600px_at_15%_-10%,rgba(148,163,184,0.16),transparent_60%),radial-gradient(900px_500px_at_90%_0%,rgba(56,189,248,0.10),transparent_62%),linear-gradient(145deg,#f8fafc_0%,#f7fafc_35%,#f2f7f5_70%,#eef4f2_100%)] px-6 py-10 sm:px-10 lg:px-16">
-      <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        <div className="absolute right-[-140px] top-[-110px] h-[460px] w-[460px] rounded-full bg-sky-200/20 blur-3xl" />
-        <div className="absolute left-[-180px] top-[24%] h-[460px] w-[460px] rounded-full bg-slate-200/35 blur-3xl" />
-        <div className="absolute bottom-[-180px] left-[22%] h-[520px] w-[520px] rounded-full bg-blue-100/30 blur-3xl" />
-        <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(255,255,255,0.45),rgba(255,255,255,0.12)_38%,rgba(255,255,255,0.35))]" />
-        <div className="absolute right-[18%] top-[18%] h-44 w-44 rounded-full bg-white/35 blur-2xl" />
-      </div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: 'easeOut' }}
-        className="mx-auto max-w-5xl"
-      >
-        <motion.div className="pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.06 }}>
-          <ProjectCreationStepper
-            current="requisitos"
-            showStylesStep={templateHasStyledSections(projectTemplate)}
-            className="mb-4"
-          />
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#605E5C]">
-            {projectCreationStepLabel(
-              'requisitos',
-              templateHasStyledSections(projectTemplate)
-            )}
-          </p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#323130] sm:text-3xl">
-            Define requisitos para que la IA construya mejor el documento
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#605E5C]">
-            Proyecto: <strong>{projectName}</strong>. Aquí capturas contexto y restricciones antes del editor.
-            La plantilla se usa como guía de formato, no para crear secciones automáticas.
-          </p>
-          <div className="mt-4 flex items-center gap-3">
-            <div className="h-2 w-52 overflow-hidden rounded-full bg-[#EDEBE9]">
-              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(completedCount / 7) * 100}%` }} />
-            </div>
-            <span className="text-xs font-semibold text-[#605E5C]">{completedCount}/7 campos completos</span>
-          </div>
-        </motion.div>
-
-        <motion.form
-          onSubmit={handleSubmit}
-          className="space-y-8 pt-3"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, delay: 0.08 }}
-        >
-          <div className="space-y-7">
-            <label className="group block">
-              <span className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886] transition group-focus-within:text-primary">
-                <ChevronRight className="h-3.5 w-3.5" />
-                Contexto del proyecto
-              </span>
-              <textarea
-                value={contexto}
-                onChange={(e) => setContexto(e.target.value)}
-                placeholder="Qué está pasando, por qué se crea este documento, alcance y situación actual."
-                className="h-24 w-full resize-none border-0 border-b-2 border-[#E1DFDD] bg-transparent px-0 py-2 text-sm text-[#323130] outline-none transition placeholder:text-[#B3B0AD] focus:border-primary"
-              />
-            </label>
-
-            <label className="group block">
-              <span className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886] transition group-focus-within:text-primary">
-                <ChevronRight className="h-3.5 w-3.5" />
-                Historias y antecedentes
-              </span>
-              <textarea
-                value={historias}
-                onChange={(e) => setHistorias(e.target.value)}
-                placeholder="Decisiones previas, eventos importantes, restricciones heredadas."
-                className="h-24 w-full resize-none border-0 border-b-2 border-[#E1DFDD] bg-transparent px-0 py-2 text-sm text-[#323130] outline-none transition placeholder:text-[#B3B0AD] focus:border-primary"
-              />
-            </label>
-
-            <label className="group block">
-              <span className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886] transition group-focus-within:text-primary">
-                <ChevronRight className="h-3.5 w-3.5" />
-                Documentos de referencia
-              </span>
-              <textarea
-                value={documentos}
-                onChange={(e) => setDocumentos(e.target.value)}
-                placeholder="Links, normativas, reportes, fuentes o materiales que la IA debe considerar."
-                className="h-20 w-full resize-none border-0 border-b-2 border-[#E1DFDD] bg-transparent px-0 py-2 text-sm text-[#323130] outline-none transition placeholder:text-[#B3B0AD] focus:border-primary"
-              />
-            </label>
-
-            <div
-              className={`rounded-lg border px-4 py-3 transition ${
-                txtDropActive
-                  ? 'border-primary bg-primary/[0.06] ring-2 ring-primary/20'
-                  : 'border-[#E1DFDD] bg-white/75'
-              }`}
-              onDragOver={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                if (!txtDropActive) setTxtDropActive(true)
-              }}
-              onDragEnter={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                setTxtDropActive(true)
-              }}
-              onDragLeave={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                setTxtDropActive(false)
-              }}
-              onDrop={handleTxtDrop}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] text-[#605E5C]">
-                    <FileText className="h-3.5 w-3.5" />
-                    Importar referencias desde TXT
-                  </p>
-                  <p className="mt-1 text-xs text-[#8A8886]">
-                    Arrastra y suelta un `.txt` aquí, o cárgalo con el botón. Si trae bloques como Contexto:, Objetivo:, Audiencia:, etc., se completa automáticamente.
-                  </p>
-                </div>
-                <label className="inline-flex cursor-pointer items-center rounded-md border border-[#D2D0CE] bg-white px-3 py-2 text-xs font-semibold text-[#323130] hover:border-primary/40 hover:text-primary">
-                  Cargar .txt
-                  <input
-                    type="file"
-                    className="hidden"
-                    accept=".txt,text/plain"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0]
-                      if (!file) return
-                      void handleReferenceTxtImport(file)
-                      e.currentTarget.value = ''
-                    }}
-                  />
-                </label>
-              </div>
-              {txtImportNotice && (
-                <p className="mt-2 text-xs font-medium text-blue-700">{txtImportNotice}</p>
+  /* ---------- field renderer ---------- */
+  const renderField = (f: FieldDef) => {
+    const value = brief[f.key]
+    const isAI = aiFilled.has(f.key) && !!value.trim()
+    const busy = suggestingField === f.key
+    const inputId = `brief-${f.key}`
+    const inputClass = cn(
+      'w-full rounded-md border bg-white px-3 py-2 text-sm leading-relaxed text-[#323130] placeholder:text-[#A19F9D] transition focus:outline-none focus:ring-2',
+      isAI
+        ? 'border-[#185ABD]/40 bg-[#F5F8FD] focus:border-[#185ABD] focus:ring-[#185ABD]/15'
+        : 'border-[#C8C6C4] hover:border-[#8A8886] focus:border-[#185ABD] focus:ring-[#185ABD]/15'
+    )
+    return (
+      <div key={f.key} className="space-y-1.5">
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <label htmlFor={inputId} className="flex items-center gap-2 text-[13px] font-semibold text-[#323130]">
+              {f.label}
+              {isAI && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#185ABD]/10 px-2 py-0.5 text-[10px] font-semibold text-[#185ABD]">
+                  <Sparkles className="h-3 w-3" />
+                  Sugerido por IA
+                </span>
               )}
-            </div>
+            </label>
+            <p className="text-xs text-[#605E5C]">{f.hint}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void suggestField(f.key)}
+            disabled={!!suggestingField || aiRunning}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-[#185ABD] transition hover:bg-[#185ABD]/10 disabled:opacity-40"
+            title={value.trim() ? 'Pedir otra propuesta a la IA' : 'Completar este campo con IA'}
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {busy ? 'Pensando…' : 'Sugerir'}
+          </button>
+        </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886]">
-                  <Paperclip className="h-3.5 w-3.5" />
-                  Adjuntar archivos
+        {f.key === 'tono' && (
+          <div className="flex flex-wrap gap-1.5 pb-1">
+            {TONE_OPTIONS.map((opt) => {
+              const on = toneTokens(value).some((t) => t.toLowerCase() === opt)
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleTone(opt)}
+                  className={cn(
+                    'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition',
+                    on
+                      ? 'border-[#185ABD] bg-[#185ABD] text-white'
+                      : 'border-[#E1DFDD] bg-white text-[#323130] hover:border-[#185ABD]/50 hover:bg-[#F5F8FD]'
+                  )}
+                >
+                  {on && <Check className="h-3 w-3" strokeWidth={2.5} />}
+                  {opt.charAt(0).toUpperCase() + opt.slice(1)}
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {f.rows === 1 ? (
+          <input
+            id={inputId}
+            value={value}
+            onChange={(e) => setField(f.key, e.target.value)}
+            placeholder={f.placeholder}
+            className={cn(inputClass, 'h-10')}
+          />
+        ) : (
+          <textarea
+            id={inputId}
+            value={value}
+            onChange={(e) => setField(f.key, e.target.value)}
+            placeholder={f.placeholder}
+            rows={f.rows}
+            className={cn(inputClass, 'min-h-[2.75rem] resize-y [field-sizing:content]')}
+          />
+        )}
+
+        <AnimatePresence>
+          {proposal?.key === f.key && (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              className="rounded-md border border-[#185ABD]/30 bg-[#F5F8FD] p-3"
+            >
+              <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#185ABD]">
+                <Sparkles className="h-3.5 w-3.5" />
+                Propuesta de la IA
+              </p>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#323130]">{proposal.text}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => applyProposal('replace')}
+                  className="h-8 rounded-md bg-[#185ABD] px-3 text-xs font-semibold text-white hover:bg-[#124a9c]"
+                >
+                  Reemplazar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyProposal('append')}
+                  className="h-8 rounded-md border border-[#C8C6C4] bg-white px-3 text-xs font-semibold text-[#323130] hover:bg-[#F3F2F1]"
+                >
+                  Añadir al final
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProposal(null)}
+                  className="h-8 rounded-md px-3 text-xs font-semibold text-[#605E5C] hover:bg-[#EDEBE9]"
+                >
+                  Descartar
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {fieldNote?.key === f.key && (
+          <p className="flex items-center gap-1 text-xs text-[#605E5C]" role="status">
+            <Info className="h-3.5 w-3.5 shrink-0" />
+            {fieldNote.text}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  const showStyles = templateHasStyledSections(projectTemplate)
+
+  return (
+    <div className="min-h-[calc(100vh-3rem)] bg-[#F7F7F8] px-4 pb-16 pt-8 font-poppins sm:px-8 lg:px-12">
+      <div className="mx-auto max-w-6xl">
+        {/* Heading */}
+        <ProjectCreationStepper current="requisitos" showStylesStep={showStyles} className="mb-4" />
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#605E5C]">
+          {projectCreationStepLabel('requisitos', showStyles)}
+        </p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#323130] sm:text-3xl">
+          Cuéntanos sobre tu documento
+        </h1>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#605E5C]">
+          La IA usará esta información para redactar <strong className="text-[#323130]">{projectName}</strong>.
+          Completa lo que sepas, o describe tu documento y deja que la IA proponga el resto.
+        </p>
+
+        {draftRestored && (
+          <p
+            role="status"
+            className="mt-4 inline-flex items-center gap-2 rounded-md bg-[#F5F8FD] px-3 py-2 text-xs text-[#323130]"
+          >
+            <Info className="h-3.5 w-3.5 text-[#185ABD]" />
+            Recuperamos los cambios que no alcanzaste a guardar en este dispositivo.
+          </p>
+        )}
+
+        <form onSubmit={handleSubmit} className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-6">
+            {/* AI quick start */}
+            <section className="overflow-hidden rounded-xl border border-[#185ABD]/25 bg-white shadow-sm">
+              <div className="border-b border-[#185ABD]/15 bg-gradient-to-r from-[#F5F8FD] to-white px-5 py-4 sm:px-6">
+                <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#323130]">
+                  <Sparkles className="h-4 w-4 text-[#185ABD]" />
+                  Empieza más rápido con IA
+                </h2>
+                <p className="mt-0.5 text-xs text-[#605E5C]">
+                  Describe tu documento y/o adjunta material de apoyo. La IA completará los campos vacíos; lo que ya
+                  escribiste no se toca.
                 </p>
-                <div className="flex items-center gap-2">
+              </div>
+
+              <div className="space-y-5 px-5 py-5 sm:px-6">
+                <div className="space-y-1.5">
+                  <label htmlFor="brief-description" className="text-[13px] font-semibold text-[#323130]">
+                    ¿De qué trata tu documento?
+                  </label>
+                  <textarea
+                    id="brief-description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={3}
+                    maxLength={2000}
+                    placeholder="Ej. Tesis de grado sobre riego por goteo en pequeños cultivos de mi región. Quiero comparar costos y ahorro de agua frente al riego tradicional."
+                    className="min-h-[4.5rem] w-full resize-y rounded-md border border-[#C8C6C4] bg-white px-3 py-2 text-sm leading-relaxed text-[#323130] placeholder:text-[#A19F9D] transition [field-sizing:content] hover:border-[#8A8886] focus:border-[#185ABD] focus:outline-none focus:ring-2 focus:ring-[#185ABD]/15"
+                  />
+                </div>
+
+                {/* Attachments */}
+                <div className="space-y-2">
+                  <p className="text-[13px] font-semibold text-[#323130]">
+                    Material de apoyo <span className="font-normal text-[#8A8886]">· opcional</span>
+                  </p>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => fileInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        fileInputRef.current?.click()
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setDragging(true)
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={onDrop}
+                    className={cn(
+                      'flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-4 py-5 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#185ABD]/30',
+                      dragging
+                        ? 'border-[#185ABD] bg-[#F5F8FD]'
+                        : 'border-[#C8C6C4] bg-[#FAF9F8] hover:border-[#185ABD]/50 hover:bg-[#F5F8FD]'
+                    )}
+                  >
+                    <UploadCloud className={cn('h-6 w-6', dragging ? 'text-[#185ABD]' : 'text-[#8A8886]')} />
+                    <p className="text-sm font-medium text-[#323130]">
+                      {dragging ? 'Suelta los archivos aquí' : 'Arrastra archivos o haz clic para elegirlos'}
+                    </p>
+                    <p className="text-xs text-[#8A8886]">PDF, Word (.docx) o texto (.txt, .md) · máx. 10 MB</p>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      className="sr-only"
+                      tabIndex={-1}
+                      accept={ACCEPTED_EXT.join(',')}
+                      onChange={(e) => {
+                        addFiles(Array.from(e.target.files ?? []))
+                        e.currentTarget.value = ''
+                      }}
+                    />
+                  </div>
+
+                  {files.length > 0 && (
+                    <ul className="space-y-1.5">
+                      {files.map((item) => (
+                        <li
+                          key={item.id}
+                          className={cn(
+                            'flex items-center gap-3 rounded-md border px-3 py-2',
+                            item.status === 'error' ? 'border-[#F1BBBC] bg-[#FDF3F4]' : 'border-[#E1DFDD] bg-white'
+                          )}
+                        >
+                          <FileText
+                            className={cn('h-4 w-4 shrink-0', item.status === 'error' ? 'text-[#A4262C]' : 'text-[#605E5C]')}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm text-[#323130]">{item.name}</p>
+                            <p
+                              className={cn(
+                                'text-[11px]',
+                                item.status === 'error' ? 'font-medium text-[#A4262C]' : 'text-[#8A8886]'
+                              )}
+                            >
+                              {item.status === 'uploading'
+                                ? 'Subiendo…'
+                                : item.status === 'error'
+                                  ? item.error
+                                  : formatBytes(item.size)}
+                            </p>
+                          </div>
+                          {item.status === 'uploading' && <Loader2 className="h-4 w-4 animate-spin text-[#185ABD]" />}
+                          {item.status === 'ready' && (
+                            <button
+                              type="button"
+                              onClick={() => void openPreview(item)}
+                              className="rounded p-1 text-[#605E5C] hover:bg-[#F3F2F1] hover:text-[#323130]"
+                              aria-label={`Ver contenido de ${item.name}`}
+                              title="Ver texto extraído"
+                            >
+                              {readingId === item.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Eye className="h-4 w-4" />
+                              )}
+                            </button>
+                          )}
+                          {item.status !== 'uploading' && (
+                            <button
+                              type="button"
+                              onClick={() => void removeFile(item)}
+                              className="rounded p-1 text-[#605E5C] hover:bg-[#F3F2F1] hover:text-[#A4262C]"
+                              aria-label={`Quitar ${item.name}`}
+                              title="Quitar"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-3 border-t border-[#EDEBE9] pt-4 sm:flex-row sm:items-center">
                   <button
                     type="button"
-                    onClick={() => void runAutofillFromAttachments()}
-                    disabled={autofillLoading || (attachments.length === 0 && pendingFiles.length === 0)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#D2D0CE] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#323130] hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => void runAIFill()}
+                    disabled={aiRunning || uploading || !!suggestingField}
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[#185ABD] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#124a9c] disabled:opacity-60"
                   >
-                    {autofillLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
-                    Autollenar desde anexos
+                    {aiRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                    {aiRunning ? 'Leyendo tu material…' : 'Completar el brief con IA'}
                   </button>
-                  <span className="text-xs text-[#8A8886]">PDF · Word · Excel · PPT · TXT · CSV</span>
-                </div>
-              </div>
-              <label className="flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-[#C8C6C4] bg-[#FAFAFA] px-4 py-6 text-center hover:border-primary/40 hover:bg-primary/[0.03]">
-                <input
-                  type="file"
-                  multiple
-                  className="hidden"
-                  accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.rtf,.odt,.ods"
-                  onChange={(e) => {
-                    const incoming = Array.from(e.target.files ?? [])
-                    if (!incoming.length) return
-                    setPendingFiles((prev) => {
-                      const byKey = new Map(prev.map((f) => [`${f.name}-${f.size}-${f.lastModified}`, f]))
-                      for (const f of incoming) {
-                        byKey.set(`${f.name}-${f.size}-${f.lastModified}`, f)
-                      }
-                      return Array.from(byKey.values())
-                    })
-                    e.currentTarget.value = ''
-                  }}
-                />
-                <div>
-                  <p className="text-sm font-semibold text-[#323130]">Haz clic para agregar archivos</p>
-                  <p className="mt-1 text-xs text-[#8A8886]">
-                    Se registran en el brief previo al editor para usarlos como insumo.
+                  <p className="text-xs text-[#605E5C]">
+                    {uploading
+                      ? 'Espera a que terminen de subir los archivos.'
+                      : aiRunning
+                        ? 'Puede tardar unos segundos si adjuntaste archivos largos.'
+                        : 'Podrás revisar y editar todo antes de continuar.'}
                   </p>
                 </div>
-              </label>
-              {(attachments.length > 0 || pendingFiles.length > 0) && (
-                <ul className="space-y-2">
-                  {attachments.map((file) => {
-                    const key = `saved-${file.id}`
-                    return (
-                      <li
-                        key={key}
-                        className="flex items-center justify-between rounded-md border border-[#E1DFDD] bg-white px-3 py-2"
+
+                <AnimatePresence>
+                  {aiNotice && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      role="status"
+                      className={cn(
+                        'flex items-start gap-2 rounded-md px-3 py-2.5 text-sm',
+                        aiNotice.kind === 'success' && 'bg-[#DFF6DD] text-[#0B5A08]',
+                        aiNotice.kind === 'info' && 'bg-[#F3F2F1] text-[#323130]',
+                        aiNotice.kind === 'error' && 'bg-[#FDE7E9] text-[#A4262C]'
+                      )}
+                    >
+                      {aiNotice.kind === 'error' ? (
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      ) : aiNotice.kind === 'success' ? (
+                        <Check className="mt-0.5 h-4 w-4 shrink-0" />
+                      ) : (
+                        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p>{aiNotice.text}</p>
+                        {aiNotice.warn && <p className="mt-0.5 text-xs opacity-80">{aiNotice.warn}</p>}
+                      </div>
+                      {aiNotice.kind === 'success' && (
+                        <button
+                          type="button"
+                          onClick={undoAIFill}
+                          className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold underline-offset-2 hover:underline"
+                        >
+                          <Undo2 className="h-3.5 w-3.5" />
+                          Deshacer
+                        </button>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </section>
+
+            <Card title="Lo esencial" description="Lo que más influye en cómo la IA escribe el documento.">
+              {ESSENTIAL_FIELDS.map(renderField)}
+            </Card>
+
+            <Card title="Contexto y contenido" description="Opcional, pero mejora mucho la precisión del borrador.">
+              {CONTEXT_FIELDS.map(renderField)}
+            </Card>
+          </div>
+
+          {/* Sidebar */}
+          <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+            <section className="rounded-xl border border-[#E1DFDD] bg-white p-5 shadow-sm">
+              <div className="flex items-baseline justify-between">
+                <h2 className="text-[15px] font-semibold text-[#323130]">Tu brief</h2>
+                <span className="text-xs font-medium tabular-nums text-[#605E5C]">
+                  {completed}/{ALL_FIELDS.length}
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#EDEBE9]">
+                <motion.div
+                  className="h-full rounded-full bg-[#185ABD]"
+                  animate={{ width: `${(completed / ALL_FIELDS.length) * 100}%` }}
+                  transition={{ type: 'spring', stiffness: 200, damping: 30 }}
+                />
+              </div>
+              <ul className="mt-4 space-y-0.5">
+                {ALL_FIELDS.map((f) => {
+                  const done = !!brief[f.key].trim()
+                  const ai = done && aiFilled.has(f.key)
+                  return (
+                    <li key={f.key}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const el = document.getElementById(`brief-${f.key}`)
+                          el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                          el?.focus({ preventScroll: true })
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition hover:bg-[#F3F2F1]"
                       >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-[#323130]">{file.filename}</p>
-                          <p className="text-xs text-[#8A8886]">
-                            {formatBytes(file.sizeBytes)} · {file.mimeType || 'tipo-desconocido'}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          className="ml-3 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
-                          onClick={() => void readSavedAttachment(file)}
-                          aria-label={`Leer ${file.filename}`}
-                          title="Leer anexo"
-                        >
-                          {readingAttachmentId === file.id ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <Eye className="h-4 w-4" />
+                        <span
+                          className={cn(
+                            'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                            done ? 'border-[#185ABD] bg-[#185ABD] text-white' : 'border-[#C8C6C4] bg-white'
                           )}
-                        </button>
-                        <button
-                          type="button"
-                          className="ml-1 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
-                          onClick={async () => {
-                            try {
-                              await deleteRequirementAttachment(projectId, file.id)
-                              setAttachments((prev) => prev.filter((a) => a.id !== file.id))
-                            } catch (error) {
-                              setSubmitError(
-                                error instanceof Error
-                                  ? error.message
-                                  : 'No se pudo eliminar el adjunto.'
-                              )
-                            }
-                          }}
-                          aria-label={`Quitar ${file.filename}`}
                         >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </li>
-                    )
-                  })}
-                  {pendingFiles.map((file) => {
-                    const key = `${file.name}-${file.size}-${file.lastModified}`
-                    return (
-                      <li
-                        key={key}
-                        className="flex items-center justify-between rounded-md border border-[#E1DFDD] bg-white px-3 py-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-[#323130]">{file.name}</p>
-                          <p className="text-xs text-[#8A8886]">
-                            {formatBytes(file.size)} · {file.type || 'tipo-desconocido'}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          className="ml-3 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
-                          onClick={() => void readPendingAttachment(file)}
-                          aria-label={`Leer ${file.name}`}
-                          title="Leer anexo local"
-                        >
-                          {readingAttachmentId === `${file.name}-${file.lastModified}` ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <Eye className="h-4 w-4" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="ml-1 rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
-                          onClick={() =>
-                            setPendingFiles((prev) =>
-                              prev.filter(
-                                (f) => `${f.name}-${f.size}-${f.lastModified}` !== key
-                              )
-                            )
-                          }
-                          aria-label={`Quitar ${file.name}`}
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
+                          {done && (ai ? <Sparkles className="h-2.5 w-2.5" /> : <Check className="h-2.5 w-2.5" strokeWidth={3} />)}
+                        </span>
+                        <span className={cn('flex-1', done ? 'text-[#323130]' : 'text-[#605E5C]')}>{f.label}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              {!essentialsDone && (
+                <p className="mt-3 text-[11px] leading-snug text-[#8A8886]">
+                  Te recomendamos completar al menos objetivo, audiencia y tono.
+                </p>
               )}
-            </div>
+            </section>
 
-            <label className="group block">
-              <span className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886] transition group-focus-within:text-primary">
-                <ChevronRight className="h-3.5 w-3.5" />
-                Ideas clave
-              </span>
-              <textarea
-                value={ideas}
-                onChange={(e) => setIdeas(e.target.value)}
-                placeholder="Puntos obligatorios, hipótesis, mensajes clave o enfoques sugeridos."
-                className="h-20 w-full resize-none border-0 border-b-2 border-[#E1DFDD] bg-transparent px-0 py-2 text-sm text-[#323130] outline-none transition placeholder:text-[#B3B0AD] focus:border-primary"
-              />
-            </label>
-
-            <div className="rounded-lg border border-[#E1DFDD] bg-white/80 px-4 py-3">
+            <section className="rounded-xl border border-[#E1DFDD] bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#605E5C]">
-                    Modo extenso de redacción
-                  </p>
-                  <p className="mt-1 text-xs text-[#605E5C]">
-                    Genera contenido más robusto por sección (mínimo ~7 párrafos) durante la preparación IA.
+                  <p className="text-sm font-semibold text-[#323130]">Redacción extensa</p>
+                  <p className="mt-0.5 text-xs leading-snug text-[#605E5C]">
+                    Secciones más desarrolladas (unos 7 párrafos o más). Tarda más en generarse.
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={extensiveMode}
+                  aria-label="Redacción extensa"
                   onClick={() => setExtensiveMode((v) => !v)}
-                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${
-                    extensiveMode ? 'bg-primary' : 'bg-slate-300'
-                  }`}
+                  className={cn(
+                    'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition',
+                    extensiveMode ? 'bg-[#185ABD]' : 'bg-[#C8C6C4]'
+                  )}
                 >
                   <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                    className={cn(
+                      'inline-block h-4 w-4 rounded-full bg-white shadow transition',
                       extensiveMode ? 'translate-x-6' : 'translate-x-1'
-                    }`}
+                    )}
                   />
                 </button>
               </div>
+            </section>
+
+            <div className="space-y-2">
+              {submitError && (
+                <p className="flex items-start gap-1.5 text-xs font-medium text-[#A4262C]" role="alert">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {submitError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={saving || uploading || aiRunning}
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#185ABD] px-4 text-sm font-semibold text-white shadow-md transition hover:bg-[#124a9c] disabled:opacity-60"
+              >
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                Continuar
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              <Link
+                href="/projects"
+                className="block text-center text-xs font-semibold text-[#605E5C] hover:text-[#323130] hover:underline"
+              >
+                Cancelar
+              </Link>
             </div>
-          </div>
+          </aside>
+        </form>
+      </div>
 
-          <div className="grid gap-7 md:grid-cols-3">
-            <label className="group block md:col-span-2">
-              <span className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886] transition group-focus-within:text-primary">
-                <ChevronRight className="h-3.5 w-3.5" />
-                Objetivo del documento
-              </span>
-              <input
-                value={objetivo}
-                onChange={(e) => setObjetivo(e.target.value)}
-                placeholder="Qué resultado concreto debe producir el documento."
-                className="w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent px-0 py-2 text-sm text-[#323130] outline-none transition placeholder:text-[#B3B0AD] focus:border-primary"
-              />
-            </label>
-
-            <label className="group block">
-              <span className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886] transition group-focus-within:text-primary">
-                <ChevronRight className="h-3.5 w-3.5" />
-                Audiencia
-              </span>
-              <input
-                value={audiencia}
-                onChange={(e) => setAudiencia(e.target.value)}
-                placeholder="Para quién se escribe."
-                className="w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent px-0 py-2 text-sm text-[#323130] outline-none transition placeholder:text-[#B3B0AD] focus:border-primary"
-              />
-            </label>
-          </div>
-
-          <label className="group block">
-            <span className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.14em] text-[#8A8886] transition group-focus-within:text-primary">
-              <ChevronRight className="h-3.5 w-3.5" />
-              Tono y estilo
-            </span>
-            <input
-              value={tono}
-              onChange={(e) => setTono(e.target.value)}
-              placeholder="Ej: formal, técnico, ejecutivo, cercano, persuasivo."
-              className="w-full border-0 border-b-2 border-[#E1DFDD] bg-transparent px-0 py-2 text-sm text-[#323130] outline-none transition placeholder:text-[#B3B0AD] focus:border-primary"
-            />
-          </label>
-
-          <div className="flex flex-col gap-3 border-t border-[#E1DFDD] pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <Link href="/projects" className="inline-flex items-center gap-2 text-sm font-semibold text-[#605E5C] hover:text-[#323130] hover:underline">
-              Cancelar
-            </Link>
-            {submitError && (
-              <p className="text-sm font-semibold text-red-600">{submitError}</p>
-            )}
-            <motion.button
-              type="submit"
-              disabled={saving}
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.99 }}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#185ABD] to-[#0E4B9D] px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:translate-y-[-1px] hover:shadow-lg disabled:opacity-60"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              Guardar requisitos e ir al editor
-              <ArrowRight className="h-4 w-4" />
-            </motion.button>
-          </div>
-        </motion.form>
-      </motion.div>
       <AnimatePresence>
-        {attachmentPreview && (
+        {preview && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-[110] flex items-center justify-center bg-black/35 p-4"
-            onClick={() => setAttachmentPreview(null)}
+            onClick={() => setPreview(null)}
           >
             <motion.div
               initial={{ opacity: 0, y: 8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.98 }}
               transition={{ duration: 0.18 }}
+              role="dialog"
+              aria-label={`Contenido de ${preview.title}`}
               className="w-full max-w-3xl overflow-hidden rounded-xl border border-[#D1D1D1] bg-white shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between border-b border-[#E1DFDD] px-4 py-3">
-                <p className="truncate text-sm font-semibold text-[#323130]">{attachmentPreview.title}</p>
+                <p className="truncate text-sm font-semibold text-[#323130]">{preview.title}</p>
                 <button
                   type="button"
-                  onClick={() => setAttachmentPreview(null)}
+                  onClick={() => setPreview(null)}
                   className="rounded p-1 text-[#8A8886] hover:bg-slate-100 hover:text-[#323130]"
-                  aria-label="Cerrar vista de anexo"
+                  aria-label="Cerrar"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
               <div className="max-h-[65vh] overflow-y-auto bg-[#FAFAFA] p-4">
-                <pre className="whitespace-pre-wrap text-xs leading-relaxed text-[#323130]">
-                  {attachmentPreview.content}
-                </pre>
+                <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#323130]">{preview.content}</pre>
               </div>
             </motion.div>
           </motion.div>
@@ -891,7 +1131,7 @@ export default function RequisitosProyectoPage() {
             <div className="rounded-md border border-[#D1D1D1] bg-white px-4 py-3 text-sm font-semibold text-[#323130] shadow-sm">
               <span className="inline-flex items-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                Guardando requisitos...
+                Guardando…
               </span>
             </div>
           </motion.div>

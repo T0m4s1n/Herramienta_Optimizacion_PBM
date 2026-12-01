@@ -143,8 +143,7 @@ export default function ForgotPasswordPage() {
               <div className="space-y-2">
                 <h2 className="text-2xl font-bold text-slate-900">Revisa tu correo</h2>
                 <p className="text-sm font-medium leading-relaxed text-slate-500">
-                  Hemos generado el enlace de recuperación y lo hemos enviado a tu bandeja (en este entorno el envío
-                  real depende del backend). El enlace caduca en{' '}
+                  Hemos generado el enlace de recuperación y lo hemos enviado a tu bandeja. El enlace caduca en{' '}
                   <span className="font-bold text-slate-700">{EXPIRY_MIN} minutos</span>.
                 </p>
               </div>

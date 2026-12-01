@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowRight, Loader2, Palette } from 'lucide-react'
+import { AlertCircle, ArrowLeft, ArrowRight, Loader2 } from 'lucide-react'
 
 import {
   ProjectCreationStepper,
@@ -35,10 +35,8 @@ import {
   type ThesisCoverFields,
   type ThesisCoverWithConfidence,
 } from '@/lib/thesisCoverContent'
-import { setProjectCreationState } from '@/lib/projectCreationState'
 
-const PAGE_BG =
-  'relative min-h-[calc(100vh-3rem)] bg-[radial-gradient(1200px_600px_at_15%_-10%,rgba(148,163,184,0.16),transparent_60%),radial-gradient(900px_500px_at_90%_0%,rgba(56,189,248,0.10),transparent_62%),linear-gradient(145deg,#f8fafc_0%,#f7fafc_35%,#f2f7f5_70%,#eef4f2_100%)] px-6 py-10 sm:px-10 lg:px-16'
+const PAGE_BG = 'min-h-[calc(100vh-3rem)] bg-[#F7F7F8] px-4 pb-16 pt-8 font-poppins sm:px-8 lg:px-12'
 
 function findCoverSection(
   sections: { title: string; body: string; id?: string }[],
@@ -57,6 +55,7 @@ export default function EstilosProyectoPage() {
   const [saving, setSaving] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const [suggestNotice, setSuggestNotice] = useState('')
   const [projectName, setProjectName] = useState('')
   const [templateId, setTemplateId] = useState('thesis')
   const [coverFields, setCoverFields] = useState<ThesisCoverFields>(() => defaultThesisCoverFields(''))
@@ -153,11 +152,31 @@ export default function EstilosProyectoPage() {
     setSuggesting(true)
     setSubmitError('')
     try {
-      const result = await suggestProjectCover(projectId)
+      const before = coverFields as unknown as Record<string, string>
+      // Only what the user edited is locked; automatic values (e.g. title = project name) can be improved.
+      const edited = Object.fromEntries(
+        Array.from(editedFieldsRef.current).map((k) => [k, String(coverFields[k] ?? '')])
+      )
+      const result = await suggestProjectCover(projectId, edited)
       const tc = result.thesisCover as ThesisCoverWithConfidence
       setLayoutId(result.layoutId || layoutId)
-      setCoverFields(fieldsFromCoverWithConfidence(tc))
+      const next = fieldsFromCoverWithConfidence(tc)
+      setCoverFields(next)
       setCoverConfidence(tc.confidence)
+      const keys = (coverLayout?.fields ?? []).map((f) => f.id)
+      const text = (rec: Record<string, unknown>, k: string) => (typeof rec[k] === 'string' ? (rec[k] as string).trim() : '')
+      const nextRec = next as unknown as Record<string, unknown>
+      const filled = keys.filter((k) => text(nextRec, k) && text(nextRec, k) !== text(before, k)).length
+      const stillEmpty = keys.filter(
+        (k) => !text(nextRec, k) && !(coverLayout?.fields ?? []).find((f) => f.id === k)?.optional
+      ).length
+      setSuggestNotice(
+        filled === 0
+          ? 'La IA no encontró datos nuevos. Adjunta tu anteproyecto en el paso de requisitos o completa los campos a mano.'
+          : stillEmpty > 0
+            ? `La IA completó ${filled} ${filled === 1 ? 'campo' : 'campos'}. ${stillEmpty} quedaron vacíos porque no hay datos en tu brief ni en tus archivos.`
+            : `La IA completó ${filled} ${filled === 1 ? 'campo' : 'campos'}. Revísalos antes de continuar.`
+      )
       if (typeof tc.bodyMarkdown === 'string') {
         setBodyMarkdown(tc.bodyMarkdown)
       } else {
@@ -170,7 +189,7 @@ export default function EstilosProyectoPage() {
     } finally {
       setSuggesting(false)
     }
-  }, [projectId, suggesting, layoutId])
+  }, [projectId, suggesting, layoutId, coverFields, coverLayout])
 
   const handleContinue = useCallback(async () => {
     if (!projectId || saving || !coverLayout) return
@@ -223,13 +242,6 @@ export default function EstilosProyectoPage() {
         documentStyles: { thesisCover: coverFields },
       })
 
-      setProjectCreationState(projectId, {
-        phase: 'creating',
-        attempt: 0,
-        lastError: null,
-        nextRetryAt: null,
-      })
-
       router.replace(preparingRoute(projectId))
     } catch (error) {
       setSubmitError(
@@ -259,11 +271,6 @@ export default function EstilosProyectoPage() {
 
   return (
     <div className={PAGE_BG}>
-      <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        <div className="absolute right-[-140px] top-[-110px] h-[460px] w-[460px] rounded-full bg-sky-200/20 blur-3xl" />
-        <div className="absolute left-[-180px] top-[24%] h-[460px] w-[460px] rounded-full bg-slate-200/35 blur-3xl" />
-      </div>
-
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -274,14 +281,12 @@ export default function EstilosProyectoPage() {
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#605E5C]">
           {projectCreationStepLabel('estilos', showStylesStep)}
         </p>
-        <h1 className="mt-2 flex items-center gap-2 text-2xl font-semibold tracking-tight text-[#323130] sm:text-3xl">
-          <Palette className="h-7 w-7 text-primary" aria-hidden />
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#323130] sm:text-3xl">
           Portada del documento
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#605E5C]">
-          Proyecto: <strong>{projectName}</strong>. La estructura depende de la plantilla (
-          {coverLayout.label}). Completa los campos o usa <strong>Sugerir con IA</strong> según tus
-          requisitos; los campos sin dato quedan vacíos (sin texto de relleno).
+          Así se presentará <strong className="text-[#323130]">{projectName}</strong>. Completa los datos o deja que
+          la IA los busque en tus archivos; podrás cambiarlos después en el editor.
         </p>
 
         <div className="mt-8">
@@ -298,27 +303,30 @@ export default function EstilosProyectoPage() {
             }
             onSuggestAi={handleSuggestAi}
             suggesting={suggesting}
+            aiNotice={submitError ? undefined : suggestNotice}
           />
         </div>
 
         {submitError ? (
-          <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+          <p className="mt-4 flex items-start gap-2 rounded-md bg-[#FDE7E9] px-3 py-2.5 text-sm text-[#A4262C]" role="alert">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             {submitError}
           </p>
         ) : null}
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[#E1DFDD] pt-6">
+        <div className="mt-8 flex flex-col-reverse gap-3 border-t border-[#E1DFDD] pt-6 sm:flex-row sm:items-center sm:justify-between">
           <Link
             href={`/projects/${projectId}/requirements`}
-            className="text-sm font-medium text-[#605E5C] underline-offset-2 hover:text-[#323130] hover:underline"
+            className="inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-[#605E5C] hover:text-[#323130]"
           >
-            Volver a requisitos
+            <ArrowLeft className="h-4 w-4" />
+            Volver al brief
           </Link>
           <button
             type="button"
             onClick={() => void handleContinue()}
-            disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary/90 disabled:opacity-60"
+            disabled={saving || suggesting}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[#185ABD] px-6 text-sm font-semibold text-white shadow-md transition hover:bg-[#124a9c] disabled:opacity-60"
           >
             {saving ? (
               <>
@@ -327,7 +335,7 @@ export default function EstilosProyectoPage() {
               </>
             ) : (
               <>
-                Continuar a generación con IA
+                Continuar y generar el documento
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </>
             )}

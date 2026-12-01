@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import threading
 import time
@@ -14,6 +15,14 @@ from .document_blocks import extract_section_style_data, section_payload_to_body
 from .document_formats import build_format_prompt_section
 from .document_template_styles import ai_style_hints_for_section
 from .models import PrepareJob, Project, ProjectSection
+from .reference_material import build_reference_block
+from .section_compose import JobCancelled
+
+logger = logging.getLogger(__name__)
+
+# Character budgets for the user's reference material in prepare prompts.
+PREPARE_REFERENCE_BUDGET = 20000
+COMPACT_REFERENCE_BUDGET = 12000
 
 # ---------------------------------------------------------------------------
 # Tool definitions
@@ -406,7 +415,21 @@ def _compact_user_prompt_for_prepare(project: Project) -> str:
                 f"tono: {_clip_field(getattr(req, 'tono', ''), 200)}",
             ]
         )
+    reference = build_reference_block(project, _reference_query(project, section_titles), COMPACT_REFERENCE_BUDGET)
+    if reference:
+        parts.extend(["", reference])
     return "\n".join(parts).strip()
+
+
+def _reference_query(project: Project, section_titles: list[str]) -> str:
+    """Words used to pick the most relevant excerpts of large attachments for the whole document."""
+    req = getattr(project, "requirements", None)
+    brief = ""
+    if req is not None:
+        brief = " ".join(
+            str(getattr(req, f, "") or "") for f in ("objetivo", "contexto", "ideas", "historias", "documentos")
+        )
+    return " ".join([project.name or "", brief, *section_titles])
 
 _THESIS_COVER_FIELDS = ("title", "author1", "author2", "advisor", "university", "faculty", "program", "city", "year")
 
@@ -575,6 +598,9 @@ def _user_prompt_for_prepare(project: Project) -> str:
         parts.append("Attachments:")
         for a in attachments:
             parts.append(f"- {a.filename} ({a.mime_type}, {a.size_bytes} bytes)")
+        reference = build_reference_block(project, _reference_query(project, section_titles), PREPARE_REFERENCE_BUDGET)
+        if reference:
+            parts.extend(["", reference])
     return "\n".join(parts).strip()
 
 
@@ -1284,16 +1310,20 @@ def _run_light_prepare_setup(
     ordered_sections: list[ProjectSection],
 ) -> None:
     """
-    Fast prepare: styles + cover + clear bodies so the frontend
+    Fast prepare: styles + cover + clear placeholder bodies so ``compose_sections``
     drafts each section in parallel (no monolithic AI draft).
+
+    Sections that already have real content (a previous attempt drafted them) are kept,
+    so a retry resumes instead of starting over.
     """
     from .cover_page import cover_section_title_for_template, render_cover_body
+    from .section_compose import count_words
 
     _set_job_state(
         job_id=job_id,
         phase=PrepareJob.PHASE_SECTIONS,
-        progress=72,
-        message="Applying template and cover",
+        progress=10,
+        message="Aplicando plantilla y portada…",
     )
 
     _apply_style_profile(project.id, _default_style_profile_args(project.template))
@@ -1308,6 +1338,8 @@ def _run_light_prepare_setup(
     cleared: list[ProjectSection] = []
     for section in ordered_sections:
         if _should_clear_section_body_for_compose(section.title, project.template):
+            if count_words(section.body or "") >= 16:
+                continue  # already drafted (e.g. retry after a partial failure): keep it
             section.body = ""
             cleared.append(section)
         elif cover_title and section.title.strip().upper() == cover_title.strip().upper() and cover_body:
@@ -1318,18 +1350,23 @@ def _run_light_prepare_setup(
     if cover_body and cover_title:
         ProjectSection.objects.filter(project=project, title__iexact=cover_title).update(body=cover_body)
 
+    _set_job_state(
+        job_id=job_id,
+        progress=15,
+        message="Estructura lista; redactando secciones…",
+    )
+
+
+def _finalize_project_after_prepare(project: Project) -> None:
+    """Only once every section is drafted: rebuild content and hand the project to the editor."""
     rows = list(ProjectSection.objects.filter(project=project).order_by("position", "id"))
     content = "\n\n".join(s.body for s in rows if s.body)
     Project.objects.filter(pk=project.pk).update(
         content=content,
         status=Project.STATUS_DRAFT,
+        # The editor rebuilds its ProseMirror document from the freshly drafted sections.
         editor_document_pm={},
-    )
-
-    _set_job_state(
-        job_id=job_id,
-        progress=96,
-        message="Structure ready; drafting sections",
+        updated_at=timezone.now(),
     )
 
 
@@ -1341,16 +1378,43 @@ def _generate_prepare_draft(
     ordered_sections: list[ProjectSection],
     reasoning_effort: str,
     extensive: bool,
+    planned: list[dict] | None = None,
 ) -> None:
-    """Normal mode: metadata only. Extensive mode: draft + tools."""
+    """
+    Normal mode: styles/cover, then every section drafted in parallel on the server.
+    Extensive mode: monolithic draft + tools, then the sections still too short are drafted one by one.
+    """
+    from .section_compose import compose_sections
+
     if not extensive:
         _run_light_prepare_setup(
             job_id=job_id,
             project=project,
             ordered_sections=ordered_sections,
         )
+        compose_sections(job_id=job_id, project=project, planned=planned or [], extensive=False)
         return
 
+    _generate_extensive_draft(
+        job_id=job_id,
+        project=project,
+        cfg=cfg,
+        ordered_sections=ordered_sections,
+        reasoning_effort=reasoning_effort,
+    )
+    compose_sections(
+        job_id=job_id, project=project, planned=planned or [], extensive=True, progress_range=(85, 97)
+    )
+
+
+def _generate_extensive_draft(
+    *,
+    job_id,
+    project: Project,
+    cfg,
+    ordered_sections: list[ProjectSection],
+    reasoning_effort: str,
+) -> None:
     section_count = len(ordered_sections)
     draft_text = ""
 
@@ -1408,7 +1472,7 @@ def _generate_prepare_draft(
 def run_prepare_job(job_id):
     close_old_connections()
     now = timezone.now()
-    _set_job_state(job_id=job_id, status=PrepareJob.STATUS_RUNNING, phase=PrepareJob.PHASE_RECEIVE, progress=0, message="Starting", started_at=now)
+    _set_job_state(job_id=job_id, status=PrepareJob.STATUS_RUNNING, phase=PrepareJob.PHASE_RECEIVE, progress=0, message="Iniciando…", started_at=now)
 
     try:
         job = PrepareJob.objects.select_related("project").get(id=job_id)
@@ -1419,12 +1483,12 @@ def run_prepare_job(job_id):
         return
 
     try:
-        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DOCS, progress=40, message="Preparing context")
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_DOCS, progress=3, message="Preparando el contexto…")
 
         if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
             return
 
-        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_SECTIONS, progress=55, message="Generating document")
+        _set_job_state(job_id=job_id, phase=PrepareJob.PHASE_SECTIONS, progress=6, message="Generando el documento…")
 
         j = PrepareJob.objects.filter(id=job_id).first()
         if j is None or j.status == PrepareJob.STATUS_CANCELLED:
@@ -1439,6 +1503,8 @@ def run_prepare_job(job_id):
 
         reasoning_effort = _effective_prepare_reasoning_effort(job.reasoning_effort or "", cfg)
         extensive = reasoning_effort in ("high", "xhigh")
+        options = job.options if isinstance(job.options, dict) else {}
+        planned = options.get("plannedSections") if isinstance(options.get("plannedSections"), list) else []
 
         _generate_prepare_draft(
             job_id=job_id,
@@ -1447,16 +1513,33 @@ def run_prepare_job(job_id):
             ordered_sections=ordered_sections,
             reasoning_effort=reasoning_effort,
             extensive=extensive,
+            planned=planned,
         )
 
+        if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
+            return
+        _finalize_project_after_prepare(project)
         finished = timezone.now()
-        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_DONE, phase=PrepareJob.PHASE_DRAFT, progress=100, message="Ready to edit", finished_at=finished, error_code=None)
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_DONE, phase=PrepareJob.PHASE_DRAFT, progress=100, message="Documento listo para editar", finished_at=finished, error_code=None)
+    except JobCancelled:
+        return  # status already set to cancelled by the cancel endpoint
     except AIProviderError as e:
+        if PrepareJob.objects.filter(id=job_id, status=PrepareJob.STATUS_CANCELLED).exists():
+            return
         finished = timezone.now()
-        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, progress=80, message="Processing error", finished_at=finished, error_code=e.code)
+        message = (
+            "Algunas secciones no se pudieron redactar. Reintenta: se conservan las que ya están listas."
+            if e.code == "SECTIONS_FAILED"
+            else "La IA no respondió correctamente. Reintenta en unos segundos."
+        )
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, message=message, finished_at=finished, error_code=e.code)
     except Exception:
+        # The worker runs in a background thread: without this, failures were invisible in the logs.
+        logger.exception("prepare job %s failed", job_id)
         finished = timezone.now()
-        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, progress=80, message="Processing error", finished_at=finished, error_code="PROCESSING_FAILED")
+        _set_job_state(job_id=job_id, status=PrepareJob.STATUS_FAILED, message="Ocurrió un error al preparar el documento. Reintenta.", finished_at=finished, error_code="PROCESSING_FAILED")
+    finally:
+        close_old_connections()
 
 
 def enqueue_prepare_job(job_id):

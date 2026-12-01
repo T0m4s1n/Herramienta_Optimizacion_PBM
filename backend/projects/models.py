@@ -65,6 +65,13 @@ class Project(models.Model):
     editor_change_history = models.JSONField(default=list, blank=True)
     # Restorable document versions (snapshots with sections + PM).
     editor_document_snapshots = models.JSONField(default=list, blank=True)
+    # AI context markdown (template guide + brief + structure + attachments overview), rebuilt only when
+    # its inputs change (see ai_context.get_project_ai_context). Sent as a stable prompt prefix.
+    ai_context_md = models.TextField(blank=True, default="")
+    ai_context_hash = models.CharField(max_length=64, blank=True, default="")
+    # Document plan produced by the planner stage (document_plan.py): per-section purpose, key
+    # points, sub-sections, visuals and author inputs. Guides the writers and avoids repetition.
+    document_plan = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -143,6 +150,9 @@ class RequirementAttachment(models.Model):
     mime_type = models.CharField(max_length=120)
     size_bytes = models.BigIntegerField()
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    # Plain text extracted once (see reference_material.get_attachment_text) and reused in every prompt.
+    extracted_text = models.TextField(blank=True, default="")
+    text_extracted = models.BooleanField(default=False)
 
 
 def _project_asset_upload_to(instance: "ProjectAsset", filename: str) -> str:
@@ -280,6 +290,10 @@ class PrepareJob(models.Model):
     reasoning_text = models.TextField(blank=True, default="")
     # 0-based index of the section currently being written (updated by the tool loop).
     current_section_index = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Generation options sent by the client (planned sections with min paragraphs).
+    options = models.JSONField(default=dict, blank=True)
+    # Per-section drafting status: [{"title", "status": pending|running|done|failed, "words"}].
+    section_progress = models.JSONField(default=list, blank=True)
 
 
 class AIMessage(models.Model):

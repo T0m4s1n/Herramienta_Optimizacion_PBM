@@ -209,7 +209,7 @@ export function useEditorAIChat(opts: Options) {
        wordsAdded: wc(proposal),
        status: 'pending',
       }
-      opts.pushHistory('IA (stream) propuso un diff inline pendiente.')
+      opts.pushHistory('La IA propuso cambios pendientes de revisión.')
      }
     }
 

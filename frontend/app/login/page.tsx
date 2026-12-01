@@ -1,12 +1,11 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
 import { motion } from 'framer-motion'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
-import ReCAPTCHA from 'react-google-recaptcha'
 import Image from 'next/image'
 
 // Custom GitHub Icon since it might not be exported as 'Github' in some versions
@@ -37,11 +36,12 @@ const loginSchema = z.object({
 
 type LoginValues = z.infer<typeof loginSchema>
 
+/** Google/GitHub sign-in is disabled for now; flip to true to show the buttons again. */
+const SOCIAL_LOGIN_ENABLED = false
+
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
-  const recaptchaRef = useRef<ReCAPTCHA>(null)
   const [resetOkBanner, setResetOkBanner] = useState(false)
   const [deletedOkBanner, setDeletedOkBanner] = useState(false)
   const [linkAlreadyBanner, setLinkAlreadyBanner] = useState(false)
@@ -88,19 +88,13 @@ export default function LoginPage() {
 
   const onSubmit = async (data: LoginValues) => {
     clearErrors('root')
-    if (!captchaToken) {
-      setError('root', { message: 'Completa el captcha antes de continuar.' })
-      return
-    }
     setIsLoading(true)
     const result = await loginWithPassword({ email: data.email, password: data.password })
     if (!result.ok) {
       setIsLoading(false)
-      recaptchaRef.current?.reset()
-      setCaptchaToken(null)
       if (result.reason === 'ACCOUNT_EXISTS_WITH_OAUTH') {
         if (!result.providers?.length) {
-          setError('root', { message: 'No se pudo determinar cómo iniciaste sesión. Usa Google o GitHub desde arriba.' })
+          setError('root', { message: 'No se pudo determinar cómo iniciaste sesión. Escríbenos desde Soporte para recuperar el acceso.' })
           return
         }
         setOauthCollision({
@@ -252,6 +246,8 @@ export default function LoginPage() {
             ¿No tienes cuenta? <Link href="/register" className="text-primary font-bold hover:underline">Regístrate</Link>
           </p>
 
+          {SOCIAL_LOGIN_ENABLED && (
+          <>
           <div className="space-y-3 mb-5">
             <button
               type="button"
@@ -283,6 +279,8 @@ export default function LoginPage() {
             <span className="mx-4 shrink text-[10px] uppercase font-bold text-slate-400">O con correo y contraseña</span>
             <div className="flex-grow border-t border-slate-400"></div>
           </div>
+          </>
+          )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {resetOkBanner && (
@@ -354,20 +352,10 @@ export default function LoginPage() {
               {errors.password && <p className="text-[10px] text-red-500 font-medium">{errors.password.message}</p>}
             </div>
 
-            <div className="flex justify-start">
-              <ReCAPTCHA
-                ref={recaptchaRef}
-                sitekey={process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY ?? ''}
-                onChange={(token) => setCaptchaToken(token)}
-                onExpired={() => setCaptchaToken(null)}
-                hl="es"
-              />
-            </div>
-
             <div>
               <button
                 type="submit"
-                disabled={isLoading || !captchaToken}
+                disabled={isLoading}
                 className="inline-flex items-center justify-center rounded-xl bg-slate-100 px-8 py-2.5 text-sm font-bold text-slate-900 transition-all hover:bg-slate-200 disabled:opacity-50"
               >
                 {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Iniciar sesión'}

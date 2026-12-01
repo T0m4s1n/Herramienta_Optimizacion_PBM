@@ -3,6 +3,7 @@ import re
 import time
 from datetime import UTC, datetime
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError
 from django.http import StreamingHttpResponse
 from django.utils import timezone
@@ -24,17 +25,21 @@ from .models import (
     PrepareJob,
     ProjectRequirements,
     RequirementAttachment,
+    UserDocumentTemplate,
 )
 from .prepare_jobs import enqueue_prepare_job
 from .ai_provider import (
     AIProviderError,
     AIProviderStreamChunk,
-    chat_completion,
+
+    chat_completion_streamed,
     chat_completion_stream,
     fim_completion_stream,
 )
 from .cover_page import (
+    COVER_FIELD_IDS,
     build_cover_suggest_prompt,
+    cover_suggestion_args,
     cover_section_title_for_template,
     merge_cover_from_ai,
     parse_cover_suggest_json,
@@ -42,6 +47,18 @@ from .cover_page import (
     resolve_cover_layout_id,
 )
 from .rate_limit import check_rate_limit
+from .requirements_ai import (
+    ALLOWED_ATTACHMENT_MIMES,
+    BRIEF_FIELDS,
+    build_brief_prompt,
+    clip_sources,
+    parse_brief_json,
+    resolve_attachment_mime,
+)
+from .template_refs import parse_user_template_uuid
+from .reference_material import build_reference_block, get_attachment_text, read_attachment_text
+from .ai_context import get_project_ai_context
+from .section_compose import mark_stale_job_if_needed
 from .renderers import EventStreamRenderer
 
 ALLOWED_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh"}
@@ -117,6 +134,10 @@ def _serialize_job(job: PrepareJob) -> dict:
     }
     if job.reasoning_text:
         data["reasoningText"] = job.reasoning_text
+    if job.current_section_index is not None:
+        data["currentSectionIndex"] = job.current_section_index
+    if job.section_progress:
+        data["sectionProgress"] = job.section_progress
     return data
 
 
@@ -175,38 +196,8 @@ def _parse_reasoning_effort(payload: dict) -> str | None:
 
 
 def _read_attachment_text(attachment: RequirementAttachment) -> str:
-    """
-    Best-effort extractor compatible with current allowed mime types.
-    Returns plain text (possibly empty) without raising.
-    """
-    try:
-        file_obj = attachment.file
-        file_obj.open("rb")
-        raw = file_obj.read()
-    except Exception:
-        return ""
-    finally:
-        try:
-            attachment.file.close()
-        except Exception:
-            pass
-
-    if not raw:
-        return ""
-
-    # For plain text / markdown we can decode directly.
-    if attachment.mime_type in {"text/plain", "text/markdown"}:
-        return raw.decode("utf-8", errors="replace")
-
-    # Minimal fallback for binary formats (pdf/doc/docx): decode bytes as best effort.
-    # This keeps API shape stable even when rich parsing libraries are unavailable.
-    try:
-        return raw.decode("utf-8", errors="replace")
-    except Exception:
-        try:
-            return raw.decode("latin-1", errors="replace")
-        except Exception:
-            return ""
+    """Plain text (possibly empty) extracted from the stored file, without raising."""
+    return read_attachment_text(attachment)
 
 
 def _clip(text: str, limit: int) -> str:
@@ -309,15 +300,8 @@ class ProjectRequirementsAttachmentsView(APIView):
         if int(getattr(uploaded, "size", 0)) > max_bytes:
             return error_response("FILE_TOO_LARGE", "File too large", status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
 
-        mime = (getattr(uploaded, "content_type", "") or "").lower()
-        allowed = {
-            "application/pdf",
-            "text/plain",
-            "text/markdown",
-            "application/msword",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        }
-        if mime not in allowed:
+        mime = resolve_attachment_mime(getattr(uploaded, "name", ""), getattr(uploaded, "content_type", ""))
+        if mime not in ALLOWED_ATTACHMENT_MIMES:
             return error_response("UNSUPPORTED_MEDIA", "Unsupported media type", status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
 
         attachment = RequirementAttachment.objects.create(
@@ -327,6 +311,8 @@ class ProjectRequirementsAttachmentsView(APIView):
             mime_type=mime,
             size_bytes=int(getattr(uploaded, "size", 0)),
         )
+        # Extract once now so every later prompt reuses the cached text.
+        get_attachment_text(attachment)
         return Response({"attachment": _serialize_attachment(attachment, request)}, status=status.HTTP_201_CREATED)
 
 
@@ -432,7 +418,23 @@ class ProjectCoverSuggestView(APIView):
 
         user_name = (getattr(request.user, "name", "") or "").strip()
         user_org = (getattr(request.user, "organization", "") or "").strip()
-        current = project.thesis_cover if isinstance(project.thesis_cover, dict) else {}
+        current = dict(project.thesis_cover) if isinstance(project.thesis_cover, dict) else {}
+        # Unsaved values typed in the form win over the stored cover and are never overwritten.
+        typed = (request.data or {}).get("fields") if isinstance(request.data, dict) else None
+        stored_conf = current.get("confidence") if isinstance(current.get("confidence"), dict) else {}
+        # Locked = typed by the user now, or confirmed by them before (confidence 1.0).
+        locked = {k for k, c in stored_conf.items() if isinstance(c, (int, float)) and c >= 1.0}
+        if isinstance(typed, dict):
+            for key, value in typed.items():
+                if key in COVER_FIELD_IDS and isinstance(value, str):
+                    current[key] = value.strip()
+                    locked.add(key)
+        reference_text = build_reference_block(
+            project,
+            "portada título autor estudiante asesor director tutor universidad facultad escuela "
+            "programa carrera ciudad año " + (project.name or ""),
+            8000,
+        )
 
         system, user_msg = build_cover_suggest_prompt(
             layout_id=layout_id,
@@ -441,7 +443,10 @@ class ProjectCoverSuggestView(APIView):
             requirements_text=requirements_text,
             user_name=user_name,
             user_org=user_org,
-            current_cover=current,
+            # Only the user's own values are shown as fixed; the AI proposes everything else.
+            current_cover={k: current[k] for k in locked if k in COVER_FIELD_IDS and str(current.get(k) or "").strip()},
+            reference_text=reference_text,
+            current_year=timezone.now().year,
         )
 
         cfg = get_ai_config()
@@ -450,10 +455,10 @@ class ProjectCoverSuggestView(APIView):
             return error_response("RATE_LIMITED", "Rate limit exceeded", status.HTTP_429_TOO_MANY_REQUESTS)
 
         try:
-            result = chat_completion(system=system, user=user_msg)
-            raw = (result.content or "").strip()
+            result = chat_completion_streamed(system=system, user=user_msg)
+            raw = (result.text or "").strip()
         except AIProviderError as exc:
-            return error_response(exc.code, exc.message, status.HTTP_503_SERVICE_UNAVAILABLE)
+            return error_response(exc.code, str(exc), status.HTTP_503_SERVICE_UNAVAILABLE)
 
         parsed = parse_cover_suggest_json(raw)
         if not parsed:
@@ -463,12 +468,23 @@ class ProjectCoverSuggestView(APIView):
                 status.HTTP_502_BAD_GATEWAY,
             )
 
-        merged, _changed = merge_cover_from_ai(
-            current, parsed, layout_id=parsed.get("layoutId") or layout_id
+        args = cover_suggestion_args(
+            parsed,
+            current,
+            layout_id=layout_id,
+            defaults={"year": str(timezone.now().year), "author1": user_name.upper(), "title": (project.name or "").upper()},
+            locked=locked,
         )
+        # Fields the AI may rewrite must not be treated as user-confirmed by the merge.
+        for field in args:
+            if field != "confidence" and field not in locked:
+                current.setdefault("confidence", {})
+                if isinstance(current["confidence"], dict):
+                    current["confidence"].pop(field, None)
+        merged, _changed = merge_cover_from_ai(current, args, layout_id=layout_id)
         body = render_cover_body(merged)
 
-        from .models import ProjectSection
+        from .models import Project, ProjectSection
 
         Project.objects.filter(id=project.id).update(thesis_cover=merged)
         ProjectSection.objects.filter(project=project, title__iexact=cover_section).update(body=body)
@@ -529,6 +545,154 @@ class ProjectRequirementsAutofillView(APIView):
         return Response(result, status=status.HTTP_200_OK)
 
 
+_TEMPLATE_LABELS = {
+    "blank": "Documento libre",
+    "report": "Informe",
+    "proposal": "Propuesta",
+    "wiki": "Wiki / documentación",
+    "thesis": "Tesis académica",
+    "memo": "Memorando",
+    "carta": "Carta",
+}
+
+
+def _template_context(user, template_id: str) -> tuple[str, str, list[str]]:
+    """(label, guide, section titles) for the project template, including user templates."""
+    ut_uuid = parse_user_template_uuid(template_id or "")
+    if ut_uuid is not None:
+        ut = UserDocumentTemplate.objects.filter(id=ut_uuid, owner=user).first()
+        if ut:
+            titles = [
+                (row.get("title") or "").strip()
+                for row in (ut.sections or [])
+                if isinstance(row, dict) and (row.get("title") or "").strip()
+            ]
+            return f"Plantilla propia «{ut.name}»", (ut.structure_hint or "").strip(), titles
+        return "Plantilla propia", "", []
+    return _TEMPLATE_LABELS.get(template_id, "Documento"), "", []
+
+
+class ProjectRequirementsAISuggestView(APIView):
+    """Propose brief fields with AI from the description, current fields and attachments."""
+
+    permission_classes = [IsAuthenticated, Session2FAVerified]
+
+    @extend_schema(operation_id="projects_requirements_ai_suggest_post")
+    def post(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+
+        payload = request.data if isinstance(request.data, dict) else {}
+        raw_current = payload.get("current") if isinstance(payload.get("current"), dict) else {}
+        current = {f: str(raw_current.get(f) or "")[:4000] for f in BRIEF_FIELDS}
+        description = str(payload.get("description") or "").strip()[:2000]
+
+        raw_fields = payload.get("fields")
+        if raw_fields is None:
+            fields = [f for f in BRIEF_FIELDS if not current[f].strip()]
+        elif isinstance(raw_fields, list) and all(isinstance(f, str) for f in raw_fields):
+            fields = [f for f in BRIEF_FIELDS if f in raw_fields]
+            if len(fields) != len(set(raw_fields)):
+                return error_response("VALIDATION_ERROR", "Unknown field", status.HTTP_400_BAD_REQUEST)
+        else:
+            return error_response("VALIDATION_ERROR", "fields must be a list", status.HTTP_400_BAD_REQUEST)
+        if not fields:
+            return Response({"suggestions": {}, "sources": []}, status=status.HTTP_200_OK)
+
+        raw_sections = payload.get("sections")
+        sections = (
+            [str(t).strip() for t in raw_sections if str(t).strip()][:40] if isinstance(raw_sections, list) else []
+        )
+
+        attachments_qs = RequirementAttachment.objects.filter(requirements__project=project)
+        attachment_ids = payload.get("attachmentIds")
+        if attachment_ids is not None:
+            if not isinstance(attachment_ids, list):
+                return error_response("VALIDATION_ERROR", "attachmentIds must be a list", status.HTTP_400_BAD_REQUEST)
+            try:
+                attachments_qs = attachments_qs.filter(id__in=attachment_ids)
+            except (ValueError, DjangoValidationError):
+                return error_response("VALIDATION_ERROR", "Invalid attachment id", status.HTTP_400_BAD_REQUEST)
+        attachments = list(attachments_qs.order_by("uploaded_at")[:10])
+
+        extracted = [(a, get_attachment_text(a)) for a in attachments]
+        sources = clip_sources([(a.filename, text) for a, text in extracted])
+
+        cfg = get_ai_config()
+        if not check_rate_limit(key=f"{request.user.id}:requirements-ai", limit_per_minute=cfg.rate_limit_per_min):
+            return error_response("RATE_LIMITED", "Rate limit exceeded", status.HTTP_429_TOO_MANY_REQUESTS)
+
+        label, guide, template_sections = _template_context(request.user, project.template)
+        system, user_msg = build_brief_prompt(
+            project_name=project.name or "",
+            template_label=label,
+            template_guide=guide,
+            sections=sections or template_sections,
+            description=description,
+            current=current,
+            fields=fields,
+            sources=sources,
+        )
+        try:
+            result = chat_completion_streamed(system=system, user=user_msg)
+        except AIProviderError as exc:
+            return error_response(exc.code, str(exc), status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        suggestions = parse_brief_json(result.text or "", fields)
+        if suggestions is None:
+            return error_response("AI_PARSE_ERROR", "Could not parse the AI suggestion.", status.HTTP_502_BAD_GATEWAY)
+
+        return Response(
+            {
+                "suggestions": suggestions,
+                "sources": [
+                    {"attachmentId": str(a.id), "filename": a.filename, "readable": bool(text.strip())}
+                    for a, text in extracted
+                ],
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+def _parse_prepare_options(payload: dict) -> dict:
+    """Validate ``options.plannedSections`` = [{title, minParagraphs}] sent by the client."""
+    raw = payload.get("options")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("options must be an object")
+    planned_raw = raw.get("plannedSections") or []
+    if not isinstance(planned_raw, list):
+        raise ValueError("options.plannedSections must be a list")
+    planned = []
+    for row in planned_raw[:80]:
+        if not isinstance(row, dict):
+            continue
+        title = str(row.get("title") or "").strip()[:200]
+        try:
+            min_p = max(1, min(12, int(row.get("minParagraphs") or 3)))
+        except (TypeError, ValueError):
+            min_p = 3
+        if title:
+            planned.append({"title": title, "minParagraphs": min_p})
+    return {"plannedSections": planned}
+
+
+class ProjectAIContextView(APIView):
+    """The project's AI context markdown (template guide + brief + structure + files)."""
+
+    permission_classes = [IsAuthenticated, Session2FAVerified]
+
+    @extend_schema(operation_id="projects_ai_context_get")
+    def get(self, request, id):
+        project = get_project_for_user(user=request.user, project_id=id)
+        if not project:
+            return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
+        markdown = get_project_ai_context(project)
+        return Response({"markdown": markdown, "hash": project.ai_context_hash}, status=status.HTTP_200_OK)
+
+
 class ProjectPrepareView(APIView):
     permission_classes = [IsAuthenticated, Session2FAVerified]
 
@@ -539,13 +703,13 @@ class ProjectPrepareView(APIView):
             return error_response("NOT_FOUND", "Project not found", status.HTTP_404_NOT_FOUND)
 
         req = ProjectRequirements.objects.filter(project=project).first()
-        status_info = _requirements_status(req)
-        if not status_info["hasRequirements"]:
+        if req is None:
+            # The brief step saves the requirements row (even with optional fields empty).
             return error_response(
                 "REQUIREMENTS_REQUIRED",
                 "Complete requirements before starting AI prepare.",
                 status.HTTP_400_BAD_REQUEST,
-                details=status_info,
+                details=_requirements_status(req),
             )
 
         payload = request.data or {}
@@ -559,12 +723,20 @@ class ProjectPrepareView(APIView):
         if not ok:
             return error_response("RATE_LIMITED", "Rate limit exceeded", status.HTTP_429_TOO_MANY_REQUESTS)
 
+        try:
+            options = _parse_prepare_options(payload)
+        except ValueError as e:
+            return error_response("VALIDATION_ERROR", str(e), status.HTTP_400_BAD_REQUEST)
+
         existing = (
             PrepareJob.objects.filter(project=project, status__in=[PrepareJob.STATUS_QUEUED, PrepareJob.STATUS_RUNNING])
             .order_by("-updated_at")
             .first()
         )
         if existing:
+            existing = mark_stale_job_if_needed(existing)
+        if existing and existing.status in (PrepareJob.STATUS_QUEUED, PrepareJob.STATUS_RUNNING):
+            # Idempotent: reopening /preparing (or another tab) attaches to the running worker.
             return Response({"job": _serialize_job(existing)}, status=status.HTTP_202_ACCEPTED)
 
         job = PrepareJob.objects.create(
@@ -572,8 +744,9 @@ class ProjectPrepareView(APIView):
             status=PrepareJob.STATUS_QUEUED,
             phase=PrepareJob.PHASE_RECEIVE,
             progress=0,
-            message="Queued",
+            message="En cola…",
             reasoning_effort=reasoning_effort or "",
+            options=options,
         )
         enqueue_prepare_job(job.id)
         return Response({"job": _serialize_job(job)}, status=status.HTTP_202_ACCEPTED)
@@ -595,13 +768,15 @@ class ProjectPrepareStatusView(APIView):
                     "job": _synthetic_cancelled_job(
                         project_id=id,
                         error_code="NOT_FOUND",
-                        message="The project no longer exists or is not accessible.",
+                        message="El proyecto ya no existe o no tienes acceso.",
                     )
                 },
                 status=status.HTTP_200_OK,
             )
 
         job = PrepareJob.objects.filter(project=project).order_by("-updated_at").first()
+        if job:
+            job = mark_stale_job_if_needed(job)
         if not job:
             # Same reasoning: no active job → cancelled so the client stops polling;
             # POST /prepare to start a new one.
@@ -610,7 +785,7 @@ class ProjectPrepareStatusView(APIView):
                     "job": _synthetic_cancelled_job(
                         project_id=project.id,
                         error_code="PROCESSING_NOT_FOUND",
-                        message="No active prepare job for this project.",
+                        message="Este proyecto todavía no tiene una generación en curso.",
                     )
                 },
                 status=status.HTTP_200_OK,
@@ -669,6 +844,7 @@ class ProjectPrepareEventsView(APIView):
             )
         if not job:
             return error_response("PROCESSING_NOT_FOUND", "Prepare job not found", status.HTTP_404_NOT_FOUND)
+        job = mark_stale_job_if_needed(job)
 
         def stream():
             last_updated = job.updated_at
@@ -700,6 +876,7 @@ class ProjectPrepareEventsView(APIView):
                     return
                 if refreshed is None:
                     return
+                refreshed = mark_stale_job_if_needed(refreshed)
 
                 if refreshed.updated_at != last_updated:
                     if refreshed.status != last_status:
@@ -748,6 +925,8 @@ def _event_job_payload(job: PrepareJob) -> dict:
         payload["reasoningText"] = job.reasoning_text
     if job.current_section_index is not None:
         payload["currentSectionIndex"] = job.current_section_index
+    if job.section_progress:
+        payload["sectionProgress"] = job.section_progress
     return payload
 
 
