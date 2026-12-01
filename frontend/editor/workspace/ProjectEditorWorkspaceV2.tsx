@@ -105,6 +105,16 @@ import type { ThesisCoverWithConfidence } from '@/lib/thesisCoverContent'
 import { isProjectStatus } from '@/lib/projectTypes'
 import { ApiError } from '@/lib/pbmApi'
 import { getProject, updateProject, uploadProjectDocxExport } from '@/lib/projectsStorage'
+import { AUTHOR_INPUT_SEARCH_TERM, extractAuthorInputs } from '@/lib/editor/authorInputs'
+import { scrollEditorToLine } from '@/lib/editor/editorScroll'
+import { applyDocumentDefaults } from '@/lib/editor/applyDocumentDefaults'
+import {
+  applyUnsavedEditorBackup,
+  clearUnsavedEditorBackup,
+  flushUnsavedEditorBackup,
+  readUnsavedEditorBackup,
+  saveUnsavedEditorBackup,
+} from '@/lib/editor/unsavedEditorBackup'
 import { cn } from '@/lib/utils'
 import type { SuperDoc } from 'superdoc'
 import { SuperDocUIProvider } from 'superdoc/ui/react'
@@ -334,8 +344,15 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     let cancelled = false
     setHistorySeed([])
     ;(async () => {
-      const p = await getProject(projectId)
+      // Changes that never reached the server (offline, closed tab mid-save) go first.
+      const flushed = await flushUnsavedEditorBackup(projectId)
+      const loaded = flushed ?? (await getProject(projectId))
+      const pendingBackup = flushed ? null : readUnsavedEditorBackup(projectId)
+      const p = loaded && pendingBackup ? applyUnsavedEditorBackup(loaded, pendingBackup) : loaded
       if (cancelled) return
+      if (pendingBackup) {
+        setSaveErrorMessage('Tienes cambios guardados en este dispositivo que aún no se sincronizaron. Se enviarán al volver la conexión.')
+      }
       if (!p?.sections?.length) {
         setProject('missing')
         return
@@ -486,8 +503,11 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           }
           if (!patch.sections && !patch.editorDocumentPm) return
 
+          // Write-ahead: keep the change on this device until the server confirms it.
+          saveUnsavedEditorBackup(projectId, patch)
           const updated = await updateProject(projectId, patch)
           if (updated) {
+            clearUnsavedEditorBackup(projectId)
             if (updated.sections?.length) {
               setSections(mergeSectionsPreservingBodies(nextSections, updated.sections))
             }
@@ -499,7 +519,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
             window.setTimeout(() => setSaveState('idle'), 1200)
           } else {
             setSaveState('error')
-            setSaveErrorMessage('No se pudo sincronizar con el servidor.')
+            setSaveErrorMessage('No se pudieron guardar los últimos cambios. Revisa tu conexión.')
           }
         } catch (err) {
           setSaveState('error')
@@ -514,6 +534,17 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       })()
     }, AUTO_SAVE_DEBOUNCE_MS)
   }, [projectId, name, sections, pushAutosaveHistory])
+
+  // Retry pending local changes as soon as the connection comes back.
+  useEffect(() => {
+    const onOnline = () => {
+      void flushUnsavedEditorBackup(projectId).then((updated) => {
+        if (updated) setSaveErrorMessage(null)
+      })
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [projectId])
 
   useEffect(() => {
     activeSectionIdRef.current = activeSectionId
@@ -831,9 +862,34 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     }
   }, [projectId])
 
+  /** «✍️ Tu aporte» blocks left by the document pipeline for the human author. */
+  const authorInputs = useMemo(() => extractAuthorInputs(sections), [sections])
+  const jumpToAuthorInput = useCallback(
+    (index: number) => {
+      const item = authorInputs[index]
+      if (!item) return
+      // The line starts with «✍️ Tu aporte — {label}» (pages are virtualized: the helper steps through them).
+      void scrollEditorToLine(
+        (text) => text.includes(AUTHOR_INPUT_SEARCH_TERM) && text.includes(item.label.slice(0, 40)),
+        { highlight: true }
+      )
+    },
+    [authorInputs]
+  )
+
+  /** Exporting with pending author blocks would ship placeholders: ask first. */
+  const confirmExportWithPendingInputs = useCallback(() => {
+    if (!authorInputs.length) return true
+    return window.confirm(
+      `Quedan ${authorInputs.length} ${authorInputs.length === 1 ? 'aporte pendiente' : 'aportes pendientes'} («✍️ Tu aporte»). ` +
+        'Si exportas ahora, esos bloques aparecerán en el documento. ¿Exportar de todos modos?'
+    )
+  }, [authorInputs])
+
   const handleExportWord = useCallback(async () => {
     const inst = superRef.current?.getInstance()
     if (!inst) return
+    if (!confirmExportWithPendingInputs()) return
     setExportState('working')
     let restoreMedia: (() => void) | null = null
     try {
@@ -856,11 +912,12 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     } finally {
       restoreMedia?.()
     }
-  }, [projectId, name, pageNumbersConfig, pushHistory])
+  }, [projectId, name, pageNumbersConfig, pushHistory, confirmExportWithPendingInputs])
 
   const handleExportWordLocal = useCallback(async () => {
     const inst = superRef.current?.getInstance()
     if (!inst) return
+    if (!confirmExportWithPendingInputs()) return
     let restoreMedia: (() => void) | null = null
     try {
       restoreMedia = await inlineMediaForDocxExport(inst)
@@ -878,7 +935,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     } finally {
       restoreMedia?.()
     }
-  }, [name, pageNumbersConfig])
+  }, [name, pageNumbersConfig, confirmExportWithPendingInputs])
 
   const handleExportMarkdown = useCallback(async () => {
     const inst = superRef.current?.getInstance()
@@ -1545,6 +1602,9 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
                     tagSectionHeadingsInEditor(sections)
                     enableSuperdocNativeSelection()
                     // TEMP: disabled — reapplyEditorDocumentStyles + applyPageNumberOverlay
+                    // Word-like base format (font, size, spacing, indent) as document defaults:
+                    // existing AND new paragraphs inherit it, without per-paragraph rewrites.
+                    applyDocumentDefaults(inst, documentFormatRef.current, documentFormatOverridesRef.current)
                     templateStylesAppliedRef.current = true
                     patchDomImagesFromStore()
                     scheduleMediaHydration(inst, editorMedia, [120, 400, 900])
@@ -1608,6 +1668,8 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         onZoomStep={stepZoom}
         onToggleFit={toggleFit}
         compact={!editorViewportWide}
+        authorInputs={authorInputs}
+        onJumpToAuthorInput={jumpToAuthorInput}
       />
       </div>
     </motion.div>

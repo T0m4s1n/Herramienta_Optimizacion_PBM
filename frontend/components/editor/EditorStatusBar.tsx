@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown, Globe, Hash, Maximize2, Minus, Plus } from 'lucide-react'
+import { ChevronDown, Globe, Hash, Maximize2, Minus, PenLine, Plus } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import type { AuthorInput } from '@/lib/editor/authorInputs'
 import type { ProjectSection } from '@/lib/projectTypes'
 import { cn } from '@/lib/utils'
 
@@ -28,6 +29,74 @@ type EditorStatusBarProps = {
   onZoomStep: (delta: number) => void
   onToggleFit: () => void
   compact?: boolean
+  /** «✍️ Tu aporte» blocks the author still has to complete. */
+  authorInputs?: AuthorInput[]
+  onJumpToAuthorInput?: (index: number) => void
+}
+
+function AuthorInputsMenu({
+  items,
+  onJump,
+  compact,
+}: {
+  items: AuthorInput[]
+  onJump: (index: number) => void
+  compact: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="inline-flex min-h-[26px] items-center gap-1 rounded-full bg-[#FFF4CE] px-2 font-semibold text-[#7A5B00] hover:bg-[#FCE9A8]"
+        title="Partes que solo tú puedes completar"
+      >
+        <PenLine className="h-3 w-3" aria-hidden />
+        {compact ? items.length : `${items.length} ${items.length === 1 ? 'aporte pendiente' : 'aportes pendientes'}`}
+      </button>
+      {open && (
+        <div className="absolute bottom-full left-0 z-[300] mb-2 w-[340px] max-w-[90vw] overflow-hidden rounded-lg border border-[#E1DFDD] bg-white shadow-xl">
+          <p className="border-b border-[#EDEBE9] px-3 py-2 text-[11px] leading-snug text-[#605E5C]">
+            La IA dejó estos espacios para lo que solo tú sabes. Complétalos y borra el bloque.
+          </p>
+          <ul className="max-h-[300px] overflow-y-auto py-1">
+            {items.map((item, i) => (
+              <li key={`${item.sectionId}-${i}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onJump(i)
+                    setOpen(false)
+                  }}
+                  className="block w-full px-3 py-2 text-left hover:bg-[#F3F2F1]"
+                >
+                  <span className="block truncate text-[12px] font-semibold text-[#323130]">{item.label}</span>
+                  <span className="line-clamp-2 block text-[11px] text-[#605E5C]">{item.instruction}</span>
+                  <span className="mt-0.5 block truncate text-[10px] text-[#A19F9D]">{item.sectionTitle}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
 }
 
 type MenuPosition = {
@@ -154,6 +223,8 @@ export function EditorStatusBar({
   onZoomStep,
   onToggleFit,
   compact = false,
+  authorInputs = [],
+  onJumpToAuthorInput,
 }: EditorStatusBarProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -223,6 +294,14 @@ export function EditorStatusBar({
           <Hash className="h-3 w-3 opacity-50" aria-hidden />
           {wordsFormatted} palabras
         </span>
+        {authorInputs.length > 0 && onJumpToAuthorInput && (
+          <>
+            <span className="text-[#CBD5E1]" aria-hidden>
+              ·
+            </span>
+            <AuthorInputsMenu items={authorInputs} onJump={onJumpToAuthorInput} compact={compact} />
+          </>
+        )}
         {!compact && (
           <>
             <span className="hidden text-[#CBD5E1] sm:inline" aria-hidden>
