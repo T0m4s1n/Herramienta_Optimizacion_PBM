@@ -134,9 +134,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const payload = {
         email: data.email,
         name: data.name,
-        phone: data.phone ?? null,
-        organization: data.organization ?? null,
-        avatarUrl: data.avatarUrl ?? null,
+        // Empty string (not null) so the backend actually clears the field: it ignores nulls.
+        phone: data.phone ?? '',
+        organization: data.organization ?? '',
+        avatarUrl: data.avatarUrl ?? '',
       }
       const res = await pbmFetch<{ user: User }>('/api/account/profile', {
         method: 'PATCH',

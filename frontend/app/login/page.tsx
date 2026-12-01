@@ -37,6 +37,8 @@ const loginSchema = z.object({
 
 type LoginValues = z.infer<typeof loginSchema>
 
+const RECAPTCHA_SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY ?? ''
+
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
@@ -88,7 +90,7 @@ export default function LoginPage() {
 
   const onSubmit = async (data: LoginValues) => {
     clearErrors('root')
-    if (!captchaToken) {
+    if (RECAPTCHA_SITE_KEY && !captchaToken) {
       setError('root', { message: 'Completa el captcha antes de continuar.' })
       return
     }
@@ -354,20 +356,22 @@ export default function LoginPage() {
               {errors.password && <p className="text-[10px] text-red-500 font-medium">{errors.password.message}</p>}
             </div>
 
-            <div className="flex justify-start">
-              <ReCAPTCHA
-                ref={recaptchaRef}
-                sitekey={process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY ?? ''}
-                onChange={(token) => setCaptchaToken(token)}
-                onExpired={() => setCaptchaToken(null)}
-                hl="es"
-              />
-            </div>
+            {RECAPTCHA_SITE_KEY && (
+              <div className="flex justify-start">
+                <ReCAPTCHA
+                  ref={recaptchaRef}
+                  sitekey={RECAPTCHA_SITE_KEY}
+                  onChange={(token) => setCaptchaToken(token)}
+                  onExpired={() => setCaptchaToken(null)}
+                  hl="es"
+                />
+              </div>
+            )}
 
             <div>
               <button
                 type="submit"
-                disabled={isLoading || !captchaToken}
+                disabled={isLoading || (!!RECAPTCHA_SITE_KEY && !captchaToken)}
                 className="inline-flex items-center justify-center rounded-xl bg-slate-100 px-8 py-2.5 text-sm font-bold text-slate-900 transition-all hover:bg-slate-200 disabled:opacity-50"
               >
                 {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Iniciar sesión'}

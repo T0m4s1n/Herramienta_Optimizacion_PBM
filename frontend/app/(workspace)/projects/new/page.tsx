@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useId, useMemo } from 'react'
+import { useState, useEffect, useId, useMemo, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
@@ -34,6 +34,10 @@ import {
   type UserDocumentTemplateDto,
 } from '@/lib/userTemplatesApi'
 import { setGenerationPreferences, type PlannedSectionPreference } from '@/lib/generationPreferences'
+import { clearDraft, readDraft, useDraftAutosave } from '@/lib/localDraft'
+
+const NEW_PROJECT_DRAFT_KEY = 'new-project'
+type NewProjectDraft = { name: string; template: string; sections: SectionDraft[] }
 
 const projectSchema = z.object({
   name: z.string().min(3, 'El nombre del proyecto debe tener al menos 3 caracteres'),
@@ -51,9 +55,9 @@ const NAME_SUGGESTIONS = [
 
 const NAME_CYCLE_MS = 3200
 const CREATING_HINTS = [
-  'Creando proyecto en backend...',
-  'Preparando estructura base...',
-  'Sincronizando datos iniciales...',
+  'Creando tu proyecto…',
+  'Preparando la estructura…',
+  'Casi listo…',
 ]
 
 const MIN_PARAGRAPHS = 1
@@ -80,6 +84,10 @@ export default function NewProjectPage() {
   const [searchFocused, setSearchFocused] = useState(false)
   const [templateSearch, setTemplateSearch] = useState('')
   const [allowedTemplates, setAllowedTemplates] = useState<ProjectTemplateId[] | null>(null)
+  const [draftRestored, setDraftRestored] = useState(false)
+  const [draftChecked, setDraftChecked] = useState(false)
+  /** Restored sections win over the template defaults until the user picks another template. */
+  const restoredSectionsRef = useRef<{ template: string; sections: SectionDraft[] } | null>(null)
   const nameFieldId = useId()
   const searchFieldId = useId()
   const router = useRouter()
@@ -116,6 +124,39 @@ export default function NewProjectPage() {
     }, 1200)
     return () => window.clearInterval(timer)
   }, [isCreating])
+
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      const draft = readDraft<NewProjectDraft>(NEW_PROJECT_DRAFT_KEY)
+      if (draft && (draft.name?.trim() || draft.sections?.length)) {
+        setValue('name', draft.name ?? '')
+        if (draft.template && isProjectTemplateRef(draft.template)) {
+          restoredSectionsRef.current = { template: draft.template, sections: draft.sections ?? [] }
+          setSelectedTemplate(draft.template)
+          setValue('template', draft.template, { shouldValidate: true })
+        }
+        if (draft.sections?.length) setSectionsDraft(draft.sections)
+        setDraftRestored(true)
+      }
+      setDraftChecked(true)
+    })
+  }, [setValue])
+
+  const draftValue = useMemo<NewProjectDraft>(
+    () => ({ name: nameValue, template: selectedTemplate, sections: sectionsDraft }),
+    [nameValue, selectedTemplate, sectionsDraft]
+  )
+  useDraftAutosave(NEW_PROJECT_DRAFT_KEY, draftValue, draftChecked && !isCreating, (d) => !d.name.trim())
+
+  const discardDraft = () => {
+    clearDraft(NEW_PROJECT_DRAFT_KEY)
+    restoredSectionsRef.current = null
+    setValue('name', '')
+    setSelectedTemplate('blank')
+    setValue('template', 'blank', { shouldValidate: true })
+    setSectionsDraft(sectionDraftsFromBuiltin('blank'))
+    setDraftRestored(false)
+  }
 
   const showNameGhost = !nameValue.trim() && !nameFocused
 
@@ -165,10 +206,12 @@ export default function NewProjectPage() {
       return
     }
     setGenerationPreferences(created.id, { plannedSections })
+    clearDraft(NEW_PROJECT_DRAFT_KEY)
     router.replace(`/projects/${created.id}/requirements`)
   }
 
   const handleTemplateSelect = (id: string) => {
+    restoredSectionsRef.current = null
     setSelectedTemplate(id)
     setValue('template', id, { shouldValidate: true })
     setSubmitError('')
@@ -226,6 +269,11 @@ export default function NewProjectPage() {
     const uuid = selectedTemplate.slice(5)
     const ut = userTemplates.find((u) => u.id === uuid)
     if (!ut) return
+    if (restoredSectionsRef.current?.template === selectedTemplate) {
+      setSectionsDraft(restoredSectionsRef.current.sections)
+      restoredSectionsRef.current = null
+      return
+    }
     setSectionsDraft(
       getPlannedSectionSeedsFromRows(ut.sections).map((row) =>
         newDraftSection(row.title, row.minParagraphs)
@@ -235,6 +283,11 @@ export default function NewProjectPage() {
 
   useEffect(() => {
     if (isUserTemplateRef(selectedTemplate)) return
+    if (restoredSectionsRef.current?.template === selectedTemplate) {
+      setSectionsDraft(restoredSectionsRef.current.sections)
+      restoredSectionsRef.current = null
+      return
+    }
     if (isProjectTemplateId(selectedTemplate)) {
       setSectionsDraft(sectionDraftsFromBuiltin(selectedTemplate))
     }
@@ -293,6 +346,21 @@ export default function NewProjectPage() {
 
       <main className="relative z-10 mx-auto max-w-[1200px] px-4 pb-12 pt-8 sm:px-8 sm:pt-10 lg:px-10">
         <FloatingWorkspacePageHeading backHref="/projects" title="Nuevo proyecto" />
+        {draftRestored && (
+          <div
+            role="status"
+            className="mb-6 flex items-center justify-between gap-3 rounded-lg border border-[#185ABD]/25 bg-[#F5F8FD] px-4 py-2.5 text-sm text-[#323130]"
+          >
+            <span>Recuperamos el borrador que dejaste sin terminar.</span>
+            <button
+              type="button"
+              onClick={discardDraft}
+              className="shrink-0 text-xs font-semibold text-[#185ABD] hover:underline"
+            >
+              Descartar y empezar de nuevo
+            </button>
+          </div>
+        )}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-10 sm:space-y-12">
           <section className="space-y-6">
             <div className="space-y-2">
@@ -530,12 +598,11 @@ export default function NewProjectPage() {
             <div className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#605E5C]">Estructura</p>
               <h2 className="text-xl font-semibold tracking-tight text-[#323130] sm:text-2xl">
-                Define secciones y mínimo por sección
+                Organiza las secciones del documento
               </h2>
               <p className="text-sm text-[#605E5C]">
-                Esto guía a la IA antes de generar el documento para que respete la profundidad esperada. Arrastra las
-                filas para cambiar el orden. Las filas vienen según la plantilla que elegiste arriba; puedes editarlas o
-                agregar más.
+                Este es el índice que la IA seguirá al redactar. Parte de la plantilla que elegiste: renombra, reordena,
+                agrega o quita secciones y ajusta cuánto debe extenderse cada una.
               </p>
             </div>
 
