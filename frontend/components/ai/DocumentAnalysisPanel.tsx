@@ -101,8 +101,8 @@ export function DocumentAnalysisPanel(props: Props) {
     localReadiness = null,
   } = props
 
-  const runBlocked =
-    !!analysisError || (typeof canRunAnalysis === 'boolean' ? !canRunAnalysis : !silentSaveAck)
+  // The error message invites a retry, so it must not block the run button.
+  const runBlocked = typeof canRunAnalysis === 'boolean' ? !canRunAnalysis : !silentSaveAck
 
 
   if (!open) return null

@@ -71,7 +71,8 @@ export function EditorChangeHistoryPanel({
           Historial y versiones
         </p>
         <p className="mt-0.5 text-[10px] text-[#94A3B8]">
-          {sortedSnaps.length} versiones · {sortedLog.length} actividad
+          {sortedSnaps.length} {sortedSnaps.length === 1 ? 'versión' : 'versiones'} · {sortedLog.length}{' '}
+          {sortedLog.length === 1 ? 'evento' : 'eventos'}
         </p>
         <div className="mt-2 flex gap-1 rounded-md bg-[#F1F5F9] p-0.5">
           <button

@@ -53,3 +53,24 @@ class AiOutputSanitizeTestCase(SimpleTestCase):
         out = clean_prepare_draft_markdown(raw)
         self.assertIn("## INTRODUCCION", out)
         self.assertIn("Texto introductorio", out)
+
+
+class AgentChatJsonReplyTest(SimpleTestCase):
+    """Document analysis goes through the chat agent and must keep its JSON arrays."""
+
+    PAYLOAD = (
+        '{"sections": [{"sectionId": "73b290c7-899f-48b4-b50b-e2eb3da1358f", "sectionTitle": "1. INTRODUCCIÓN", '
+        '"issues": [{"type": "grammar", "severity": "warning", "description": "Concordancia de número en la frase"}], '
+        '"score": 90}], "globalSummary": "Bien", "overallScore": 90}'
+    )
+
+    def test_json_reply_kept_intact(self):
+        self.assertEqual(sanitize_agent_chat_response(self.PAYLOAD), self.PAYLOAD)
+
+    def test_fenced_json_reply_unwrapped(self):
+        out = sanitize_agent_chat_response(f"```json\n{self.PAYLOAD}\n```")
+        self.assertEqual(out, self.PAYLOAD)
+
+    def test_sanitizing_twice_is_stable(self):
+        once = sanitize_agent_chat_response(self.PAYLOAD)
+        self.assertEqual(sanitize_agent_chat_response(once), self.PAYLOAD)

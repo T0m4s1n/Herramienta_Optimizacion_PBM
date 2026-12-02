@@ -6,6 +6,7 @@ Applies to: chat agent responses, section bodies (rewrite_section / prepare).
 
 from __future__ import annotations
 
+import json
 import re
 
 _THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -203,10 +204,27 @@ def sanitize_section_markdown(raw: str) -> str:
     return text.strip()
 
 
+def _json_payload(raw: str) -> str | None:
+    """The reply as-is when it is a JSON object/array (optionally fenced), else None."""
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw).strip(), flags=re.IGNORECASE).strip()
+    if not text or text[0] not in "{[":
+        return None
+    try:
+        json.loads(text)
+    except ValueError:
+        return None
+    return text
+
+
 def sanitize_agent_chat_response(raw: str) -> str:
     """User-visible message in the editor chat."""
     if not raw or not str(raw).strip():
         return ""
+    payload = _json_payload(raw)
+    if payload is not None:
+        # Structured replies (e.g. document analysis) must reach the client intact: the
+        # placeholder filter below deletes every long [...] block, i.e. JSON arrays.
+        return payload
     text = sanitize_section_markdown(raw)
     # Short paragraphs that only repeat «aplicar cambios».
     parts = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
