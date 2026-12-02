@@ -57,6 +57,7 @@ import {
   prepareEditorMediaForDisplay,
   preparePmJsonForSuperDoc,
   readSuperdocMedia,
+  sanitizePersistedMediaUrl,
   scheduleMediaHydration,
   seedMediaOnEditor,
   WORDY_MEDIA_KEY,
@@ -124,6 +125,23 @@ const paperSize: PaperSizeId = 'carta'
 const SIDE_PANEL_WIDTH_PX = 340
 
 /** Saves a Blob as a file. The object URL is revoked later: revoking right after click() can cancel the download. */
+/** Fallback when the editor has no getHTML: headings, emphasis, images and paragraphs. */
+function markdownToBasicHtml(md: string): string {
+  return md
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, '<img src="$2" alt="$1">')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\n\n+/g, '</p>\n<p>')
+    .replace(/^(?!<[hH])/, '<p>')
+    .replace(/(?<!>)$/, '</p>')
+}
+
 function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -994,26 +1012,33 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
   const handleExportHtml = useCallback(async () => {
     const inst = superRef.current?.getInstance()
-    const ed = inst?.activeEditor as { getMarkdown?: () => Promise<string> } | undefined
-    if (!ed?.getMarkdown) return
+    const ed = inst?.activeEditor as
+      | { getMarkdown?: () => Promise<string>; getHTML?: (opts?: { unflattenLists?: boolean }) => string }
+      | undefined
+    if (!ed?.getHTML && !ed?.getMarkdown) return
     try {
-      const md = await ed.getMarkdown()
       const title = name || 'Documento'
       const escaped = title.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c] ?? c)
-      // Basic markdown → HTML: headings, bold, italic, paragraphs
-      const body = md
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/^# (.+)$/gm, '<h1>$1</h1>')
-        .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-        .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*(.+?)\*/g, '<em>$1</em>')
-        .replace(/\n\n+/g, '</p>\n<p>')
-        .replace(/^(?!<[hH])/, '<p>')
-        .replace(/(?<!>)$/, '</p>')
-      const html = `<!DOCTYPE html>\n<html lang="es">\n<head>\n  <meta charset="utf-8">\n  <title>${escaped}</title>\n  <style>body{font-family:Georgia,serif;max-width:800px;margin:2rem auto;padding:0 1rem;line-height:1.7}h1,h2,h3{font-family:system-ui,sans-serif}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`
+      // The editor's own HTML keeps headings, tables and images; image nodes point to
+      // `word/media/...` keys, so resolve them to the API proxy URLs or they break outside the app.
+      const media = readSuperdocMedia(inst)
+      const resolveSrc = (src: string) => {
+        const key = mediaKeyFromSrc(src)
+        const url = (key && media[key]) || src
+        return sanitizePersistedMediaUrl(url) ?? url
+      }
+      let body = ''
+      try {
+        body = (ed.getHTML?.({ unflattenLists: true }) ?? '').replace(
+          /(<img\b[^>]*?\ssrc=")([^"]*)(")/gi,
+          (_m, pre: string, src: string, post: string) =>
+            `${pre}${resolveSrc(src.replace(/&amp;/g, '&')).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}${post}`
+        )
+      } catch {
+        body = ''
+      }
+      if (!body.trim() && ed.getMarkdown) body = markdownToBasicHtml(await ed.getMarkdown())
+      const html = `<!DOCTYPE html>\n<html lang="es">\n<head>\n  <meta charset="utf-8">\n  <title>${escaped}</title>\n  <style>body{font-family:Georgia,serif;max-width:800px;margin:2rem auto;padding:0 1rem;line-height:1.7}h1,h2,h3{font-family:system-ui,sans-serif}img{max-width:100%;height:auto}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`
       const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.html`
       const blob = new Blob([html], { type: 'text/html; charset=utf-8' })
       const url = URL.createObjectURL(blob)
