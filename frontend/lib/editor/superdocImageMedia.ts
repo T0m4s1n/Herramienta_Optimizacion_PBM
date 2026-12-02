@@ -13,6 +13,8 @@
 
 import type { Editor, SuperDoc } from 'superdoc'
 
+import { getPbmApiBaseUrl } from '@/lib/pbmApi'
+
 import {
   ASSET_RAW_PATH_RE,
   normalizeAssetProxyUrl,
@@ -65,11 +67,27 @@ export function sanitizePersistedMediaUrl(value: string): string | null {
   if (!trimmed) return null
 
   const corrupt = /^data:image\/[^;]+;base64,(https?:\/\/.+)$/i.exec(trimmed)
-  if (corrupt) return corrupt[1]
-
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed
+  const url = corrupt ? corrupt[1] : trimmed
+  if (url.startsWith('http://') || url.startsWith('https://')) return onCurrentApiBase(url)
 
   return null
+}
+
+/**
+ * Asset proxy URLs always live on the API: rebind them to the current base so ones saved with
+ * another host (e.g. 127.0.0.1 from a backend without PUBLIC_API_BASE_URL) still load.
+ */
+function onCurrentApiBase(url: string): string {
+  if (!ASSET_RAW_PATH_RE.test(url)) return url
+  try {
+    const parsed = new URL(url)
+    const base = new URL(getPbmApiBaseUrl())
+    if (parsed.origin === base.origin) return url
+    const prefix = base.pathname.replace(/\/+$/, '')
+    return `${base.origin}${prefix}${parsed.pathname}${parsed.search}`
+  } catch {
+    return url
+  }
 }
 
 /**
