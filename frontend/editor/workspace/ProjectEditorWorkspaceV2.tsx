@@ -379,7 +379,12 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const appendCitationMarkdownToSection = useCallback(
     async (sectionId: string, md: string) => {
       const snippet = `\n\n${md.trim()}\n\n`
-      const nextSections = sections.map((s) =>
+      // Start from the live editor: with images, autosave only stores the PM document and the
+      // section bodies in state go stale, so rebuilding from them dropped recent edits and
+      // brought back old text (e.g. intro paragraphs reappearing inside PORTADA).
+      const live = await exportLiveEditorSnapshot(superRef.current?.getInstance(), sections)
+      const base = live?.sections.length === sections.length ? live.sections : sections
+      const nextSections = base.map((s) =>
         s.id === sectionId ? { ...s, body: `${s.body ?? ''}${snippet}` } : s
       )
       setSections(nextSections)

@@ -176,7 +176,7 @@ export function EditorReferencesPanel({
           <div>
             <p className="text-sm font-bold">Recursos bibliográficos</p>
             <p className="text-[11px] leading-snug text-[#64748B]">
-              Guardá APA aquí · la IA del chat las ve al redactar y puede insertarlas cuando encajen en la propuesta.
+              Guarda tus citas aquí · la IA del chat las ve al redactar y puede insertarlas cuando encajen en la propuesta.
             </p>
           </div>
         </div>
@@ -221,7 +221,7 @@ export function EditorReferencesPanel({
           </p>
           <textarea
             className="min-h-[64px] w-full resize-y rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-[#185ABD]/35"
-            placeholder="Describí el tema — ej.: “métricas de usabilidad móvil 2020–2024”..."
+            placeholder="Describe el tema — ej.: “métricas de usabilidad móvil 2020–2024”..."
             value={discoveryQuery}
             onChange={(e) => setDiscoveryQuery(e.target.value)}
           />
