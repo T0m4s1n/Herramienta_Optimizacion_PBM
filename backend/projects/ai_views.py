@@ -116,7 +116,8 @@ def _requirements_status(req: ProjectRequirements | None) -> dict:
     if not (contexto or historias or documentos or ideas):
         missing.extend(["contexto", "historias", "documentos", "ideas"])
 
-    return {"hasRequirements": len(missing) == 0, "missingFields": missing}
+    # hasRecord: a brief still incomplete may already hold attachments (uploading creates the row).
+    return {"hasRequirements": len(missing) == 0, "missingFields": missing, "hasRecord": req is not None}
 
 
 def _serialize_job(job: PrepareJob) -> dict:
@@ -1083,8 +1084,8 @@ _INLINE_EDIT_ACTION_INSTRUCTIONS = {
         "meaning, and tone consistent with context. Do not change length substantially."
     ),
     "shorten": (
-        "Shorten by removing redundancy and filler. Keep key ideas and the "
-        "same language. Return roughly 60–80% of the original length."
+        "Shorten noticeably: cut redundancy, filler, examples and secondary details. "
+        "Keep the key ideas and the same language."
     ),
     "expand": (
         "Expand with more detail and precision. Add context, examples, or nuance "
@@ -1194,7 +1195,16 @@ def _build_inline_edit_user_prompt(
     target_lang = (context.get("targetLanguage") or "").strip()
     if action == "translate" and target_lang:
         return f"{instruction} (language: {target_lang})\n\n{selected_text}"
+    if action == "shorten":
+        return f"{instruction} {_shorten_length_target(selected_text)}\n\n{selected_text}"
     return f"{instruction}\n\n{selected_text}"
+
+
+def _shorten_length_target(selected_text: str) -> str:
+    """Explicit word cap (about half): with only «shorten» models trim a few words and stop."""
+    words = len(selected_text.split())
+    target = max(3, round(words * 0.5))
+    return f"The original has {words} words: reply with at most {target} words."
 
 
 class ProjectAIInlineEditView(APIView):
@@ -1390,7 +1400,10 @@ class ProjectAIDocumentSelectionView(APIView):
 
         action_instruction_map = {
             "improve": "Improve clarity and flow while keeping the original meaning.",
-            "shorten": "Shorten the text while keeping key ideas.",
+            "shorten": (
+                "Shorten the text noticeably while keeping the key ideas. "
+                + _shorten_length_target(selected_text)
+            ),
             "expand": "Expand the text with more detail and precision.",
             "proofread": "Fix spelling and grammar while keeping the style.",
             "translate": "Translate the text to the document target language.",

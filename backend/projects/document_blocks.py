@@ -90,6 +90,7 @@ def extract_section_style_data(item: dict[str, Any]) -> dict[str, Any]:
 def blocks_to_markdown(blocks: list[Any]) -> str:
     """Serialize `set_document_sections` tool blocks to readable markdown."""
     from .ai_output_sanitize import sanitize_section_markdown
+    from .prepare_tools import looks_like_mermaid
 
     if not isinstance(blocks, list) or not blocks:
         return ""
@@ -143,8 +144,14 @@ def blocks_to_markdown(blocks: list[Any]) -> str:
 
         if kind in ("image", "diagram"):
             url = str(block.get("url") or "").strip()
-            alt = str(block.get("alt") or block.get("text") or "image").strip()
             caption = str(block.get("caption") or "").strip()
+            alt = str(block.get("alt") or "").strip()
+            if not alt or looks_like_mermaid(alt):
+                # `text` of a diagram block is often its Mermaid source: never use it as alt text.
+                text_alt = str(block.get("text") or "").strip()
+                alt = caption or ("" if looks_like_mermaid(text_alt) else text_alt) or (
+                    "Diagrama" if kind == "diagram" else "Imagen"
+                )
             if url:
                 img_md = f"![{alt}]({url})"
                 parts.append(f"{img_md}\n*{caption}*" if caption else img_md)

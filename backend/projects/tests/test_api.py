@@ -75,14 +75,14 @@ class ProjectsApiTestCase(TestCase):
 
         expected_titles = [
             "PORTADA",
-            "INTRODUCCION",
             "TABLA DE CONTENIDO",
-            "PLANTEAMIENTO DE PROBLEMA",
-            "JUSTIFICACION",
+            "INTRODUCCIÓN",
+            "PLANTEAMIENTO DEL PROBLEMA",
+            "JUSTIFICACIÓN",
             "OBJETIVOS",
-            "METODOLOGIA",
+            "METODOLOGÍA",
             "CONCLUSIONES",
-            "BIBLIOGRAFIA",
+            "BIBLIOGRAFÍA",
         ]
         actual_titles = [section["title"] for section in project["sections"]]
         self.assertEqual(actual_titles, expected_titles)
@@ -104,7 +104,7 @@ class ProjectsApiTestCase(TestCase):
             fetched = self.auth.get(f"/api/projects/{pid}").json()["project"]
             titles = [s["title"] for s in fetched["sections"]]
             self.assertEqual(titles[0], "PORTADA")
-            self.assertEqual(titles[-1], "BIBLIOGRAFIA")
+            self.assertEqual(titles[-1], "BIBLIOGRAFÍA")
 
     def test_patch_sections_preserves_client_order(self):
         """PATCH section array order is persisted and returned the same way."""

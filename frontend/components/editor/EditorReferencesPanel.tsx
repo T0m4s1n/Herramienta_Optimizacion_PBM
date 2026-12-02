@@ -21,6 +21,7 @@ import {
 } from '@/lib/ai/citationsDiscovery'
 import type { ProjectSavedCitation, ProjectSection } from '@/lib/projectTypes'
 import { isValidSavedCitationsList } from '@/lib/projectTypes'
+import { isBriefSection } from '@/lib/projectBrief'
 import { cn } from '@/lib/utils'
 import { useAIChatStreaming } from '@/hooks/ai/useAIChatStreaming'
 
@@ -61,13 +62,14 @@ export function EditorReferencesPanel({
   const [discoveryNotes, setDiscoveryNotes] = useState<ParsedDiscoveryCitation[]>([])
   const [discoveryErr, setDiscoveryErr] = useState<string | null>(null)
 
-  const targetSectionLabel = useMemo(() => {
-    const id = activeSectionId ?? sections[0]?.id
-    const s = sections.find((x) => x.id === id)
-    return s?.title ?? 'Apartado'
+  // Never target the hidden brief: fall back to the first section of the document.
+  const targetSectionId = useMemo(() => {
+    const active = sections.find((s) => s.id === activeSectionId)
+    if (active && !isBriefSection(active)) return active.id
+    return (sections.find((s) => !isBriefSection(s)) ?? sections[0])?.id ?? ''
   }, [activeSectionId, sections])
 
-  const targetSectionId = activeSectionId ?? sections[0]?.id ?? ''
+  const targetSectionLabel = sections.find((x) => x.id === targetSectionId)?.title ?? 'Apartado'
 
   const persist = async (next: ProjectSavedCitation[]) => {
     setBusyLocal(true)

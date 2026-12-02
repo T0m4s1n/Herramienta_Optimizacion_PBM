@@ -177,9 +177,9 @@ def _agent_system_prompt(project) -> str:
         "- When the user asks to apply format, change typography, rewrite sections, "
         "add citations, or other concrete actions, USE THE TOOLS. Tools prepare "
         "a PROPOSAL (projectPatch); the document does NOT change until the user clicks "
-        "«Apply changes» in chat.\n"
+        "«Aplicar al documento» in chat.\n"
         "- After running tools, reply in 1–3 sentences: what you proposed and that the user should click "
-        "«Apply changes». No internal step narration or summary tables.\n"
+        "«Aplicar al documento». No internal step narration or summary tables.\n"
         "- FORBIDDEN in your visible message: process phrases like «Ahora preparo», «Listo», "
         "«He identificado», tool narration, approval prompts, «Suggested title», «Contenido:», "
         "«Aspecto | Detalle» lists.\n"
@@ -426,7 +426,7 @@ def run_agent_chat_stream(project, message, request=None):
     if applied_actions and (not full_response or looks_like_process_narration(full_response)):
         labels = "; ".join(a["label"] for a in applied_actions[:4])
         full_response = (
-            f"Proposal ready ({labels}). Review the changes and click «Apply changes» to apply them to the document."
+            f"Propuesta lista ({labels}). Revisa los cambios y pulsa «Aplicar al documento» para llevarlos al documento."
         )
 
     AIMessage.objects.filter(id=message.id).update(

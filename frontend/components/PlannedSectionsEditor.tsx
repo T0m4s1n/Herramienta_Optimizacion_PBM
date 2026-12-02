@@ -33,6 +33,20 @@ const COMMON_SECTIONS = [
   'Anexos',
 ]
 
+function sectionTitleKey(title: string): string {
+  return title.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
+}
+
+function isBibliographyKey(key: string): boolean {
+  return key.includes('bibliograf') || key === 'referencias' || key === 'references'
+}
+
+/** Bibliography and annexes close the document. */
+function isBackMatterTitle(title: string): boolean {
+  const key = sectionTitleKey(title)
+  return isBibliographyKey(key) || key.startsWith('anexo')
+}
+
 function clampParagraphs(value: number): number {
   const parsed = Number.isFinite(value) ? value : 3
   return Math.max(MIN_PARAGRAPHS, Math.min(MAX_PARAGRAPHS, Math.floor(parsed)))
@@ -233,7 +247,8 @@ function OutlineRow({
     >
       <div
         className={cn(
-          'relative flex flex-col gap-3 rounded-lg border bg-white py-3 pl-2 pr-3 transition-colors sm:flex-row sm:items-center',
+          // Wraps the meter and actions to a second line when the title would get narrower than ~15rem (laptops).
+          'relative flex flex-col gap-3 rounded-lg border bg-white py-3 pl-2 pr-3 transition-colors sm:flex-row sm:flex-wrap sm:items-center sm:gap-y-1',
           active ? 'border-[#185ABD]/35 bg-[#F5F8FD]' : 'border-transparent hover:border-[#E1DFDD]'
         )}
       >
@@ -246,7 +261,7 @@ function OutlineRow({
           )}
         />
 
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:basis-[15rem]">
           <button
             type="button"
             className="flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-[#A19F9D] opacity-60 transition hover:bg-[#F3F2F1] hover:text-[#323130] group-hover:opacity-100 active:cursor-grabbing"
@@ -282,7 +297,7 @@ function OutlineRow({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pl-8 sm:justify-end sm:pl-0">
+        <div className="flex items-center justify-between gap-2 pl-8 sm:ml-auto sm:justify-end sm:pl-0">
           <ParagraphMeter value={row.minParagraphs} onChange={(n) => onParagraphsChange(row.id, n)} />
 
           <div className="flex items-center opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
@@ -517,13 +532,25 @@ export function PlannedSectionsEditor({ sections, onChange, className }: Planned
   }
 
   const addSection = (title = '') => {
-    const row = newDraftSection(title, 3)
-    onChange([...sections, row])
+    // Follow the template's casing (thesis titles are all caps).
+    const titled = sections.filter((s) => /\p{L}/u.test(s.title))
+    const allCaps = titled.length > 0 && titled.every((s) => s.title === s.title.toLocaleUpperCase('es'))
+    const row = newDraftSection(allCaps ? title.toLocaleUpperCase('es') : title, 3)
+    // New body sections go before the trailing bibliography/annexes, not after them.
+    let at = sections.length
+    if (!isBackMatterTitle(title)) {
+      while (at > 0 && isBackMatterTitle(sections[at - 1].title)) at -= 1
+    }
+    const next = [...sections]
+    next.splice(at, 0, row)
+    onChange(next)
     pendingFocus.current = { id: row.id, select: !title }
   }
 
-  const present = new Set(sections.map((s) => s.title.trim().toLowerCase()))
-  const suggestions = COMMON_SECTIONS.filter((s) => !present.has(s.toLowerCase())).slice(0, 6)
+  // Compare without accents/case so «INTRODUCCIÓN» hides the «Introducción» suggestion.
+  const present = new Set(sections.map((s) => sectionTitleKey(s.title)))
+  if ([...present].some(isBibliographyKey)) present.add(sectionTitleKey('Referencias'))
+  const suggestions = COMMON_SECTIONS.filter((s) => !present.has(sectionTitleKey(s))).slice(0, 6)
 
   const totalParagraphs = sections.reduce((acc, s) => acc + s.minParagraphs, 0)
   const totalWords = totalParagraphs * WORDS_PER_PARAGRAPH
@@ -594,7 +621,7 @@ export function PlannedSectionsEditor({ sections, onChange, className }: Planned
           className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[#C8C6C4] py-2.5 text-sm font-semibold text-[#605E5C] transition hover:border-[#185ABD] hover:bg-[#F5F8FD] hover:text-[#185ABD]"
         >
           <Plus className="h-4 w-4" />
-          Agregar sección al final
+          Agregar sección
         </button>
 
         {suggestions.length > 0 && (

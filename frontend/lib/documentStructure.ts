@@ -13,16 +13,17 @@ export const TEMPLATE_SECTION_TITLES: Record<ProjectTemplateId, string[]> = {
  report: ['Resumen', 'Introducción', 'Análisis', 'Conclusiones'],
  proposal: ['Problema', 'Propuesta de valor', 'Alcance y entregables', 'Inversión'],
  wiki: ['Índice', 'Artículo principal'],
+ // Keep in sync with backend/projects/templates.py. The table of contents goes right after the cover.
  thesis: [
   'PORTADA',
-  'INTRODUCCION',
   'TABLA DE CONTENIDO',
-  'PLANTEAMIENTO DE PROBLEMA',
-  'JUSTIFICACION',
+  'INTRODUCCIÓN',
+  'PLANTEAMIENTO DEL PROBLEMA',
+  'JUSTIFICACIÓN',
   'OBJETIVOS',
-  'METODOLOGIA',
+  'METODOLOGÍA',
   'CONCLUSIONES',
-  'BIBLIOGRAFIA',
+  'BIBLIOGRAFÍA',
  ],
  /** Temporary demo — brief minutes */
  memo: ['Asistentes', 'Orden del día', 'Acuerdos', 'Próximos pasos'],

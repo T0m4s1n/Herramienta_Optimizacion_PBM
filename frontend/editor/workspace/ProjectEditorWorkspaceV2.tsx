@@ -421,9 +421,11 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       })
 
       setEditorDocumentPm(effectivePm)
-      selectedIdRef.current = p.sections[0]?.id ?? null
-      activeSectionIdRef.current = p.sections[0]?.id ?? null
-      setActiveSectionIdFromDom(p.sections[0]?.id ?? '')
+      // The brief is hidden context, never the section the user is working on.
+      const firstDocSectionId = (p.sections.find((s) => !isBriefSection(s)) ?? p.sections[0])?.id ?? null
+      selectedIdRef.current = firstDocSectionId
+      activeSectionIdRef.current = firstDocSectionId
+      setActiveSectionIdFromDom(firstDocSectionId ?? '')
       allowAutosaveRef.current = false
       bootstrapFingerprintRef.current = p.sections.map((s) => `${s.id}:${(s.body ?? '').length}`).join('|')
 

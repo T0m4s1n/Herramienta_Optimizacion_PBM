@@ -167,6 +167,33 @@ def sanitize_mermaid(source: str) -> str:
     return out.strip()
 
 
+_MERMAID_KEYWORD = re.compile(
+    r"^\s*(?:graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|gantt|mindmap|pie|gitGraph)\b",
+    re.IGNORECASE,
+)
+_MERMAID_LABEL = re.compile(r"[\[({]+(?:\"([^\"\n]{2,60})\"|([^\])}\"\n|]{2,60}))[\])}]+")
+
+
+def looks_like_mermaid(text: str) -> bool:
+    """True when the text is Mermaid source (it starts with a diagram keyword such as «flowchart TD»)."""
+    return bool(_MERMAID_KEYWORD.match(text or ""))
+
+
+def diagram_caption_from_source(source: str) -> str:
+    """
+    Readable caption for a diagram that came without one: its first node labels
+    («Diagrama: Inicio, Registro, Validación»), never the Mermaid header («flowchart TD»).
+    """
+    labels: list[str] = []
+    for m in _MERMAID_LABEL.finditer(source or ""):
+        label = (m.group(1) or m.group(2) or "").strip().strip("'").strip()
+        if label and label not in labels:
+            labels.append(label)
+        if len(labels) == 3:
+            break
+    return f"Diagrama: {', '.join(labels)}"[:100] if labels else "Diagrama"
+
+
 def _render_kroki(source: str) -> bytes:
     req = Request(
         f"{_KROKI_URL}/mermaid/svg",
@@ -205,7 +232,7 @@ def create_diagram(project: Project, mermaid_source: str, caption: str, request=
         return {"error": "Kroki returned a non-SVG response"}
 
     filename = f"diagram_{uuid.uuid4().hex[:8]}.svg"
-    alt_text = (caption or "Diagram").strip()[:300]
+    alt_text = ((caption or "").strip() or diagram_caption_from_source(mermaid_source))[:300]
 
     asset = ProjectAsset(
         project=project,

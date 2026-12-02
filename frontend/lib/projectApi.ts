@@ -33,6 +33,8 @@ export type RequirementsAutofillPayload = {
 export type RequirementsStatus = {
   hasRequirements: boolean
   missingFields: string[]
+  /** A requirements row exists (an incomplete brief can already hold attachments). */
+  hasRecord?: boolean
 }
 
 export type PrepareJob = {
@@ -135,7 +137,8 @@ export async function getProjectRequirements(projectId: string): Promise<Project
     const status = await pbmFetch<RequirementsStatus>(
       `/api/projects/${encodeURIComponent(projectId)}/requirements/status`
     )
-    if (!status.hasRequirements) return null
+    // Older backends don't send hasRecord: keep the previous behaviour for them.
+    if (!status.hasRequirements && status.hasRecord !== true) return null
   } catch {
     // If this pre-check fails, continue with the traditional GET as fallback.
   }

@@ -5,17 +5,17 @@ export const SELECTION_QUICK_ACTIONS_UI: Array<{
   label: string
   title: string
 }> = [
-  { action: 'improve', label: 'Improve', title: 'Improve clarity and style' },
-  { action: 'shorten', label: 'Shorten', title: 'Summarize while keeping key ideas' },
-  { action: 'expand', label: 'Expand', title: 'Add detail and precision' },
-  { action: 'proofread', label: 'Proofread', title: 'Spelling and grammar' },
-  { action: 'translate', label: 'Translate', title: 'Translate to English (unless you specify another language)' },
+  { action: 'improve', label: 'Mejorar', title: 'Mejorar claridad y estilo' },
+  { action: 'shorten', label: 'Acortar', title: 'Resumir conservando las ideas clave' },
+  { action: 'expand', label: 'Ampliar', title: 'Agregar detalle y precisión' },
+  { action: 'proofread', label: 'Corregir', title: 'Ortografía y gramática' },
+  { action: 'translate', label: 'Traducir', title: 'Traducir al inglés (salvo que indiques otro idioma)' },
 ]
 
 export const SELECTION_ACTION_HISTORY_LABEL: Record<DocumentSelectionQuickAction, string> = {
-  improve: 'Improved selected text (AI)',
-  shorten: 'Shortened selected text (AI)',
-  expand: 'Expanded selected text (AI)',
-  proofread: 'Proofread selected text (AI)',
-  translate: 'Translated selected text (AI)',
+  improve: 'Mejoraste el texto seleccionado (IA)',
+  shorten: 'Acortaste el texto seleccionado (IA)',
+  expand: 'Ampliaste el texto seleccionado (IA)',
+  proofread: 'Corregiste el texto seleccionado (IA)',
+  translate: 'Tradujiste el texto seleccionado (IA)',
 }

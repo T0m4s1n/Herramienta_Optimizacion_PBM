@@ -731,7 +731,7 @@ def _sanitize_mermaid_in_body(body: str, project) -> str:
     On any failure the block is removed (empty string) — never leave raw code.
     """
     import re as _sre
-    from .prepare_tools import create_diagram
+    from .prepare_tools import create_diagram, diagram_caption_from_source
 
     _KW = (
         r'(?:graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?'
@@ -751,7 +751,8 @@ def _sanitize_mermaid_in_body(body: str, project) -> str:
         src = src.strip()
         if not src:
             return ""
-        caption = src.split("\n")[0].strip()[:100] or "Diagram"
+        # Not the first line: that is the Mermaid header («flowchart TD»), meaningless as alt text.
+        caption = diagram_caption_from_source(src)
         try:
             result = create_diagram(project=project, mermaid_source=src, caption=caption)
             url = result.get("url", "")

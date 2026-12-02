@@ -12,6 +12,7 @@ import type { SuperDoc } from 'superdoc'
 
 import type { EditorSearchMatch, EditorSearchOptions } from '@/lib/editor/editorSearchTypes'
 import type { ProjectSection } from '@/lib/projectTypes'
+import { isBriefSection } from '@/lib/projectBrief'
 
 // ---------------------------------------------------------------------------
 // Persistence helpers
@@ -65,6 +66,7 @@ type TipTapEditor = {
   commands: Record<string, (...args: unknown[]) => unknown>
   storage?: Record<string, unknown>
   state?: {
+    selection?: { from: number }
     doc: {
       descendants: (fn: (node: PmNode, pos: number) => boolean | void) => void
     }
@@ -156,8 +158,9 @@ function buildSectionBoundaries(
   const norm = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase()
   const byTitle = new Map(sections.map((s) => [norm(s.title), s.id]))
 
+  // Text before the first title (cover) belongs to the first real section, never to the hidden brief.
   const boundaries: Array<{ boundary: number; sectionId: string }> = [
-    { boundary: 0, sectionId: sectionIds[0]! },
+    { boundary: 0, sectionId: sections.find((s) => !isBriefSection(s))?.id ?? sectionIds[0]! },
   ]
 
   let sectionIndex = 0
@@ -193,6 +196,17 @@ function sectionIdForPosition(
     else break
   }
   return result
+}
+
+/** Section that contains the editor's cursor (null when the editor isn't ready). */
+export function sectionIdAtCursor(
+  inst: InstanceType<typeof SuperDoc> | null,
+  sections: ProjectSection[]
+): string | null {
+  const editor = getEditor(inst)
+  const from = editor?.state?.selection?.from
+  if (typeof from !== 'number') return null
+  return sectionIdForPosition(from, buildSectionBoundaries(editor, sections))
 }
 
 // ---------------------------------------------------------------------------

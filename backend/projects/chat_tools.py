@@ -99,7 +99,7 @@ CHAT_TOOLS: list[dict] = [
                         "type": "string",
                         "description": (
                             "Final section body only in Markdown (no «Suggested title», "
-                            "no «Contenido:», no process narration or «Apply changes» prompts). "
+                            "no «Contenido:», no process narration or «Aplicar al documento» prompts). "
                             "Images: ![alt](url) with the URL from find_web_image or create_diagram."
                         ),
                     },
@@ -299,11 +299,11 @@ def dispatch_chat_tool(project: Project, fn_name: str, fn_args: dict) -> tuple[s
     }
     handler = handlers.get(fn_name)
     if handler is None:
-        return f"Tool '{fn_name}' not recognized.", "Unknown tool", {}
+        return f"Tool '{fn_name}' not recognized.", "Herramienta no reconocida", {}
     try:
         return handler(project, fn_args)
     except Exception as exc:
-        return f"Error running '{fn_name}': {exc}", f"Error in {fn_name}", {}
+        return f"Error running '{fn_name}': {exc}", f"Error en {fn_name}", {}
 
 
 # ──────────────────────────────────────────────────────────────
@@ -314,11 +314,11 @@ def _apply_document_format(project: Project, args: dict) -> tuple[str, str, dict
     format_id = (args.get("format_id") or "").strip()
     if format_id not in FORMATS:
         valid = ", ".join(FORMATS.keys())
-        return f"Format '{format_id}' is invalid. Options: {valid}.", "Invalid format", {}
+        return f"Format '{format_id}' is invalid. Options: {valid}.", "Formato no válido", {}
     label = FORMATS[format_id].get("label", format_id)
     return (
         f"Proposal: academic format {label}. The user must approve in chat.",
-        f"Format {label} (pending)",
+        f"Formato {label} (pendiente)",
         {"documentFormat": format_id},
     )
 
@@ -340,15 +340,15 @@ def _apply_style_profile(project: Project, args: dict) -> tuple[str, str, dict]:
     line_spacing = args.get("line_spacing")
     if line_spacing is not None:
         overrides.setdefault("body", {})["lineSpacing"] = float(line_spacing)
-        parts.append(f"line spacing ×{line_spacing}")
+        parts.append(f"interlineado ×{line_spacing}")
 
     margin_cm = args.get("margin_cm")
     if margin_cm is not None:
         overrides["page"] = {"marginCm": float(margin_cm)}
-        parts.append(f"margins {margin_cm}cm")
+        parts.append(f"márgenes {margin_cm} cm")
 
     if not overrides:
-        return "No style parameters were specified.", "No style changes", {}
+        return "No style parameters were specified.", "Sin cambios de estilo", {}
 
     current: dict = dict(project.document_format_overrides or {})
     for key, val in overrides.items():
@@ -360,7 +360,7 @@ def _apply_style_profile(project: Project, args: dict) -> tuple[str, str, dict]:
     summary = ", ".join(parts)
     return (
         f"Style proposal: {summary}. Pending user approval.",
-        f"Typography: {summary} (pending)",
+        f"Tipografía: {summary} (pendiente)",
         {"documentFormatOverrides": current},
     )
 
@@ -426,7 +426,7 @@ def _find_web_image(project: Project, args: dict) -> tuple[str, str, dict]:
     query = (args.get("query") or "").strip()
     alt = (args.get("alt") or "image").strip()
     if not query:
-        return "Image search requires a query.", "No changes", {}
+        return "Image search requires a query.", "Sin cambios", {}
 
     result = find_web_image(project=project, query=query, alt=alt)
     if result.get("error"):
@@ -434,13 +434,13 @@ def _find_web_image(project: Project, args: dict) -> tuple[str, str, dict]:
 
     url = str(result.get("url") or "").strip()
     if not url:
-        return "No asset URL returned.", "Image error", {}
+        return "No asset URL returned.", "Error con la imagen", {}
 
     section = _resolve_section(project, args)
     if section is None:
         return (
             "Provide section_id (UUID) for the target section. Use get_document_outline.",
-            "Section not specified",
+            "Sección no indicada",
             {},
         )
 
@@ -452,7 +452,7 @@ def _find_web_image(project: Project, args: dict) -> tuple[str, str, dict]:
         caption=caption,
         asset_id=str(result.get("asset_id") or ""),
     )
-    label = f"Image in «{section.title}»"
+    label = f"Imagen en «{section.title}»"
     return (
         f"Image saved ({result.get('attribution', '')}). URL: {url}. Will insert into «{section.title}».",
         label,
@@ -461,24 +461,24 @@ def _find_web_image(project: Project, args: dict) -> tuple[str, str, dict]:
 
 
 def _create_diagram(project: Project, args: dict) -> tuple[str, str, dict]:
-    from .prepare_tools import create_diagram
+    from .prepare_tools import create_diagram, diagram_caption_from_source
 
     mermaid = (args.get("mermaid_source") or "").strip()
-    caption = (args.get("caption") or "Diagram").strip()
+    caption = (args.get("caption") or "").strip() or diagram_caption_from_source(mermaid)
     if not mermaid:
-        return "Mermaid code cannot be empty.", "No changes", {}
+        return "Mermaid code cannot be empty.", "Sin cambios", {}
 
     result = create_diagram(project=project, mermaid_source=mermaid, caption=caption)
     if result.get("error"):
-        return str(result["error"]), "Diagram not generated", {}
+        return str(result["error"]), "Diagrama no generado", {}
 
     url = str(result.get("url") or "").strip()
     if not url:
-        return "No diagram URL returned.", "Diagram error", {}
+        return "No diagram URL returned.", "Error con el diagrama", {}
 
     section = _resolve_section(project, args)
     if section is None:
-        return "Provide section_id for the target section.", "Section not specified", {}
+        return "Provide section_id for the target section.", "Sección no indicada", {}
 
     patch = _image_insert_payload(
         section,
@@ -489,7 +489,7 @@ def _create_diagram(project: Project, args: dict) -> tuple[str, str, dict]:
     )
     return (
         f"Diagram rendered. URL: {url}. Will insert into «{section.title}».",
-        f"Diagram in «{section.title}»",
+        f"Diagrama en «{section.title}»",
         patch,
     )
 
@@ -499,14 +499,14 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
 
     new_content = sanitize_section_markdown((args.get("new_content") or "").strip())
     if not new_content:
-        return "New content is empty.", "No changes", {}
+        return "New content is empty.", "Sin cambios", {}
 
     section = _resolve_section(project, args)
     if section is None:
         secs = list(ProjectSection.objects.filter(project=project).order_by("position", "id"))
         section = secs[0] if secs else None
     if section is None:
-        return "No sections found in the project.", "Section not found", {}
+        return "No sections found in the project.", "Sección no encontrada", {}
 
     # Adding content (e.g. a new sub-section) used to require re-sending the whole body, so the agent
     # often skipped the tool and just claimed «the proposal is ready».
@@ -528,7 +528,7 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
 
     word_count = len(new_content.split())
     preview = new_content[:100] + ("…" if len(new_content) > 100 else "")
-    label = f"'{section.title}' rewritten ({word_count} words)"
+    label = f"«{section.title}» reescrita ({word_count} palabras)"
     out_patch: dict = {
         "rewrittenSection": {
             "id": str(section.id),
@@ -542,7 +542,7 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
         out_patch["imageInserts"] = image_inserts
     return (
         f"Proposal: rewrite «{section.title}» ({word_count} words). Pending approval.",
-        f"{label} (pending)",
+        f"{label} (pendiente)",
         out_patch,
     )
 
@@ -550,11 +550,13 @@ def _rewrite_section(project: Project, args: dict) -> tuple[str, str, dict]:
 def _add_citation(project: Project, args: dict) -> tuple[str, str, dict]:
     apa = (args.get("apa") or "").strip()
     if not apa:
-        return "APA citation cannot be empty.", "No changes", {}
+        return "APA citation cannot be empty.", "Sin cambios", {}
 
     citation: dict = {
         "id": str(_uuid.uuid4()),
         "apa": apa,
+        # Without it the library normalizes the row to "user" and labels it "Manual".
+        "source": "ai",
     }
     title = (args.get("title") or "").strip()
     if title:
@@ -572,7 +574,7 @@ def _add_citation(project: Project, args: dict) -> tuple[str, str, dict]:
     short = apa[:55] + ("…" if len(apa) > 55 else "")
     return (
         f"Proposal: add citation to library ({short}). Pending approval.",
-        f"Citation: {short} (pending)",
+        f"Cita: {short} (pendiente)",
         {"savedCitations": current},
     )
 
@@ -588,7 +590,7 @@ def _get_document_outline(project: Project, args: dict) -> tuple[str, str, dict]
         }
         for i, s in enumerate(sections)
     ]
-    return json.dumps({"sections": outline}, ensure_ascii=False), "Document structure", {}
+    return json.dumps({"sections": outline}, ensure_ascii=False), "Estructura del documento", {}
 
 
 def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
@@ -604,7 +606,7 @@ def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
         project.template, "RESUMEN"
     )
     if not layout_id:
-        return "This template has no configurable cover.", "No cover", {}
+        return "This template has no configurable cover.", "Sin portada", {}
 
     normalized_args = dict(args)
     _FIELD_ALIASES = {
@@ -629,7 +631,7 @@ def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
     portada_body = render_cover_body(updated_cover)
 
     cover_section = cover_section_title_for_template(project.template) or "PORTADA"
-    label = "Cover (pending)"
+    label = "Portada (pendiente)"
     patch_sections = [
         {
             "id": str(s.id),
@@ -648,10 +650,10 @@ def _update_thesis_cover(project: Project, args: dict) -> tuple[str, str, dict]:
 def _set_project_name(project: Project, args: dict) -> tuple[str, str, dict]:
     name = (args.get("name") or "").strip()
     if not name:
-        return "Name cannot be empty.", "No changes", {}
+        return "Name cannot be empty.", "Sin cambios", {}
     return (
         f"Proposal: rename project to «{name}». Pending approval.",
-        f"Rename: '{name}' (pending)",
+        f"Renombrar: «{name}» (pendiente)",
         {"name": name},
     )
 

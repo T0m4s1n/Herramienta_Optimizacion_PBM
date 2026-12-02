@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import Link from 'next/link'
+import { EditorConfirmDialog } from '@/components/editor/EditorConfirmDialog'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   AlertCircle,
@@ -260,6 +260,7 @@ export default function RequisitosProyectoPage() {
   const [dragging, setDragging] = useState(false)
   const [extensiveMode, setExtensiveMode] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const [confirmLeave, setConfirmLeave] = useState(false)
   const [draftRestored, setDraftRestored] = useState(false)
 
   const [aiRunning, setAiRunning] = useState(false)
@@ -296,7 +297,8 @@ export default function RequisitosProyectoPage() {
         missingFields: [],
       }))
       let serverBrief: Brief = EMPTY_BRIEF
-      if (status.hasRequirements) {
+      // An incomplete brief still has a row once a file is uploaded: load it so attachments show up.
+      if (status.hasRequirements || ('hasRecord' in status && status.hasRecord)) {
         const r = await getProjectRequirements(projectId)
         if (r) {
           serverBrief = {
@@ -363,6 +365,8 @@ export default function RequisitosProyectoPage() {
   const completed = ALL_FIELDS.filter((f) => brief[f.key].trim()).length
   const essentialsDone = ESSENTIAL_FIELDS.every((f) => brief[f.key].trim())
   const uploading = files.some((f) => f.status === 'uploading')
+  const hasBriefContent =
+    !!description.trim() || Object.values(brief).some((v) => v.trim()) || files.length > 0
   const readyAttachments = files.filter((f) => f.status === 'ready' && f.attachment).map((f) => f.attachment!)
   const plannedSectionTitles = () =>
     getGenerationPreferences(projectId)
@@ -1033,11 +1037,12 @@ export default function RequisitosProyectoPage() {
                   )
                 })}
               </ul>
-              {!essentialsDone && (
-                <p className="mt-3 text-[11px] leading-snug text-[#8A8886]">
-                  Te recomendamos completar al menos objetivo, audiencia y tono.
-                </p>
-              )}
+              {/* Always rendered: removing the line shrank the sidebar and moved «Cancelar» under the cursor. */}
+              <p className="mt-3 text-[11px] leading-snug text-[#8A8886]">
+                {essentialsDone
+                  ? 'Ya tienes lo esencial. Los demás campos afinan el resultado.'
+                  : 'Te recomendamos completar al menos objetivo, audiencia y tono.'}
+              </p>
             </section>
 
             <section className="rounded-xl border border-[#E1DFDD] bg-white p-5 shadow-sm">
@@ -1085,16 +1090,30 @@ export default function RequisitosProyectoPage() {
                 Continuar
                 <ArrowRight className="h-4 w-4" />
               </button>
-              <Link
-                href="/projects"
-                className="block text-center text-xs font-semibold text-[#605E5C] hover:text-[#323130] hover:underline"
+              <button
+                type="button"
+                onClick={() => (hasBriefContent ? setConfirmLeave(true) : router.push('/projects'))}
+                className="block w-full text-center text-xs font-semibold text-[#605E5C] hover:text-[#323130] hover:underline"
               >
                 Cancelar
-              </Link>
+              </button>
             </div>
           </aside>
         </form>
       </div>
+
+      <EditorConfirmDialog
+        open={confirmLeave}
+        title="¿Salir del brief?"
+        message="Lo que escribiste queda guardado como borrador en este dispositivo y podrás retomarlo desde el proyecto."
+        confirmLabel="Salir"
+        cancelLabel="Seguir editando"
+        onConfirm={() => {
+          setConfirmLeave(false)
+          router.push('/projects')
+        }}
+        onCancel={() => setConfirmLeave(false)}
+      />
 
       <AnimatePresence>
         {preview && (
