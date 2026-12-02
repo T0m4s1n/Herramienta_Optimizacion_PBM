@@ -126,7 +126,9 @@ class ProjectRequirements(models.Model):
     ideas = models.TextField(blank=True)
     objetivo = models.TextField(blank=True)
     audiencia = models.TextField(blank=True)
-    tono = models.CharField(max_length=40, blank=True)
+    # TextField like the rest of the brief: chips are joined («Formal, Académico, Técnico») and the AI
+    # fills a free-text tone; on PostgreSQL a varchar(40) overflow made PUT /requirements return 500.
+    tono = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
 

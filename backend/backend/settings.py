@@ -62,7 +62,12 @@ ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost
 USE_X_FORWARDED_HOST = True
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-_default_cors = "http://localhost:3000,https://herramientaoptimizacionpbm-production.up.railway.app"
+_default_cors = (
+    "http://localhost:3000,"
+    "https://wordy.lat,"
+    "https://www.wordy.lat,"
+    "https://herramientaoptimizacionpbm-production.up.railway.app"
+)
 CORS_ALLOWED_ORIGINS = [o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", _default_cors).split(",") if o.strip()]
 GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
 GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
