@@ -307,7 +307,11 @@ export default function NewProjectPage() {
   useEffect(() => {
     const applyHash = () => {
       const h = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
-      if (h && isProjectTemplateId(h) && (!allowedTemplates || allowedTemplates.includes(h))) {
+      const builtin = isProjectTemplateId(h) && (!allowedTemplates || allowedTemplates.includes(h))
+      // Saved templates are linked as `#user:<uuid>` from Inicio: without this the page kept
+      // «Documento en blanco» selected and the project was created with the wrong structure.
+      const saved = isUserTemplateRef(h) && userTemplates.some((u) => userTemplateToRef(u) === h)
+      if (h && (builtin || saved)) {
         setSelectedTemplate(h)
         setValue('template', h, { shouldValidate: true })
       }
@@ -315,7 +319,7 @@ export default function NewProjectPage() {
     applyHash()
     window.addEventListener('hashchange', applyHash)
     return () => window.removeEventListener('hashchange', applyHash)
-  }, [allowedTemplates, setValue])
+  }, [allowedTemplates, userTemplates, setValue])
 
   if (isCreating) {
     return (
