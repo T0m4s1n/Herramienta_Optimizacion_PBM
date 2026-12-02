@@ -56,7 +56,7 @@ export function useProjectDocumentAnalysis({
       return
     }
     if (analysisScope === 'active-section' && !activeSectionId) {
-      setAnalysisError('Elegí una sección activa desde el índice o el documento antes de usar “solo sección”.')
+      setAnalysisError('Elige una sección activa desde el índice o el documento antes de usar “solo sección”.')
       return
     }
 
@@ -99,7 +99,7 @@ export function useProjectDocumentAnalysis({
       setAnalysisProgress(100)
       if (!parsed || parsed.sections.length === 0) {
         setAnalysisError(
-          'La respuesta no se reconoció como JSON de análisis. Probá otro modo o ejecutá de nuevo.'
+          'La respuesta no se reconoció como JSON de análisis. Prueba otro modo o ejecútalo de nuevo.'
         )
         setMode('awaiting-confirmation')
         return

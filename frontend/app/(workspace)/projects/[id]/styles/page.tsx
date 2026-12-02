@@ -141,10 +141,12 @@ export default function EstilosProyectoPage() {
       )
       if (changed.length > 0) {
         changed.forEach((k) => editedFieldsRef.current.add(k))
+        // The rendered text from an earlier AI suggestion no longer matches the fields: rebuild from them.
+        if (coverLayout?.mode !== 'freeform') setBodyMarkdown('')
       }
       setCoverFields(next)
     },
-    [coverFields]
+    [coverFields, coverLayout]
   )
 
   const handleSuggestAi = useCallback(async () => {
@@ -207,9 +209,9 @@ export default function EstilosProyectoPage() {
         layoutId,
         confidence: { ...(coverConfidence ?? {}) },
       }
-      if (coverLayout.mode === 'freeform' || bodyMarkdown.trim()) {
-        coverRecord.bodyMarkdown = bodyMarkdown.trim()
-      }
+      // Structured covers are built from their fields; an empty text tells the server to do the same
+      // (a stale AI text here used to hide every field typed after «Completar con IA»).
+      coverRecord.bodyMarkdown = coverLayout.mode === 'freeform' ? bodyMarkdown.trim() : ''
 
       const coverMarkdown = buildCoverMarkdownFromRecord(coverRecord)
       const sectionTitle = getCoverSectionTitle(p.template) ?? 'PORTADA'

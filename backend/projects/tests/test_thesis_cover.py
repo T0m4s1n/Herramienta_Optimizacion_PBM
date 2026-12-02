@@ -176,6 +176,22 @@ class MergeThesisCoverFromRequestTest(TestCase):
         self.assertEqual(result["title"], "TESIS ORIGINAL")
         self.assertEqual(result["author1"], "JUAN GARCÍA")
 
+    def test_empty_body_markdown_still_saves_fields(self):
+        """An empty text clears a stale AI cover and the typed fields are kept (styles step)."""
+        base = {**self._base_cover(), "bodyMarkdown": "TESIS ORIGINAL\n\nJUAN GARCÍA"}
+        incoming = {"bodyMarkdown": "", "advisor": "Asesor: Dr. X", "city": "BOGOTÁ"}
+        result = _merge_thesis_cover_from_request(base, incoming)
+        self.assertEqual(result["bodyMarkdown"], "")
+        self.assertEqual(result["advisor"], "Asesor: Dr. X")
+        self.assertEqual(result["fields"]["city"], "BOGOTÁ")
+        self.assertIn("Asesor: Dr. X", render_thesis_cover_body(result))
+
+    def test_custom_body_markdown_wins(self):
+        base = self._base_cover()
+        result = _merge_thesis_cover_from_request(base, {"bodyMarkdown": "PORTADA LIBRE", "city": "CALI"})
+        self.assertEqual(result["bodyMarkdown"], "PORTADA LIBRE")
+        self.assertEqual(result["city"], "PASTO")
+
 
 class ApplyThesisCoverToolCallTest(TestCase):
     """AI tool calls must respect confidence=1.0 (user-confirmed fields)."""

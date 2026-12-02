@@ -56,7 +56,7 @@ def _substitute_media_placeholders(text: str, project, request=None) -> str:
     """
     from concurrent.futures import ThreadPoolExecutor, wait as _futures_wait
 
-    from .prepare_tools import create_diagram, find_web_image
+    from .prepare_tools import create_diagram, diagram_caption_from_source, find_web_image
 
     # --- 1. Collect all unique work items from the text ---
     image_queries: list[str] = []
@@ -94,7 +94,7 @@ def _substitute_media_placeholders(text: str, project, request=None) -> str:
             image_cache[query] = {"error": "exception"}
 
     def _fetch_diagram(src: str) -> None:
-        caption = src.split("\n")[0].strip()[:100] or "Diagram"
+        caption = diagram_caption_from_source(src)
         try:
             diagram_cache[src] = create_diagram(
                 project=project, mermaid_source=src, caption=caption, request=request
@@ -128,7 +128,7 @@ def _substitute_media_placeholders(text: str, project, request=None) -> str:
         d = diagram_cache.get(src, {})
         if d.get("error") or not d.get("url"):
             return ""
-        caption = src.split("\n")[0].strip()[:100] or "Diagram"
+        caption = diagram_caption_from_source(src)
         return f"![{caption}]({d['url']})"
 
     def _replace_fenced(m: _re.Match) -> str:

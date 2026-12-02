@@ -39,6 +39,10 @@ export function normalizeAssetProxyUrl(
   if (corrupt) return sanitizePersistedMediaUrl(corrupt[1])
 
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    // Asset proxy URLs always live on the API: rebuild them on the current base so ones saved
+    // with another host (e.g. 127.0.0.1 from a server without PUBLIC_API_BASE_URL) still load.
+    const proxy = ASSET_RAW_PATH_RE.exec(trimmed)
+    if (proxy) return buildAbsoluteAssetRawUrl(proxy[1], proxy[2], apiBase)
     const clean = sanitizePersistedMediaUrl(trimmed)
     if (clean) return clean
     const ids = ASSET_RAW_PATH_RE.exec(trimmed)

@@ -35,6 +35,13 @@ type Props = {
   onOpenAiTab: () => void
 }
 
+const FRONT_MATTER_TITLE = /^(\d+\.\s*)?(PORTADA|TABLA DE CONTENIDO|INDICE)\b/
+const BIBLIOGRAPHY_TITLE = /^(\d+\.\s*)?(BIBLIOGRAF|REFERENCIAS|REFERENCES)/
+
+function titleKey(title: string): string {
+  return title.trim().normalize('NFD').replace(/\p{M}/gu, '').toUpperCase()
+}
+
 export function normalizeCitationsLoaded(raw: unknown): ProjectSavedCitation[] {
   if (!isValidSavedCitationsList(raw)) return []
   return raw.map((c) => ({
@@ -62,11 +69,15 @@ export function EditorReferencesPanel({
   const [discoveryNotes, setDiscoveryNotes] = useState<ParsedDiscoveryCitation[]>([])
   const [discoveryErr, setDiscoveryErr] = useState<string | null>(null)
 
-  // Never target the hidden brief: fall back to the first section of the document.
+  // A reference entry belongs in the bibliography. Without one, the active section — never the hidden
+  // brief, the cover or the table of contents (the editor opens on the cover).
   const targetSectionId = useMemo(() => {
-    const active = sections.find((s) => s.id === activeSectionId)
-    if (active && !isBriefSection(active)) return active.id
-    return (sections.find((s) => !isBriefSection(s)) ?? sections[0])?.id ?? ''
+    const usable = sections.filter((s) => !isBriefSection(s) && !FRONT_MATTER_TITLE.test(titleKey(s.title)))
+    const bibliography = usable.find((s) => BIBLIOGRAPHY_TITLE.test(titleKey(s.title)))
+    if (bibliography) return bibliography.id
+    const active = usable.find((s) => s.id === activeSectionId)
+    if (active) return active.id
+    return (usable[0] ?? sections.find((s) => !isBriefSection(s)) ?? sections[0])?.id ?? ''
   }, [activeSectionId, sections])
 
   const targetSectionLabel = sections.find((x) => x.id === targetSectionId)?.title ?? 'Apartado'
@@ -121,7 +132,7 @@ export function EditorReferencesPanel({
       )
       const parsed = parseCitationsDiscoveryResponse(res.response)
       if (!parsed.length) {
-        setDiscoveryErr('La IA devolvió un formato no reconocible. Probá reformular.')
+        setDiscoveryErr('La IA devolvió un formato no reconocible. Prueba a reformular la búsqueda.')
         return
       }
       setDiscoveryNotes(parsed)

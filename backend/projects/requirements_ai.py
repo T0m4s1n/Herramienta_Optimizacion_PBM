@@ -234,7 +234,9 @@ def parse_brief_json(raw: str, fields: list[str]) -> dict[str, str] | None:
     for f in fields:
         val = data.get(f)
         if isinstance(val, list):
-            val = "\n".join(f"- {str(x).strip()}" for x in val if str(x).strip())
+            # Models often prefix items with their own bullet («- idea»): strip it or the field shows «- - idea».
+            items = (re.sub(r"^(?:[-*•]\s+)+", "", str(x).strip()).strip() for x in val)
+            val = "\n".join(f"- {item}" for item in items if item)
         if isinstance(val, str) and val.strip():
             out[f] = val.strip()[:MAX_FIELD_CHARS]
     return out

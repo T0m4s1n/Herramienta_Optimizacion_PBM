@@ -12,6 +12,9 @@ import { deleteStoredAccount } from '@/lib/authAccounts'
 import { pbmFetch } from '@/lib/pbmApi'
 import { startOAuthLinkProvider } from '@/lib/oauthRedirect'
 
+// Same switch as login/register: Google/GitHub sign-in is disabled, so linking is hidden too.
+const SOCIAL_LOGIN_ENABLED = false
+
 type Prefs = {
   weeklyDigest: boolean
 }
@@ -136,7 +139,7 @@ export default function AjustesPage() {
                 Cuenta y preferencias
               </div>
               <p className="max-w-2xl text-sm leading-relaxed text-[#605E5C] sm:text-[15px]">
-                Tus preferencias se guardan en este dispositivo.
+                Tus preferencias se guardan en tu cuenta.
               </p>
             </div>
 
@@ -153,7 +156,7 @@ export default function AjustesPage() {
             <div>
               <p className="font-semibold text-[#323130]">Resumen semanal</p>
               <p className="mt-0.5 text-xs text-[#605E5C]">
-                Simulación local: solo guarda la preferencia en el navegador.
+                Guardamos tu preferencia; el envío por correo aún no está disponible.
               </p>
             </div>
             <input
@@ -166,7 +169,7 @@ export default function AjustesPage() {
           </label>
         </section>
 
-            <section className={cardClass}>
+            {SOCIAL_LOGIN_ENABLED && (<section className={cardClass}>
           <h2 className={cn(sectionTitleClass, 'mb-3')}>
             <Shield className="h-4 w-4 text-primary" strokeWidth={1.75} />
             Redes sociales vinculadas
@@ -273,7 +276,7 @@ export default function AjustesPage() {
               </div>
             </div>
           </div>
-        </section>
+        </section>)}
 
             <section className={cardClass}>
           <h2 className={cn(sectionTitleClass, 'mb-3')}>

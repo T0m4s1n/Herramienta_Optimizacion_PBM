@@ -380,7 +380,7 @@ export function DocumentAnalysisPanel(props: Props) {
               {!hasAnyIssueTab ? (
                 <p className="rounded-xl border border-[#EEF2F7] bg-[#F8FAFC] px-3 py-4 text-[11px] leading-relaxed text-[#64748B]">
                   En esta vista no hay hallazgos con la categoría <strong>{resultTabs.find((t) => t.id === resultTab)?.label ?? resultTab}</strong>.
-                  Probá otra pestaña o un tipo de revisión diferente antes de ejecutar de nuevo.
+                  Prueba otra pestaña o un tipo de revisión diferente antes de ejecutar de nuevo.
                 </p>
               ) : (
                 <ul className="space-y-3">

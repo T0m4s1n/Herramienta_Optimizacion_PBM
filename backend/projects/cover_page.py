@@ -349,8 +349,12 @@ def merge_cover_from_request(current: dict, incoming: dict) -> dict | None:
 
     if "bodyMarkdown" in incoming:
         md = incoming.get("bodyMarkdown")
-        updated["bodyMarkdown"] = md.strip() if isinstance(md, str) else ""
-        return updated
+        md = md.strip() if isinstance(md, str) else ""
+        updated["bodyMarkdown"] = md
+        if md:
+            return updated
+        # Empty text: the cover is rendered from its fields again, so they must be saved too
+        # (returning here dropped every field the user typed in the styles step).
 
     incoming_conf = incoming.get("confidence") or {}
     current_conf = updated.get("confidence") if isinstance(updated.get("confidence"), dict) else {}
