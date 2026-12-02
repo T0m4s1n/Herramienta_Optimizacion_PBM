@@ -111,6 +111,7 @@ export function useProjectDocumentAnalysis({
       else if (totals.some((i) => i.type === 'coherence')) nextTab = 'coherence'
       else if (totals.some((i) => i.type === 'style')) nextTab = 'style'
       else nextTab = 'structure'
+      setResult(parsed)
       setResultTab(nextTab)
       setMode('results')
     } catch (e) {
