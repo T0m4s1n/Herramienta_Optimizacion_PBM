@@ -10,8 +10,13 @@ type ExtractBlock = {
   headingLevel?: number
 }
 
+/** Word list numbering ("1.") is not part of the block text, so compare titles without it. */
 function normalizeSectionTitle(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:\d+(?:\.\d+)*\.?|[ivxlc]+\.)\s+/, '')
 }
 
 function pickLongest(...candidates: Array<string | undefined | null>): string {
@@ -51,7 +56,6 @@ export function extractSectionBodiesFromSuperDoc(
   for (const s of sections) chunks.set(s.id, [])
 
   let currentId = sections[0]?.id ?? null
-  let orderIndex = 0
   const textTypes = new Set(['paragraph', 'listItem', 'heading', 'tableOfContents', 'bulletList', 'orderedList'])
 
   for (const block of blocks) {
@@ -59,13 +63,19 @@ export function extractSectionBodiesFromSuperDoc(
     const text = (block.text ?? '').trim()
     if (!text) continue
 
-    if (type === 'heading' && (block.headingLevel == null || block.headingLevel >= 2)) {
+    if (type === 'heading') {
+      // Only a section title starts a new section. Any other heading is a subheading
+      // ("1.1 …") of the current one: treating it as a boundary shifted every body after it.
       const byTitle = titleToId.get(normalizeSectionTitle(text))
       if (byTitle) {
         currentId = byTitle
-      } else if (orderIndex < sections.length) {
-        currentId = sections[orderIndex]!.id
-        orderIndex += 1
+        continue
+      }
+      if (currentId) {
+        const level = Math.min(6, Math.max(3, block.headingLevel ?? 3))
+        const arr = chunks.get(currentId) ?? []
+        arr.push(`${'#'.repeat(level)} ${text}`)
+        chunks.set(currentId, arr)
       }
       continue
     }
