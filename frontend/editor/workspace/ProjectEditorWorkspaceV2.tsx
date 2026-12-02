@@ -1087,10 +1087,12 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
     })
   }, [project, editorBootstrap, editorDocumentPm, editorSessionKey])
 
+  // The bootstrap markdown leaves out the brief, so the wait must ignore it too:
+  // a project with only "Brief inicial" would otherwise never mount the editor.
   const canMountEditor =
     editorBootstrap.kind === 'json' ||
     editorBootstrap.markdown.trim().length > 0 ||
-    !sectionsHaveSubstantiveBody(sections)
+    !sectionsHaveSubstantiveBody(sections.filter((s) => !isBriefSection(s)))
 
   const showEditorLoadingOverlay = !editorVisualReady
   const editorLoaderMessage = canMountEditor

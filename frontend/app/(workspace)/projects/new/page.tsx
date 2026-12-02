@@ -9,7 +9,7 @@ import { Plus, ArrowRight, Loader2, Search, Zap, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { FloatingWorkspacePageHeading } from '@/components/FloatingWorkspacePageHeading'
 import { useRouter } from 'next/navigation'
-import { createProject } from '@/lib/projectsStorage'
+import { createProject, updateProject } from '@/lib/projectsStorage'
 import {
   isProjectTemplateId,
   isProjectTemplateRef,
@@ -206,6 +206,17 @@ export default function NewProjectPage() {
       return
     }
     setGenerationPreferences(created.id, { plannedSections })
+    // The planned titles also live on the server: localStorage is per browser and per domain,
+    // and without them the requirements step saves only the brief (blank template = 0 sections).
+    const bodyByTitle = new Map(
+      (created.sections ?? []).map((s) => [s.title.trim().toLowerCase(), s.body])
+    )
+    await updateProject(created.id, {
+      sections: plannedSections.map((p) => ({
+        title: p.title,
+        body: bodyByTitle.get(p.title.toLowerCase()) ?? '',
+      })),
+    }).catch(() => null)
     clearDraft(NEW_PROJECT_DRAFT_KEY)
     router.replace(`/projects/${created.id}/requirements`)
   }

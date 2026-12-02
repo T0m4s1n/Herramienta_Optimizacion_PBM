@@ -772,8 +772,14 @@ def _sanitize_mermaid_in_body(body: str, project) -> str:
 
 def _apply_draft_to_project(project: Project, draft: str):
     from .ai_output_sanitize import sanitize_prepare_section_bodies
+    from .section_compose import is_brief_section
 
-    sections = list(ProjectSection.objects.filter(project=project).order_by("position", "id"))
+    # The brief is the user's input, never a target for the draft (it would be overwritten).
+    sections = [
+        s
+        for s in ProjectSection.objects.filter(project=project).order_by("position", "id")
+        if not is_brief_section(s)
+    ]
     if not sections:
         return
     bodies = sanitize_prepare_section_bodies(

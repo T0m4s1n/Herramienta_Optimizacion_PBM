@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { getProject, updateProject } from '@/lib/projectsStorage'
-import { PROJECT_BRIEF_SENTINEL } from '@/lib/projectBrief'
+import { PROJECT_BRIEF_SENTINEL, isBriefSection } from '@/lib/projectBrief'
 import { ApiError } from '@/lib/pbmApi'
 import {
   deleteRequirementAttachment,
@@ -576,12 +576,23 @@ export default function RequisitosProyectoPage() {
       const bodyByTitle = new Map(
         (currentProject?.sections ?? []).map((s) => [s.title.trim().toLowerCase(), s.body])
       )
-      const plannedSectionPayload = generationPrefs.plannedSections
-        .map((s) => {
-          const title = s.title.trim()
+      // Planned titles come from localStorage; another browser/domain falls back to the server's sections.
+      const plannedTitles = generationPrefs.plannedSections.length
+        ? generationPrefs.plannedSections.map((s) => s.title)
+        : (currentProject?.sections ?? []).filter((s) => !isBriefSection(s)).map((s) => s.title)
+      const plannedSectionPayload = plannedTitles
+        .map((t) => {
+          const title = t.trim()
           return { title, body: bodyByTitle.get(title.toLowerCase()) ?? '' }
         })
         .filter((s) => s.title.length > 0)
+      if (plannedSectionPayload.length === 0) {
+        // Only the brief would be saved and generation would have nothing to draft.
+        setSubmitError(
+          'Este proyecto no tiene secciones definidas. Crea el proyecto de nuevo y agrega al menos una sección.'
+        )
+        return
+      }
       // No fixed non-UUID id: the backend would fail to persist the sections.
       const sectionPayload = [{ title: 'Brief inicial', body: sectionBody }, ...plannedSectionPayload]
       const needsStyles = templateHasStyledSections(currentProject?.template ?? 'blank')
