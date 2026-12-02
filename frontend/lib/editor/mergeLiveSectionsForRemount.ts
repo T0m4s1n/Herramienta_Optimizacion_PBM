@@ -20,10 +20,10 @@ export function mergeLiveSectionsForRemount(
     if (pending.id === rewrittenSectionId) {
       const rewritten = pendingById.get(rewrittenSectionId)
       const rewrittenBody = (rewritten?.body ?? pending.body ?? '').trim()
-      const liveBody = (live?.body ?? '').trim()
+      // The user accepted this rewrite: a shorter text is still the one they chose.
       return {
         ...(live ?? pending),
-        body: rewrittenBody.length >= liveBody.length ? rewrittenBody : live?.body ?? rewrittenBody,
+        body: rewrittenBody || live?.body || '',
       }
     }
     const liveBody = (live?.body ?? '').trim()

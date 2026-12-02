@@ -1,6 +1,7 @@
 import type { SuperDoc } from 'superdoc'
 
 import { splitCombinedMarkdownToSectionBodies } from '@/lib/editor-v2/sectionMarkdown'
+import { isBriefSection } from '@/lib/projectBrief'
 import type { ProjectSection } from '@/lib/projectTypes'
 
 type ExtractBlock = {
@@ -99,18 +100,26 @@ export async function resolveSectionBodiesFromLiveEditor(
     md = ''
   }
 
+  // The brief is not rendered in the editor: leave it out of the split, or every
+  // positional fallback shifts by one and the brief swallows the whole document.
+  const docSections = sections.filter((s) => !isBriefSection(s))
+
+  // Without `## Title` lines the split puts the entire document in the first section,
+  // and pickLongest would keep that dump. Use the markdown only when it has headings.
   const fromMd =
-    md.length > 0
+    md.length > 0 && /^##\s+\S/m.test(md)
       ? splitCombinedMarkdownToSectionBodies(
           md,
-          sections.map((s) => ({ id: s.id, title: s.title }))
+          docSections.map((s) => ({ id: s.id, title: s.title }))
         )
       : null
+  const mdById = new Map(docSections.map((s, idx) => [s.id, fromMd?.[idx]]))
 
-  const fromExtract = extractSectionBodiesFromSuperDoc(instance, sections)
+  const fromExtract = extractSectionBodiesFromSuperDoc(instance, docSections)
 
-  return sections.map((s, idx) => {
-    const mdBody = fromMd?.[idx]
+  return sections.map((s) => {
+    if (isBriefSection(s)) return s
+    const mdBody = mdById.get(s.id)
     const extBody = fromExtract?.get(s.id)
     return { ...s, body: pickLongest(mdBody, extBody, s.body) }
   })

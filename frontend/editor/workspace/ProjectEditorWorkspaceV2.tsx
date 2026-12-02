@@ -124,7 +124,6 @@ import { SuperDocUIProvider } from 'superdoc/ui/react'
 const paperSize: PaperSizeId = 'carta'
 const SIDE_PANEL_WIDTH_PX = 340
 
-/** Saves a Blob as a file. The object URL is revoked later: revoking right after click() can cancel the download. */
 /** Fallback when the editor has no getHTML: headings, emphasis, images and paragraphs. */
 function markdownToBasicHtml(md: string): string {
   return md
@@ -142,6 +141,27 @@ function markdownToBasicHtml(md: string): string {
     .replace(/(?<!>)$/, '</p>')
 }
 
+/** sdBlockId → heading level (1-6) for paragraphs styled Heading N / Título N / Title. */
+function headingLevelsByBlockId(doc: Record<string, unknown> | undefined): Map<string, number> {
+  const out = new Map<string, number>()
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return
+    const n = node as { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }
+    if (n.type === 'paragraph' && n.attrs) {
+      const id = typeof n.attrs.sdBlockId === 'string' ? n.attrs.sdBlockId : ''
+      const props = n.attrs.paragraphProperties as { styleId?: unknown } | undefined
+      const style = String(props?.styleId ?? n.attrs.styleId ?? '')
+      const m = /^(?:heading|t[ií]?tulo)\s*([1-6])$/i.exec(style)
+      const lvl = m ? Number(m[1]) : /^title$/i.test(style) ? 1 : 0
+      if (id && lvl) out.set(id, lvl)
+    }
+    if (Array.isArray(n.content)) n.content.forEach(walk)
+  }
+  walk(doc)
+  return out
+}
+
+/** Saves a Blob as a file. The object URL is revoked later: revoking right after click() can cancel the download. */
 function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -1018,7 +1038,11 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
   const handleExportHtml = useCallback(async () => {
     const inst = superRef.current?.getInstance()
     const ed = inst?.activeEditor as
-      | { getMarkdown?: () => Promise<string>; getHTML?: (opts?: { unflattenLists?: boolean }) => string }
+      | {
+          getMarkdown?: () => Promise<string>
+          getHTML?: (opts?: { unflattenLists?: boolean }) => string
+          getJSON?: () => Record<string, unknown>
+        }
       | undefined
     if (!ed?.getHTML && !ed?.getMarkdown) return
     try {
@@ -1041,6 +1065,19 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
         )
       } catch {
         body = ''
+      }
+      if (body.trim()) {
+        // getHTML writes Word headings as plain <p>: the level lives in the paragraph style.
+        const levels = headingLevelsByBlockId(ed.getJSON?.())
+        if (levels.size) {
+          body = body.replace(
+            /<p\b([^>]*?)\sdata-sd-block-id="([^"]+)"([^>]*)>([\s\S]*?)<\/p>/g,
+            (m, pre: string, id: string, post: string, inner: string) => {
+              const lvl = levels.get(id)
+              return lvl ? `<h${lvl}${pre} data-sd-block-id="${id}"${post}>${inner}</h${lvl}>` : m
+            }
+          )
+        }
       }
       if (!body.trim() && ed.getMarkdown) body = markdownToBasicHtml(await ed.getMarkdown())
       const html = `<!DOCTYPE html>\n<html lang="es">\n<head>\n  <meta charset="utf-8">\n  <title>${escaped}</title>\n  <style>body{font-family:Georgia,serif;max-width:800px;margin:2rem auto;padding:0 1rem;line-height:1.7}h1,h2,h3{font-family:system-ui,sans-serif}img{max-width:100%;height:auto}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`
