@@ -1,6 +1,5 @@
 import type { SuperDoc } from 'superdoc'
 
-import { splitCombinedMarkdownToSectionBodies } from '@/lib/editor-v2/sectionMarkdown'
 import { isBriefSection } from '@/lib/projectBrief'
 import type { ProjectSection } from '@/lib/projectTypes'
 
@@ -19,13 +18,33 @@ function normalizeSectionTitle(value: string): string {
     .replace(/^(?:\d+(?:\.\d+)*\.?|[ivxlc]+\.)\s+/, '')
 }
 
-function pickLongest(...candidates: Array<string | undefined | null>): string {
-  let best = ''
-  for (const c of candidates) {
-    const t = (c ?? '').trim()
-    if (t.length > best.length) best = t
+const MD_IMAGE_RE = /!\[[^\]]*\]\([^)]+\)/
+
+/**
+ * Splits exported markdown on heading lines that ARE section titles. Other headings
+ * ("## Objetivo general" inside a section) stay as content. Returns only the sections
+ * whose title was found: no positional guessing.
+ */
+function splitMarkdownBySectionTitles(
+  markdown: string,
+  sections: ReadonlyArray<Pick<ProjectSection, 'id' | 'title'>>
+): Map<string, string> {
+  const titleToId = new Map(sections.map((s) => [normalizeSectionTitle(s.title ?? ''), s.id]))
+  const chunks = new Map<string, string[]>()
+  let currentId: string | null = null
+  for (const line of markdown.split('\n')) {
+    const h = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)
+    const id = h ? titleToId.get(normalizeSectionTitle(h[1]!.replace(/[*_]/g, ''))) : undefined
+    if (id) {
+      currentId = id
+      if (!chunks.has(id)) chunks.set(id, [])
+      continue
+    }
+    if (currentId) chunks.get(currentId)!.push(line)
   }
-  return best
+  const out = new Map<string, string>()
+  for (const [id, lines] of chunks) out.set(id, lines.join('\n').trim())
+  return out
 }
 
 /** Per-section text from `doc.extract()` (open document blocks). */
@@ -114,23 +133,20 @@ export async function resolveSectionBodiesFromLiveEditor(
   // positional fallback shifts by one and the brief swallows the whole document.
   const docSections = sections.filter((s) => !isBriefSection(s))
 
-  // Without `## Title` lines the split puts the entire document in the first section,
-  // and pickLongest would keep that dump. Use the markdown only when it has headings.
-  const fromMd =
-    md.length > 0 && /^##\s+\S/m.test(md)
-      ? splitCombinedMarkdownToSectionBodies(
-          md,
-          docSections.map((s) => ({ id: s.id, title: s.title }))
-        )
-      : null
-  const mdById = new Map(docSections.map((s, idx) => [s.id, fromMd?.[idx]]))
-
+  // Markdown keeps images and emphasis, but only counts for sections whose title line it
+  // actually contains. Never "longest wins": that kept dumps and undid deletions.
+  const mdById = md ? splitMarkdownBySectionTitles(md, docSections) : new Map<string, string>()
   const fromExtract = extractSectionBodiesFromSuperDoc(instance, docSections)
 
   return sections.map((s) => {
     if (isBriefSection(s)) return s
     const mdBody = mdById.get(s.id)
+    if (mdBody) return { ...s, body: mdBody }
     const extBody = fromExtract?.get(s.id)
-    return { ...s, body: pickLongest(mdBody, extBody, s.body) }
+    // extract() is plain text: keep the stored body when it has figures the extract would drop.
+    if (extBody && !(MD_IMAGE_RE.test(s.body ?? '') && !MD_IMAGE_RE.test(extBody))) {
+      return { ...s, body: extBody }
+    }
+    return s
   })
 }
