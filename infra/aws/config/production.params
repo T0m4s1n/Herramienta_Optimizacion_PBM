@@ -11,7 +11,7 @@ AppDomain=wordy.lat
 ApiDomain=api.wordy.lat
 # ARN del certificado ACM (us-east-1) que cubre wordy.lat, www.wordy.lat y api.wordy.lat.
 # Vacío = solo HTTP por el DNS del ALB (primer despliegue, antes de validar el cert).
-CertificateArn=
+CertificateArn=arn:aws:acm:us-east-1:806430339453:certificate/086a66a8-a8af-4d00-8556-0ddff0ebc8d5
 
 DbInstanceClass=db.t4g.micro
 DbAllocatedStorage=20
