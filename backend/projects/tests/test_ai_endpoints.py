@@ -255,9 +255,10 @@ class ProjectAIEndpointsTestCase(TestCase):
         project = self.create_project()
         pid = project["id"]
 
+        # The chat runs through the tool-calling agent (one blocking call per iteration).
         with patch("projects.ai_provider.reasoning_completion_stream") as reasoning_stream:
-            with patch("projects.ai_views.chat_completion_stream") as chat_stream:
-                chat_stream.return_value = iter([AIProviderStreamChunk(delta="Hola")])
+            with patch("projects.ai_chat_agent.chat_completion_reasoning_with_tools") as chat_stream:
+                chat_stream.return_value = {"content": "Hola"}
                 res = self.auth.post(
                     f"/api/projects/{pid}/ai/messages?stream=1",
                     {"prompt": "Hola", "scope": {"mode": "document"}, "reasoning": {"effort": "high"}},
@@ -308,13 +309,8 @@ class ProjectAIEndpointsTestCase(TestCase):
         project = self.create_project()
         pid = project["id"]
 
-        with patch("projects.ai_views.chat_completion_stream") as stream:
-            stream.return_value = iter(
-                [
-                    AIProviderStreamChunk(delta="Hola"),
-                    AIProviderStreamChunk(delta=" mundo"),
-                ]
-            )
+        with patch("projects.ai_chat_agent.chat_completion_reasoning_with_tools") as stream:
+            stream.return_value = {"content": "Hola mundo"}
             res = self.auth.post(
                 f"/api/projects/{pid}/ai/messages?stream=1",
                 {"prompt": "Hola", "scope": {"mode": "document"}},
@@ -935,7 +931,7 @@ class ProjectAIEndpointsTestCase(TestCase):
         def _raise_provider(**kwargs):
             raise AIProviderError("PROV_ERR", "e")
 
-        with patch("projects.ai_views.chat_completion_stream", new=_raise_provider):
+        with patch("projects.ai_chat_agent.chat_completion_reasoning_with_tools", new=_raise_provider):
             res = self.auth.post(
                 f"/api/projects/{pid}/ai/messages?stream=1",
                 {"prompt": "Hola", "scope": {"mode": "document"}},

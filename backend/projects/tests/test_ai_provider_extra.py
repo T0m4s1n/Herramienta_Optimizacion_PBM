@@ -275,6 +275,8 @@ class StreamCompletionTestCase(TestCase):
             api_url = "https://example.com/v1"
             api_key = "k"
             model_name = "m"
+            max_tokens = 10
+            temperature = 0.2
             timeout_ms = 1000
 
         return C()

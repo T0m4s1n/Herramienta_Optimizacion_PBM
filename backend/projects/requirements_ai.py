@@ -237,6 +237,28 @@ def parse_brief_json(raw: str, fields: list[str]) -> dict[str, str] | None:
             # Models often prefix items with their own bullet («- idea»): strip it or the field shows «- - idea».
             items = (re.sub(r"^(?:[-*•]\s+)+", "", str(x).strip()).strip() for x in val)
             val = "\n".join(f"- {item}" for item in items if item)
-        if isinstance(val, str) and val.strip():
+        if isinstance(val, str) and val.strip() and not _is_no_data_placeholder(val):
             out[f] = val.strip()[:MAX_FIELD_CHARS]
     return out
+
+
+# Models often answer "no data" with a sentence instead of the empty string the prompt asks for.
+# Shown as a filled field, it reads like content and hides that the user still has to write it.
+_NO_DATA_RE = re.compile(
+    r"^[-*•\s]*(?:"
+    # Statements about the input itself («No se proporcionan antecedentes…»).
+    r"no\s+se\s+(?:proporcion|indic|especific|mencion|incluy|detall|encontr|aport|describ)\w*"
+    r"|no\s+(?:hay|existe[n]?|se\s+dispone\s+de|cuenta\s+con)\s+(?:suficiente\s+)?"
+    r"(?:informaci[óo]n|datos|detalles|antecedentes|historias|documentos)"
+    r"|sin\s+(?:informaci[óo]n|datos|detalles|historias|antecedentes|documentos)"
+    r"|informaci[óo]n\s+no\s+(?:disponible|proporcionada)"
+    r"|(?:n/?a|ninguno|ninguna|no\s+aplica)[.\s]*$"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_no_data_placeholder(value: str) -> bool:
+    """True for short "nothing was provided" answers, which must stay empty for the user to fill."""
+    text = value.strip()
+    return len(text) <= 240 and bool(_NO_DATA_RE.match(text))

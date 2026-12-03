@@ -1,6 +1,7 @@
 """Tests for ProjectAsset (upload/delete/list/redirect of embedded images)."""
 
 import tempfile
+from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
@@ -151,6 +152,18 @@ class ProjectAssetEndpointsTestCase(TestCase):
         res2 = self.auth_a.delete(f"/api/projects/{pid}/assets/{aid}")
         self.assertEqual(res2.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_raw_endpoint_serves_bytes_without_auth_on_filesystem(self):
+        """Filesystem storage serves the bytes itself (CORS-safe for the editor and exports)."""
+        project = self._create_project()
+        pid = project["id"]
+        payload = SimpleUploadedFile("foo.png", _PNG_BYTES, content_type="image/png")
+        up = self.auth_a.post(f"/api/projects/{pid}/assets", {"file": payload}, format="multipart")
+        aid = up.json()["asset"]["id"]
+
+        res = self.client.get(f"/api/projects/{pid}/assets/{aid}/raw")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(b"".join(res.streaming_content), _PNG_BYTES)
+
     def test_raw_endpoint_redirects_without_auth(self):
         """`/raw` needs no auth — the v4 asset UUID is practically unguessable."""
         project = self._create_project()
@@ -162,8 +175,14 @@ class ProjectAssetEndpointsTestCase(TestCase):
         )
         aid = up.json()["asset"]["id"]
 
+        # Object storage (R2/S3) answers with a redirect to a fresh signed URL. Tests use the
+        # filesystem, so make the storage check fail to exercise that branch.
+        class _NotFilesystem:
+            pass
+
         # Client without credentials must be able to follow the redirect.
-        res = self.client.get(f"/api/projects/{pid}/assets/{aid}/raw")
+        with patch("django.core.files.storage.FileSystemStorage", _NotFilesystem):
+            res = self.client.get(f"/api/projects/{pid}/assets/{aid}/raw")
         self.assertIn(res.status_code, (status.HTTP_302_FOUND, status.HTTP_301_MOVED_PERMANENTLY))
         # Must expose the final URL as Location (on filesystem it is /media/...).
         self.assertTrue(res["Location"])

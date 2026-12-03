@@ -1,6 +1,7 @@
 """Brief AI suggestions: text extraction, prompt/parse helpers and the ai-suggest endpoint."""
 
 import io
+import json
 import tempfile
 import uuid
 import zipfile
@@ -114,6 +115,19 @@ class PromptAndParseTestCase(SimpleTestCase):
     def test_parse_only_requested_fields_and_lists(self):
         out = parse_brief_json('{"tono": "x", "ideas": ["a", "b"], "otro": "y"}', ["ideas"])
         self.assertEqual(out, {"ideas": "- a\n- b"})
+
+    def test_parse_drops_no_data_placeholders(self):
+        raw = json.dumps(
+            {
+                "historias": "No se proporcionan antecedentes ni historias en la información disponible.",
+                "contexto": "Sin información suficiente.",
+                "documentos": "N/A",
+                "ideas": "No hay suficientes estudios sobre energía solar en escuelas rurales de Boyacá.",
+            }
+        )
+        out = parse_brief_json(raw, ["historias", "contexto", "documentos", "ideas"])
+        # Real content that happens to start with «No hay…» stays.
+        self.assertEqual(list(out), ["ideas"])
 
     def test_parse_invalid(self):
         self.assertIsNone(parse_brief_json("no json here", ["tono"]))

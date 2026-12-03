@@ -166,7 +166,9 @@ class AccountsApiTestCase(TestCase):
         self.assertTrue(Preferences.objects.filter(user__email="social@example.com").exists())
 
     def test_social_login_google_not_enabled(self):
-        response = self.social_login({"provider": "google", "idToken": "fake-token"})
+        # Explicit: a developer .env with Google OAuth configured must not change the result.
+        with self.settings(GOOGLE_OAUTH_CLIENT_ID=""):
+            response = self.social_login({"provider": "google", "idToken": "fake-token"})
         self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.assertEqual(response.json()["error"]["code"], "PROVIDER_NOT_ENABLED")
 
