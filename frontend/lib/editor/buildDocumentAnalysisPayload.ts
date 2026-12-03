@@ -1,3 +1,4 @@
+import { isBriefSection } from '@/lib/projectBrief'
 import type { ProjectSection } from '@/lib/projectTypes'
 
 export type DocumentSliceForAnalysis = {
@@ -14,10 +15,13 @@ export function buildDocumentSliceForAnalysis(
   scope: 'full-document' | 'active-section',
   activeSectionId: string | null
 ): DocumentSliceForAnalysis {
+  // The brief is the user's notes, not part of the document: it inflated word counts and the
+  // model reviewed it as if it were a chapter.
+  const docSections = sections.filter((s) => !isBriefSection(s))
   const list =
     scope === 'active-section' && activeSectionId != null && activeSectionId !== ''
-      ? sections.filter((s) => s.id === activeSectionId)
-      : sections
+      ? docSections.filter((s) => s.id === activeSectionId)
+      : docSections
 
   return {
     sliceMode: scope,

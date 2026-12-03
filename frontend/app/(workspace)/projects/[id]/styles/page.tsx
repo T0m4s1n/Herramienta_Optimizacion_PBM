@@ -141,6 +141,14 @@ export default function EstilosProyectoPage() {
       )
       if (changed.length > 0) {
         changed.forEach((k) => editedFieldsRef.current.add(k))
+        // A typed value is the user's, not an AI guess: drop the «Sugerido por IA» badge now.
+        setCoverConfidence((prev) => {
+          const nextConf: ThesisCoverConfidence = { ...(prev ?? {}) }
+          changed.forEach((k) => {
+            nextConf[k] = 1
+          })
+          return nextConf
+        })
         // The rendered text from an earlier AI suggestion no longer matches the fields: rebuild from them.
         if (coverLayout?.mode !== 'freeform') setBodyMarkdown('')
       }

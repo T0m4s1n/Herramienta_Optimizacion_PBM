@@ -47,6 +47,27 @@ function isBackMatterTitle(title: string): boolean {
   return isBibliographyKey(key) || key.startsWith('anexo')
 }
 
+/** Usual academic order; a section added later is placed among these, not after «Conclusiones». */
+const SECTION_ORDER: Array<[RegExp, number]> = [
+  [/^introduccion/, 1],
+  [/^(planteamiento|problema|pregunta)/, 2],
+  [/^justificacion/, 3],
+  [/^objetivo/, 4],
+  [/^(antecedentes|estado del arte|marco)/, 5],
+  [/^(metodologia|metodo|diseno metodologico)/, 6],
+  [/^(resultados|analisis)/, 7],
+  [/^discusion/, 8],
+  [/^conclusion/, 9],
+  [/^recomendacion/, 10],
+]
+
+function sectionRank(title: string): number | null {
+  const key = sectionTitleKey(title).replace(/^(\d+(\.\d+)*\.?|[ivxlc]+\.)\s+/, '')
+  if (isBackMatterTitle(title)) return 99
+  for (const [re, rank] of SECTION_ORDER) if (re.test(key)) return rank
+  return null
+}
+
 function clampParagraphs(value: number): number {
   const parsed = Number.isFinite(value) ? value : 3
   return Math.max(MIN_PARAGRAPHS, Math.min(MAX_PARAGRAPHS, Math.floor(parsed)))
@@ -540,6 +561,16 @@ export function PlannedSectionsEditor({ sections, onChange, className }: Planned
     let at = sections.length
     if (!isBackMatterTitle(title)) {
       while (at > 0 && isBackMatterTitle(sections[at - 1].title)) at -= 1
+    }
+    // A known section (e.g. «Marco teórico») goes before the first one that comes later in the
+    // usual order (e.g. «Metodología» or «Conclusiones»), instead of at the end of the body.
+    const rank = sectionRank(title)
+    if (rank !== null && rank < 99) {
+      const later = sections.findIndex((s) => {
+        const r = sectionRank(s.title)
+        return r !== null && r > rank
+      })
+      if (later >= 0 && later < at) at = later
     }
     const next = [...sections]
     next.splice(at, 0, row)

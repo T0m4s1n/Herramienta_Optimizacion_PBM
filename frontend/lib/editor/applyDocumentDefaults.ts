@@ -56,6 +56,8 @@ const PARAGRAPH_RULES: Record<string, { afterPt: number; firstLineIn: number }> 
 
 const UNINDENTED_SECTION = /^(\d+\.\s*)?(PORTADA|TABLA DE CONTENIDO|INDICE|ÍNDICE|RESUMEN)\b/i
 const COVER_SECTION = /^(\d+\.\s*)?PORTADA\b/i
+/** Front matter with a page of its own: the chapter after it starts on a new page. */
+const TOC_SECTION = /^(\d+\.\s*)?(TABLA DE CONTENIDO|CONTENIDO|INDICE|ÍNDICE)\s*$/i
 const REFERENCES_SECTION =/^(\d+\.\s*)?(BIBLIOGRAF|REFERENCIAS|REFERENCES)/i
 const SPECIAL_STYLE = /heading|title|subtitle|quote|caption|toc|list/i
 const CAPTION_LABEL = /^(Figura|Tabla)\s+\d+\.?$/i
@@ -99,6 +101,7 @@ function indentParagraphs(ed: PmEditor, firstLineTwips: number) {
   let section: 'body' | 'plain' | 'references' = 'body'
   let afterCaptionLabel = false
   let inCover = false
+  let inToc = false
   state.doc.descendants((node, pos) => {
     const name = node.type.name
     if (name === 'table' || name === 'bulletList' || name === 'orderedList') return false
@@ -111,10 +114,13 @@ function indentParagraphs(ed: PmEditor, firstLineTwips: number) {
     if (/^heading/i.test(styleId)) {
       afterCaptionLabel = false
       const leavingCover = inCover
+      const leavingToc = inToc
       inCover = COVER_SECTION.test(text)
+      inToc = TOC_SECTION.test(text)
       section = UNINDENTED_SECTION.test(text) ? 'plain' : REFERENCES_SECTION.test(text) ? 'references' : 'body'
-      // The cover gets a page of its own: the next section starts on a new page, as in Word.
-      if (leavingCover && !inCover && pPr.pageBreakBefore !== true) {
+      // The cover and the table of contents get a page of their own: the next section starts on
+      // a new page, as in Word (the TOC used to share its last page with the introduction).
+      if (((leavingCover && !inCover) || (leavingToc && !inToc)) && pPr.pageBreakBefore !== true) {
         tr.setNodeMarkup(pos, undefined, { ...node.attrs, paragraphProperties: { ...pPr, pageBreakBefore: true } })
       } else if (inCover && pPr.justification !== 'center') {
         tr.setNodeMarkup(pos, undefined, { ...node.attrs, paragraphProperties: { ...pPr, justification: 'center' } })

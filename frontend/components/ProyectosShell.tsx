@@ -27,6 +27,7 @@ import {
   type ProjectCreationState,
 } from '@/lib/projectCreationState'
 import { getPrepareStatus } from '@/lib/projectApi'
+import { ApiError } from '@/lib/pbmApi'
 import { cn } from '@/lib/utils'
 
 const EDITOR_PATH = /^\/projects\/[^/]+\/edit\/?$/
@@ -139,6 +140,16 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
         ...Object.keys(map),
         ...recentRef.current.filter((p) => p.status === 'review').map((p) => p.id),
       ])
+      // A finished run whose 100% flash is over is leftover state (e.g. written by a late
+      // /preparing event after the editor opened): drop it instead of showing «Listo» forever.
+      const now = Date.now()
+      for (const [id, st] of Object.entries(map)) {
+        const finished = st.phase === 'creating' && (st.progress ?? 0) >= 100
+        if (finished && !completionFlashTimers.has(id) && now - Date.parse(st.updatedAt || '') > 5000) {
+          clearProjectCreationState(id)
+          candidates.delete(id)
+        }
+      }
       const activeIds = Array.from(candidates).filter(
         (id) => !preparingOnPageId || id.toLowerCase() !== preparingOnPageId
       )
@@ -198,7 +209,12 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
               progress: Math.max(0, Math.min(100, job.progress || 0)),
               message: job.message || 'Preparando...',
             })
-          } catch {
+          } catch (error) {
+            // The project is gone (deleted, other account): nothing will ever finish it.
+            if (error instanceof ApiError && error.status === 404) {
+              clearProjectCreationState(projectId)
+              return
+            }
             // Mantener último estado local si no hay conectividad temporal.
           }
         })

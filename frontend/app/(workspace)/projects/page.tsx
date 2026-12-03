@@ -14,6 +14,7 @@ import {
   type UserDocumentTemplateDto,
 } from '@/lib/userTemplatesApi'
 import { cn } from '@/lib/utils'
+import { EditorConfirmDialog } from '@/components/editor/EditorConfirmDialog'
 import { WordTemplatePicker, WORD_TEMPLATE_CARDS, type WordTemplateCard } from '@/components/WordTemplatePicker'
 import { getProjectDashboardState, projectPrimaryRoute } from '@/lib/projectBrief'
 import { isProjectArchived, setProjectArchived } from '@/lib/projectArchive'
@@ -323,16 +324,19 @@ export default function ProyectosPage() {
     }, 450)
   }
 
-  const handleDelete = async (e: React.MouseEvent, p: Project) => {
+  // In-app dialog: window.confirm is suppressed by embedded browsers (it returned false and
+  // nothing happened), and the context-menu path deleted without asking at all.
+  const [pendingDelete, setPendingDelete] = useState<Project | null>(null)
+  const handleDelete = (e: React.MouseEvent, p: Project) => {
     e.preventDefault()
     e.stopPropagation()
-    if (
-      !confirm(
-        `¿Eliminar «${p.name}»? Esta acción no se puede deshacer en este dispositivo.`
-      )
-    ) {
-      return
-    }
+    setPendingDelete(p)
+  }
+  const cancelDelete = () => setPendingDelete(null)
+  const confirmDelete = async () => {
+    const p = pendingDelete
+    setPendingDelete(null)
+    if (!p) return
     await deleteProject(p.id)
     refresh()
   }
@@ -641,16 +645,23 @@ export default function ProyectosPage() {
           <button
             type="button"
             className="block w-full rounded px-2 py-2 text-left text-sm text-red-600 hover:bg-red-50"
-            onClick={async () => {
-              await deleteProject(ctxMenu.project.id)
+            onClick={() => {
+              setPendingDelete(ctxMenu.project)
               setCtxMenu(null)
-              refresh()
             }}
           >
             Eliminar
           </button>
         </div>
       )}
+      <EditorConfirmDialog
+        open={!!pendingDelete}
+        title="¿Eliminar este proyecto?"
+        message={`Se eliminará «${pendingDelete?.name ?? ''}» con todo su contenido. Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar"
+        onConfirm={() => void confirmDelete()}
+        onCancel={cancelDelete}
+      />
     </div>
   )
 }

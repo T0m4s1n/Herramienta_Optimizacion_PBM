@@ -334,6 +334,7 @@ export default function PreparandoProyectoPage() {
   const [currentPhase, setCurrentPhase] = useState<string>('receive')
   const [currentSectionIndex, setCurrentSectionIndex] = useState<number | null>(null)
   const composingRef = useRef(false)
+  const finalizedRef = useRef(false)
   const cancelledByErrorRef = useRef(false)
   const userCancelledPrepareRef = useRef(false)
   const pollingIntervalRef = useRef<number | undefined>(undefined)
@@ -372,7 +373,9 @@ export default function PreparandoProyectoPage() {
       const next = Math.max(progressRef.current, clamped)
       progressRef.current = next
       setProgress(next)
-      if (!opts?.final && projectId) {
+      // After finalizing, late SSE/poll events must not re-create the state the editor
+      // handoff just cleared (it showed «Listo · Documento listo para editar» on every page).
+      if (!opts?.final && projectId && !finalizedRef.current) {
         setProjectCreationState(projectId, {
           phase: 'creating',
           attempt: attemptNumberRef.current,
@@ -516,6 +519,7 @@ export default function PreparandoProyectoPage() {
     if (composingRef.current || cancelledByErrorRef.current) return
     composingRef.current = true
     try {
+      finalizedRef.current = true
       applyUiProgress(100, { final: true })
       setStatusMessage('Documento listo. Abriendo el editor…')
       clearProjectCreationState(projectId)

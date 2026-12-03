@@ -271,6 +271,15 @@ export default function RequisitosProyectoPage() {
 
   const [readingId, setReadingId] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ title: string; content: string } | null>(null)
+  const previewOpen = !!preview
+  useEffect(() => {
+    if (!previewOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreview(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [previewOpen])
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const briefRef = useRef(brief)

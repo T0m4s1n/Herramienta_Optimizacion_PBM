@@ -94,6 +94,7 @@ import {
   normalizeDocumentSnapshots,
 } from '@/lib/editor/documentSnapshots'
 import { exportLiveEditorSnapshot } from '@/lib/editor/exportLiveEditorSnapshot'
+import { insertCitationInSuperDoc } from '@/lib/editor/insertCitationInSuperDoc'
 import { buildMediaMapFromSectionBodies } from '@/lib/editor/mediaFromMarkdown'
 import { EditorSearchCommandsProvider } from '@/lib/editor/EditorSearchContext'
 import { enableSuperdocNativeSelection } from '@/lib/editor/enableSuperdocNativeSelection'
@@ -398,15 +399,28 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
   const appendCitationMarkdownToSection = useCallback(
     async (sectionId: string, md: string) => {
+      // Live insert: one transaction, no remount, so Ctrl+Z / «Deshacer» removes the citation
+      // and onEditorUpdate's autosave persists it like any other edit.
+      if (insertCitationInSuperDoc(superRef.current?.getInstance(), sections, sectionId, md)) {
+        pushHistory('Insertaste una cita en el documento')
+        return
+      }
       const snippet = `\n\n${md.trim()}\n\n`
       // Start from the live editor: with images, autosave only stores the PM document and the
       // section bodies in state go stale, so rebuilding from them dropped recent edits and
       // brought back old text (e.g. intro paragraphs reappearing inside PORTADA).
       const live = await exportLiveEditorSnapshot(superRef.current?.getInstance(), sections)
       const base = live?.sections.length === sections.length ? live.sections : sections
-      const nextSections = base.map((s) =>
-        s.id === sectionId ? { ...s, body: `${s.body ?? ''}${snippet}` } : s
-      )
+      const nextSections = base.map((s) => {
+        if (s.id !== sectionId) return s
+        const body = s.body ?? ''
+        // References go above a figure/table index that lives in the same section.
+        const idx = body.search(/^#{0,6}\s*[ií]ndice\s+de\s+(?:figuras|tablas|ilustraciones)\b/im)
+        return {
+          ...s,
+          body: idx >= 0 ? `${body.slice(0, idx).trimEnd()}${snippet}${body.slice(idx)}` : `${body}${snippet}`,
+        }
+      })
       setSections(nextSections)
       const patchBodies = nextSections.map((s) => ({ id: s.id, title: s.title, body: s.body }))
       const updated = await updateProject(projectId, { sections: patchBodies })
@@ -414,7 +428,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       setEditorDocumentPm({})
       setEditorSessionKey((k) => k + 1)
     },
-    [projectId, sections]
+    [projectId, sections, pushHistory]
   )
 
   useEffect(() => {
@@ -1562,7 +1576,10 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           <div
             className={cn(
               'flex h-full min-h-0 flex-1 flex-col overflow-hidden',
-              editorViewportWide && 'md:w-[340px] md:shrink-0'
+              editorViewportWide && 'md:w-[340px] md:shrink-0',
+              // Medium windows (768–1099px): the panel sat in the flow at its content width (the
+              // chat took most of the screen and hid the page). Cap it so the document stays visible.
+              !editorViewportWide && sidebarTab !== 'home' && 'md:w-[min(360px,40vw)] md:shrink-0'
             )}
           >
             {sidebarTab === 'ai' && !editorViewportWide && (
