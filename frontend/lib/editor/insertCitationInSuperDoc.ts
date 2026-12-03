@@ -30,6 +30,8 @@ const HEADING_STYLE_RE = /^(?:heading|t[ií]?tulo)\s*[1-6]$|^title$/i
 const INDEX_PARAGRAPH_RE = /^[ií]ndice\s+de\s+(?:figuras|tablas|ilustraciones)\b/i
 /** APA references use a hanging indent; match the entries the generator already wrote. */
 const REFERENCE_INDENT = { left: 720, hanging: 720 }
+/** Notes the generator leaves for the user («✍️ Tu aporte — …»); not part of the content. */
+const USER_NOTE_PREFIX = '✍️'
 
 function normalizeTitle(value: string): string {
   return value
@@ -101,8 +103,10 @@ export function insertCitationInSuperDoc(
       return
     }
     // Keep moving the insertion point past content, but not past trailing empty paragraphs
-    // (page-break carriers before the next chapter).
-    if (node.textContent.trim()) insertAt = offset + node.nodeSize
+    // (page-break carriers before the next chapter) nor a trailing «✍️ Tu aporte» note: the
+    // reference belongs with the other references, above the note.
+    const text = node.textContent.trim()
+    if (text && !text.startsWith(USER_NOTE_PREFIX)) insertAt = offset + node.nodeSize
   })
   if (insertAt < 0) return false
 

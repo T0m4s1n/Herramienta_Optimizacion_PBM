@@ -162,6 +162,68 @@ function headingLevelsByBlockId(doc: Record<string, unknown> | undefined): Map<s
   return out
 }
 
+/** Headings of the document in order: level (1-6) and plain text. */
+function headingsInOrder(doc: Record<string, unknown> | undefined): Array<{ level: number; text: string }> {
+  const out: Array<{ level: number; text: string }> = []
+  const textOf = (node: unknown): string => {
+    if (!node || typeof node !== 'object') return ''
+    const n = node as { type?: string; text?: string; content?: unknown[] }
+    if (n.type === 'text') return n.text ?? ''
+    return Array.isArray(n.content) ? n.content.map(textOf).join('') : ''
+  }
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return
+    const n = node as { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }
+    if (n.type === 'paragraph' && n.attrs) {
+      const props = n.attrs.paragraphProperties as { styleId?: unknown } | undefined
+      const style = String(props?.styleId ?? n.attrs.styleId ?? '')
+      const m = /^(?:heading|t[ií]?tulo)\s*([1-6])$/i.exec(style)
+      const level = m ? Number(m[1]) : /^title$/i.test(style) ? 1 : 0
+      const text = textOf(n).replace(/\s+/g, ' ').trim()
+      if (level && text) out.push({ level, text })
+      return
+    }
+    if (Array.isArray(n.content)) n.content.forEach(walk)
+  }
+  walk(doc)
+  return out
+}
+
+/**
+ * Prefixes `#` markers on the Markdown lines that are headings. A heading's text also appears in
+ * the table of contents, which comes before it: so the LAST occurrences of each text are the headings.
+ */
+function addHeadingMarkersToMarkdown(md: string, headings: Array<{ level: number; text: string }>): string {
+  if (!headings.length) return md
+  const norm = (s: string) =>
+    s
+      .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, '$1')
+      .replace(/\*\*|__/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  const levelsByText = new Map<string, number[]>()
+  for (const h of headings) {
+    const key = norm(h.text)
+    levelsByText.set(key, [...(levelsByText.get(key) ?? []), h.level])
+  }
+  const lines = md.split('\n')
+  const linesByText = new Map<string, number[]>()
+  lines.forEach((line, i) => {
+    if (/^\s*#/.test(line)) return
+    const key = norm(line)
+    if (levelsByText.has(key)) linesByText.set(key, [...(linesByText.get(key) ?? []), i])
+  })
+  for (const [key, levels] of levelsByText) {
+    const idx = linesByText.get(key) ?? []
+    const take = idx.slice(Math.max(0, idx.length - levels.length))
+    const lvls = levels.slice(levels.length - take.length)
+    take.forEach((lineIdx, k) => {
+      lines[lineIdx] = `${'#'.repeat(lvls[k])} ${lines[lineIdx].trim()}`
+    })
+  }
+  return lines.join('\n')
+}
+
 /** Saves a Blob as a file. The object URL is revoked later: revoking right after click() can cancel the download. */
 function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob)
@@ -1031,18 +1093,15 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
 
   const handleExportMarkdown = useCallback(async () => {
     const inst = superRef.current?.getInstance()
-    const ed = inst?.activeEditor as { getMarkdown?: () => Promise<string> } | undefined
+    const ed = inst?.activeEditor as
+      | { getMarkdown?: () => Promise<string>; getJSON?: () => Record<string, unknown> }
+      | undefined
     if (!ed?.getMarkdown) return
     try {
-      const md = await ed.getMarkdown()
+      // getMarkdown writes Word headings as plain paragraphs: add the `#` markers back.
+      const md = addHeadingMarkersToMarkdown(await ed.getMarkdown(), headingsInOrder(ed.getJSON?.()))
       const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.md`
-      const blob = new Blob([md], { type: 'text/markdown; charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = safe
-      a.click()
-      URL.revokeObjectURL(url)
+      downloadBlob(new Blob([md], { type: 'text/markdown; charset=utf-8' }), safe)
       pushHistory('Exportaste el documento a Markdown (.md)')
     } catch {
       // silent — export is best-effort
@@ -1096,13 +1155,7 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
       if (!body.trim() && ed.getMarkdown) body = markdownToBasicHtml(await ed.getMarkdown())
       const html = `<!DOCTYPE html>\n<html lang="es">\n<head>\n  <meta charset="utf-8">\n  <title>${escaped}</title>\n  <style>body{font-family:Georgia,serif;max-width:800px;margin:2rem auto;padding:0 1rem;line-height:1.7}h1,h2,h3{font-family:system-ui,sans-serif}img{max-width:100%;height:auto}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}</style>\n</head>\n<body>\n${body}\n</body>\n</html>`
       const safe = `${(name || 'documento').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.html`
-      const blob = new Blob([html], { type: 'text/html; charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = safe
-      a.click()
-      URL.revokeObjectURL(url)
+      downloadBlob(new Blob([html], { type: 'text/html; charset=utf-8' }), safe)
       pushHistory('Exportaste el documento a HTML (.html)')
     } catch {
       // silent
@@ -1464,8 +1517,8 @@ export function ProjectEditorWorkspaceV2({ projectId }: { projectId: string }) {
           onRetrySave={handleRetrySave}
           onExportWord={() => guardExport(() => void handleExportWord())}
           onExportWordLocal={() => guardExport(() => void handleExportWordLocal())}
-          onExportMarkdown={() => void handleExportMarkdown()}
-          onExportHtml={() => void handleExportHtml()}
+          onExportMarkdown={() => guardExport(() => void handleExportMarkdown())}
+          onExportHtml={() => guardExport(() => void handleExportHtml())}
         />
 
         <div className="border-t border-[#E8ECF0] bg-white">
