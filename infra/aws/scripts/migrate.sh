@@ -9,6 +9,8 @@
 # Uso: migrate.sh <stack-name> [image-uri]   (sin image-uri usa la imagen actual)
 set -euo pipefail
 
+command -v jq >/dev/null || { echo "Falta jq en el PATH (en Windows: winget install jqlang.jq)" >&2; exit 1; }
+
 STACK="$1"
 IMAGE_URI="${2:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -36,7 +36,7 @@ Parameters:
   # --- Base de datos
   DbInstanceClass: { Type: String, Default: db.t4g.micro }
   DbAllocatedStorage: { Type: Number, Default: 20, MinValue: 20 }
-  DbEngineVersion: { Type: String, Default: "17" }
+  DbEngineVersion: { Type: String, Default: "18" }
   DbMultiAz: { Type: String, Default: "false", AllowedValues: ["true", "false"] }
   DbDeletionProtection: { Type: String, Default: "true", AllowedValues: ["true", "false"] }
   DbBackupRetentionDays:
@@ -47,7 +47,7 @@ Parameters:
     Description: Días de backups automáticos de RDS (el Free Plan de AWS solo admite 1).
   DbImportImage:
     Type: String
-    Default: public.ecr.aws/docker/library/postgres:17-alpine
+    Default: public.ecr.aws/docker/library/postgres:18-alpine
     Description: Imagen con pg_dump/pg_restore (versión >= a la de Postgres en Railway).
 
   # --- Cómputo
@@ -223,6 +223,8 @@ Resources:
       DBInstanceIdentifier: !Sub ${ProjectName}-${EnvName}
       Engine: postgres
       EngineVersion: !Ref DbEngineVersion
+      # Permite subir de versión mayor cambiando DbEngineVersion (p. ej. 17 -> 18).
+      AllowMajorVersionUpgrade: true
       DBInstanceClass: !Ref DbInstanceClass
       DBName: wordy
       MasterUsername: !Sub "{{resolve:secretsmanager:${DbSecret}:SecretString:username}}"

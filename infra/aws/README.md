@@ -15,7 +15,7 @@ flowchart LR
       jobs[Tareas one-off<br/>migrate · db-import]
     end
     subgraph priv["Subredes privadas"]
-      rds[(RDS PostgreSQL 17)]
+      rds[(RDS PostgreSQL 18)]
     end
     alb -->|default| fe
     alb -->|host api.*| be
@@ -32,7 +32,7 @@ flowchart LR
 |---|---|---|
 | Backend | servicio Railpack + `railway.json` | ECS Fargate, imagen `backend/Dockerfile` |
 | Frontend | servicio Railpack (`next start`) | ECS Fargate, imagen `frontend/Dockerfile` (Next standalone) |
-| Base de datos | Postgres de Railway | RDS PostgreSQL 17, subred privada, backups 7 días |
+| Base de datos | Postgres de Railway | RDS PostgreSQL 18, subred privada, backups 1 día (Free Plan; 7 en Paid) |
 | Uploads | filesystem efímero o R2 | S3 privado + URLs firmadas, credenciales vía IAM task role |
 | Secretos | variables de Railway | Secrets Manager (`wordy/prod/app`, `wordy/prod/db`) |
 | Migraciones | al arrancar el contenedor | tarea ECS separada en el pipeline, **antes** del rolling update |
@@ -179,7 +179,7 @@ redirección 80 → 443.
 
 Corre `pg_dump` desde Railway y `pg_restore --clean` en RDS dentro de una tarea Fargate (RDS no es
 accesible desde fuera de la VPC), muestra el conteo de filas por tabla y aplica las migraciones que falten.
-La imagen usa el cliente de Postgres 17: si el Postgres de Railway es más nuevo, cambia `DbImportImage`.
+La imagen usa el cliente de Postgres 18 (igual que Railway): si el Postgres de Railway sube de versión mayor, cambia `DbImportImage` y `DbEngineVersion`.
 
 **Media**: si Railway guardaba uploads en su filesystem, se perdían en cada redeploy y no hay nada que
 copiar. Si usabas R2, cópialo a S3 (p. ej. `rclone sync r2:<bucket> s3:wordy-prod-media-<cuenta>`).

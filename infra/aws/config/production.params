@@ -15,7 +15,8 @@ CertificateArn=arn:aws:acm:us-east-1:806430339453:certificate/086a66a8-a8af-4d00
 
 DbInstanceClass=db.t4g.micro
 DbAllocatedStorage=20
-DbEngineVersion=17
+# Igual que el Postgres de Railway (18.x): pg_dump no puede volcar un servidor más nuevo.
+DbEngineVersion=18
 DbMultiAz=false
 DbDeletionProtection=true
 # El Free Plan de AWS limita los backups automáticos de RDS a 1 día.

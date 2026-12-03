@@ -5,6 +5,9 @@
 # Uso: ecs-run-task.sh <stack-name> <task-definition-arn> [started-by]
 set -euo pipefail
 
+# Falla antes de lanzar nada si falta jq (en Windows: winget install jqlang.jq).
+command -v jq >/dev/null || { echo "Falta jq en el PATH" >&2; exit 1; }
+
 STACK="$1"
 TASK_DEF="$2"
 STARTED_BY="${3:-github-actions}"
