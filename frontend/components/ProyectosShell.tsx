@@ -165,6 +165,9 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
               return
             }
             if (job.status === 'done') {
+              // Only a run we were tracking gets the 100% flash. A project merely in «En
+              // revisión» with an old finished job was re-flagged «Listo» on every poll.
+              if (!map[projectId]) return
               // The backend worker drafted every section: show a brief 100% flash so the
               // bar doesn't jump from ~95% to invisible.
               if (completionFlashTimers.has(projectId)) return
