@@ -28,13 +28,14 @@ FrontendDesiredCount=1
 GunicornWorkers=2
 GunicornThreads=4
 
-AiApiUrl=https://api.openai.com/v1
-AiModelName=gpt-4.1-mini
+AiApiUrl=https://api.deepseek.com
+AiModelName=deepseek-v4-pro
+AiPrepareModelName=deepseek-v4-pro
 AiPrepareReasoningEffort=high
 AiTimeout=60000
-AiRateLimit=60
-AiMaxTokens=1024
+AiRateLimit=9600
+AiMaxTokens=300000
 AiTemperature=0.2
 
-GoogleOAuthClientId=
-GitHubOAuthClientId=
+GoogleOAuthClientId=959287156627-389u0hljafuhdr0vd6g282gv78s77dpo.apps.googleusercontent.com
+GitHubOAuthClientId=Iv23liLATqcjlEJMLbJh
