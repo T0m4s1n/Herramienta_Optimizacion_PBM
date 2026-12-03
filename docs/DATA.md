@@ -574,12 +574,12 @@ Legacy no-stream: `POST /ai/document-selection` (mismo input + `sectionId`, `blo
 GET    /projects/<id>/assets                 → {assets[]}
 POST   /projects/<id>/assets   multipart: file, width?, height?, alt? → 201 {asset}
 DELETE /projects/<id>/assets/<aid>           → 204
-GET    /projects/<id>/assets/<aid>/raw[?inline=1]   (público) → bytes (si inline=1 o storage filesystem; cache 1 día, immutable) | 302 a URL firmada R2 (no-store)
+GET    /projects/<id>/assets/<aid>/raw[?inline=1]   (público) → bytes (si inline=1 o storage filesystem; cache 1 día, immutable) | 302 a URL firmada S3 (no-store)
 POST   /projects/<id>/exports/docx  multipart: file → 201 {exportId, filename, url}
 GET    /projects/<id>/exports/docx/<eid>/download   → 302
 ```
 
-`asset` = `{id, kind, originalFilename, mimeType, sizeBytes, width, height, altText, createdAt, url}` donde `url` es la URL absoluta `/raw` (nunca la de R2).
+`asset` = `{id, kind, originalFilename, mimeType, sizeBytes, width, height, altText, createdAt, url}` donde `url` es la URL absoluta `/raw` (nunca la de S3).
 
 ### 5.9 Catálogos y plantillas de usuario
 
@@ -637,7 +637,7 @@ Los nombres se sanean con `PurePosixPath(name.replace("\\", "/")).name` (evita s
 ### 7.2 Backend de storage
 
 - Sin bucket ⇒ `FileSystemStorage` en `backend/media/` (servido en `/media/` solo con `DEBUG`).
-- Con bucket ⇒ `storages.backends.s3.S3Storage` (R2/S3/B2/MinIO), URLs firmadas (1 h) por defecto.
+- Con bucket ⇒ `storages.backends.s3.S3Storage` (en producción Amazon S3; también R2/B2/MinIO), URLs firmadas (1 h) por defecto.
 - `file.url` es transparente para ambos; por eso `/raw` y `/download` solo redirigen a `file.url`.
 
 ### 7.3 Borrado
@@ -755,7 +755,7 @@ Lista canónica del cliente: `ApiErrorCode` en `frontend/lib/pbmApi.ts`.
 
 > Antes de desplegar cambios de modelo, verifica con `python manage.py makemigrations --check --dry-run` que no falten migraciones.
 
-Las migraciones corren automáticamente en cada deploy de Railway.
+Las migraciones corren automáticamente en cada deploy a AWS: el pipeline (`.github/workflows/deploy-aws.yml`) lanza una tarea ECS one-off `migrate` con la imagen nueva **antes** del rolling update, así que deben ser compatibles con el código anterior.
 
 ---
 

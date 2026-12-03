@@ -70,17 +70,22 @@ flowchart LR
         FE <--> LS
     end
 
-    subgraph Railway["Railway"]
-        NX["Servicio frontend<br/>(next start)"]
-        DJ["Servicio backend<br/>gunicorn gthread<br/>Django 5.1 + DRF 3.15"]
-        TH["Hilos daemon<br/>PrepareJob / AIMessage async"]
-        PG[("PostgreSQL")]
+    DNS["DNS (Namecheap)<br/>wordy.lat · www · api"]
+
+    subgraph AWS["AWS us-east-1 · VPC 10.40.0.0/16"]
+        ALB["Application Load Balancer<br/>HTTPS 443 (cert ACM) · HTTP→HTTPS<br/>host api.wordy.lat → backend · resto → frontend"]
+        subgraph ECS["ECS Fargate (subredes públicas, 2 AZ)"]
+            NX["Servicio frontend<br/>Next.js standalone (node server.js)"]
+            DJ["Servicio backend<br/>gunicorn gthread<br/>Django 5.1 + DRF 3.15"]
+            TH["Hilos daemon<br/>PrepareJob / AIMessage async"]
+        end
+        PG[("RDS PostgreSQL 18<br/>(subredes privadas)")]
+        S3[("S3 media<br/>(django-storages, URLs firmadas)")]
         DJ --- TH
         DJ <--> PG
         TH <--> PG
     end
 
-    R2[("Cloudflare R2 / S3<br/>(django-storages)")]
     LLM["Proveedor LLM OpenAI-compatible<br/>(DeepSeek / OpenAI)<br/>/chat/completions, /beta/completions"]
     WM["Wikimedia Commons API"]
     KR["Kroki.io (Mermaid → SVG)"]
@@ -88,10 +93,12 @@ flowchart LR
     GO["Google OAuth"]
     GH["GitHub OAuth"]
 
-    FE -- "HTML/JS" --> NX
-    FE -- "REST JSON + SSE<br/>Authorization: Bearer" --> DJ
-    DJ --> R2
-    FE -- "img src=/raw → 302" --> R2
+    FE -.->|resuelve| DNS
+    FE -- "HTTPS" --> ALB
+    ALB -- "HTML/JS" --> NX
+    ALB -- "REST JSON + SSE<br/>Authorization: Bearer" --> DJ
+    DJ --> S3
+    FE -- "img src=/raw → 302" --> S3
     DJ --> LLM
     TH --> LLM
     TH --> WM
@@ -118,40 +125,56 @@ Principios de diseño que conviene conocer:
 
 | Componente | Producción | Desarrollo local |
 |---|---|---|
-| Frontend | Railway — `https://herramientaoptimizacionpbm-production.up.railway.app` | `npm run dev` → `http://localhost:3000` |
+| Frontend | AWS (ECS Fargate detrás del ALB) — `https://wordy.lat` (y `www.wordy.lat`) | `npm run dev` → `http://localhost:3000` |
 | Backend | AWS (ECS Fargate detrás del ALB) — `https://api.wordy.lat` (default de `DEFAULT_PBM_API_BASE` en `frontend/lib/pbmApi.ts`) | `python manage.py runserver` → `http://localhost:8000` |
-| Base de datos | PostgreSQL (Railway, vía `DATABASE_URL`) | PostgreSQL local (`DB_*`); los **tests** usan SQLite automáticamente |
-| Archivos subidos | Cloudflare R2 (S3-compatible) si `AWS_STORAGE_BUCKET_NAME`/`R2_BUCKET` está definido | `backend/media/` (filesystem) |
+| Base de datos | Amazon RDS PostgreSQL 18 en subredes privadas (`DB_*` inyectadas por la task definition) | PostgreSQL local (`DB_*`); los **tests** usan SQLite automáticamente |
+| Archivos subidos | Amazon S3 (bucket de media del stack, acceso por el task role) | `backend/media/` (filesystem) |
 | LLM | Proveedor OpenAI-compatible (en uso: DeepSeek; `AI_PREPARE_MODEL_NAME` default `deepseek-v4-pro`) | igual, desde `.env` |
 
+> Diagrama completo de la infraestructura de producción (draw.io editable + SVG/JPG): `infra/aws/diagrams/wordy-aws-produccion.*`. Guía operativa: `infra/aws/README.md`.
+>
 > La wiki del repo (página **Vistas**) contiene los diagramas de despliegue, funcional, contexto, información y desarrollo como imágenes: <https://github.com/T0m4s1n/Herramienta_Optimizacion_PBM/wiki/Vistas>.
 
-### 3.2 Backend en Railway
+### 3.2 Despliegue en AWS
 
-`backend/railway.json`:
+Todo se define con CloudFormation en `infra/aws/cloudformation/`:
+
+- `bootstrap.yaml` (una sola vez): repositorios ECR, secreto de la app en Secrets Manager, proveedor OIDC de GitHub y roles de despliegue.
+- `app.yaml` (stack `wordy-prod-app`): VPC `10.40.0.0/16` con 2 AZ, ALB, cluster ECS Fargate (servicios `frontend` y `backend`), RDS PostgreSQL, bucket S3 de media con VPC endpoint, log groups de CloudWatch.
 
 ```
-builder: RAILPACK
-startCommand: python manage.py migrate --noinput
-              && python manage.py collectstatic --noinput
-              && gunicorn backend.wsgi:application --bind 0.0.0.0:$PORT
-                 --worker-class gthread --workers ${GUNICORN_WORKERS:-2}
-                 --threads ${GUNICORN_THREADS:-4} --timeout ${GUNICORN_TIMEOUT:-180}
-                 --graceful-timeout ${GUNICORN_GRACEFUL_TIMEOUT:-30} --keep-alive ${GUNICORN_KEEPALIVE:-5}
-healthcheckPath: /api/health
-restartPolicyType: ON_FAILURE
+Usuario ─► DNS Namecheap (wordy.lat, www, api → ALB)
+        ─► ALB :443 (cert ACM, TLS 1.3/1.2; :80 → 301 a HTTPS)
+             ├─ host api.wordy.lat ─► servicio ECS backend  (gunicorn :8000) ─► RDS PostgreSQL 18 · S3 media
+             └─ resto              ─► servicio ECS frontend (node server.js :3000)
+
+push a develop ─► GitHub Actions (.github/workflows/deploy-aws.yml)
+   1. tests backend   2. build + push de imágenes a ECR (tag = SHA)
+   3. tarea ECS one-off `migrate` con la imagen nueva   4. aws cloudformation deploy (rolling update)
+```
+
+Contenedor backend (`backend/Dockerfile`, entrypoint `backend/docker/entrypoint.sh`):
+
+```
+web     → gunicorn backend.wsgi:application --bind 0.0.0.0:${PORT:-8000}
+            --worker-class gthread --workers ${GUNICORN_WORKERS:-2} --threads ${GUNICORN_THREADS:-4}
+            --timeout ${GUNICORN_TIMEOUT:-180} --graceful-timeout ${GUNICORN_GRACEFUL_TIMEOUT:-30}
+            --keep-alive ${GUNICORN_KEEPALIVE:-75}
+migrate → python manage.py migrate --noinput   (tarea ECS del pipeline)
 ```
 
 Implicaciones:
-- Las migraciones corren en cada deploy.
-- `gthread` con 2 workers × 4 hilos = **8 peticiones concurrentes**. Cada conexión SSE abierta ocupa un hilo mientras dure (ver §12).
+- Las migraciones corren **antes** del rolling update, mientras el código viejo sigue sirviendo: deben ser compatibles hacia atrás.
+- `collectstatic` corre en el build de la imagen; los estáticos los sirve **WhiteNoise** (`CompressedManifestStaticFilesStorage`).
+- `gthread` con 2 workers × 4 hilos = **8 peticiones concurrentes** por tarea. Cada conexión SSE abierta ocupa un hilo mientras dure (ver §12).
 - `--timeout 180`: gunicorn puede matar una petición bloqueante larga. El proveedor de IA captura `SystemExit` y lo convierte en `AI_PROVIDER_TIMEOUT` para no tumbar el worker a mitad de respuesta.
-- Estáticos servidos por **WhiteNoise** (`CompressedManifestStaticFilesStorage`).
-- El filesystem del contenedor es **efímero**: sin R2 configurado, los uploads se pierden en cada redeploy.
+- `/api/health` se responde en `backend/backend/middleware.py` antes de validar el host (el ALB usa la IP de la tarea como Host).
+- El filesystem del contenedor es **efímero**: los uploads van siempre a S3.
+- Parámetros no secretos: `infra/aws/config/production.params`; secretos (`SECRET_KEY`, `AI_API_KEY`, OAuth secrets) en Secrets Manager.
 
-### 3.3 Object storage (R2)
+### 3.3 Object storage (S3)
 
-Se activa automáticamente en `backend/backend/settings.py` cuando hay bucket. Variables (los alias `R2_*` son equivalentes):
+Se activa automáticamente en `backend/backend/settings.py` cuando hay bucket. En AWS solo se definen `AWS_STORAGE_BUCKET_NAME` y `AWS_S3_REGION_NAME`; las credenciales salen del task role de ECS. El código sigue aceptando cualquier proveedor S3-compatible (R2, B2, MinIO) con estas variables (los alias `R2_*` son equivalentes):
 
 | Variable | Alias | Notas |
 |---|---|---|
@@ -167,7 +190,7 @@ Se activa automáticamente en `backend/backend/settings.py` cuando hay bucket. V
 
 Otros parámetros fijos: `AWS_S3_FILE_OVERWRITE=False`, `AWS_DEFAULT_ACL=None`, `CacheControl: max-age=604800`. En `manage.py test` el object storage se **desactiva siempre**.
 
-Como las URLs firmadas expiran, **nunca** se guarda la URL de R2 en el documento: se guarda la URL proxy estable `/api/projects/<id>/assets/<assetId>/raw`, que redirige (302) a una URL firmada fresca en cada carga. Ver §11.
+Como las URLs firmadas expiran, **nunca** se guarda la URL de S3 en el documento: se guarda la URL proxy estable `/api/projects/<id>/assets/<assetId>/raw`, que redirige (302) a una URL firmada fresca en cada carga. Ver §11.
 
 ### 3.4 Servicios externos
 
@@ -226,16 +249,21 @@ Herramienta_Optimizacion_PBM/
 │   │   ├── rate_limit.py, signals.py, renderers.py, api_utils.py, asset_urls.py
 │   │   └── tests/
 │   ├── scripts/inspect_project.py
-│   ├── requirements.txt, railway.json, .env.example
+│   ├── Dockerfile, docker/entrypoint.sh   imagen de producción (web | migrate)
+│   ├── requirements.txt, .env.example
 ├── frontend/                    Next.js (alias @/* → frontend/*)
 │   ├── app/                     rutas (App Router)
 │   ├── components/              UI compartida (auth/, editor/, ai/, prepare/, project-creation/)
 │   ├── editor/workspace/        ProjectEditorWorkspaceV2.tsx (el editor)
 │   ├── hooks/                   hooks del editor y del chat IA
-│   └── lib/                     clientes API, estado, utilidades del editor
+│   ├── lib/                     clientes API, estado, utilidades del editor
+│   └── Dockerfile               Next standalone (NEXT_OUTPUT_STANDALONE=1)
+├── infra/aws/                   CloudFormation (bootstrap.yaml, app.yaml), config/production.params,
+│                                scripts/ y diagrams/ (arquitectura de producción)
 ├── docs/                        ESTA documentación + docs/pruebas (ISO 29119)
 ├── coverage/backend/            .coveragerc y reportes
 ├── .agents/skills/              skills para agentes (frontend-design, django-patterns, …)
+├── .github/workflows/           deploy-aws.yml (push a develop → AWS), db-import-aws.yml
 ├── .github/ISSUE_TEMPLATE/caso-de-prueba.yml
 ├── CLAUDE.md / AGENTS.md        guía rápida para agentes
 └── PLANNING_PROXIMAS_TAREAS.md  backlog técnico vigente
@@ -250,7 +278,7 @@ Herramienta_Optimizacion_PBM/
 `backend/backend/settings.py`:
 
 1. Carga `.env` y luego `.env.local` con `os.environ.setdefault` → **las variables reales del sistema nunca se sobrescriben**. Prioridad: sistema > `.env.local` > `.env` > defaults.
-2. `DJANGO_ENV` (default `development`) decide `DEBUG` y `CORS_ALLOW_ALL_ORIGINS` (ambos activos fuera de producción). Detrás del proxy de Railway: `USE_X_FORWARDED_HOST = True` y `SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")`, para que `build_absolute_uri()` genere `https://`.
+2. `DJANGO_ENV` (default `development`) decide `DEBUG` y `CORS_ALLOW_ALL_ORIGINS` (ambos activos fuera de producción). Detrás del ALB de AWS: `USE_X_FORWARDED_HOST = True` y `SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")`, para que `build_absolute_uri()` genere `https://`.
 3. Si `"test" in sys.argv`: inyecta valores dummy de IA, fuerza SQLite, desactiva throttling y object storage.
 4. `AI_CONFIG = get_ai_config(auto_reload=False)` — si falta `AI_API_KEY`, `AI_API_URL` o `AI_MODEL_NAME`, o `ENVIRONMENT` no es `development|staging|production`, **el servidor no arranca** (`ConfigError`).
 
@@ -317,7 +345,7 @@ Todos bajo `/api/`. Auth = Bearer. "2FA" = además `Session2FAVerified`.
 
 | Método | Ruta | Permiso | Qué hace |
 |---|---|---|---|
-| GET | `health` | Público | `{"ok": true}` (healthcheck de Railway) |
+| GET | `health` | Público | `{"ok": true}` (health check del ALB; se responde en el middleware antes de validar el host) |
 | GET | `templates` | Público | Plantillas built-in + `styleProfile` |
 | GET | `formats` | Público | Specs de formatos académicos |
 | GET/POST | `projects` | 2FA | Listar (orden `-updated_at`) / crear |
@@ -356,7 +384,7 @@ No hay `CACHES` configurado → se usa `LocMemCache`, que es **por proceso** (ve
 
 ### 5.6 Señales
 
-`projects/signals.py`: `post_delete` de `ProjectAsset` borra el archivo físico (R2 o disco). Errores se silencian a propósito. Registrado en `ProjectsConfig.ready()`.
+`projects/signals.py`: `post_delete` de `ProjectAsset` borra el archivo físico (S3 o disco). Errores se silencian a propósito. Registrado en `ProjectsConfig.ready()`.
 
 `RequirementAttachment` y `ProjectDocxExport` **no** tienen señal: al borrar un proyecto en cascada, sus archivos quedan huérfanos en el storage (el endpoint de borrado de adjunto sí borra el archivo explícitamente).
 
@@ -673,7 +701,7 @@ Las rutas antiguas en español (`/proyectos/...`, `/cuenta/...`, `/explorar`) re
 
 ### 9.4 Capa de datos
 
-- `lib/pbmApi.ts` — `pbmFetch<T>(path, {auth?, timeoutMs?=15000})`: base URL de `NEXT_PUBLIC_PBM_API_BASE` (o el default de Railway), añade Bearer, timeout con `AbortController`, convierte errores a `ApiError(code, status, details)` (`NETWORK`, `TIMEOUT`, o el `error.code` del backend). Emite `pbm:session_expired` y `pbm:2fa_required`.
+- `lib/pbmApi.ts` — `pbmFetch<T>(path, {auth?, timeoutMs?=15000})`: base URL de `NEXT_PUBLIC_PBM_API_BASE` (o el default `https://api.wordy.lat`), añade Bearer, timeout con `AbortController`, convierte errores a `ApiError(code, status, details)` (`NETWORK`, `TIMEOUT`, o el `error.code` del backend). Emite `pbm:session_expired` y `pbm:2fa_required`.
 - `lib/AuthContext.tsx` — `user`, `sessionReady`, `login(user, token)`, `logout()`, `updateProfile()`; bootstrap con `GET /api/auth/me`.
 - `lib/projectsStorage.ts` — CRUD de proyectos con **fallback a caché local** (`wordy_projects_v1`, versión "slim" sin PM; si se llena el cuota guarda 24). Emite `wordy-projects-changed`.
 - `lib/projectApi.ts` — requisitos, adjuntos, prepare (+SSE), mensajes IA (+SSE), inline-edit (SSE), assets.
@@ -749,7 +777,7 @@ sequenceDiagram
     participant SD as SuperDoc
     participant WS as Workspace (handleImageUpload)
     participant API as POST /assets
-    participant ST as R2 / disco
+    participant ST as S3 / disco
 
     U->>SD: pega / arrastra / inserta imagen
     SD->>WS: handleImageUpload(file)
@@ -766,8 +794,8 @@ sequenceDiagram
 - El PM guardado incluye `_wordyMedia` (`WORDY_MEDIA_KEY`): mapa `word/media/...` → URL `/raw`. Al cargar se rehidrata (`hydrateSuperdocMedia`, `preparePmJsonForSuperDoc`, observer de `src`).
 - Imágenes generadas por IA llegan como markdown `![alt](…/raw)`; `buildMediaMapFromSectionBodies` construye el mapa.
 - Si el navegador resuelve una ruta relativa `word/media/asset_<32hex>.png`, el route handler `/projects/[id]/word/media/[...slug]` reconstruye el UUID y redirige a `/raw?inline=1`.
-- `/raw` es **público** (seguridad por UUID v4 no adivinable, mismo modelo que Notion/Linear). Con `?inline=1` **o** cuando el storage es filesystem (dev) sirve los bytes directamente con CORS y `Cache-Control: public, max-age=86400, immutable` (necesario para que SuperDoc pueda hacer `fetch` al precargar/exportar). Con R2 y sin `inline` responde 302 a la URL firmada con `Cache-Control: no-store`.
-- Las URLs proxy deben ser `https://` en producción (si no, el navegador las bloquea como contenido mixto): el backend confía en `X-Forwarded-Proto` de Railway (`SECURE_PROXY_SSL_HEADER`, `USE_X_FORWARDED_HOST`) y el cliente además normaliza el esquema en `uploadProjectAsset` y `normalizeMediaMap`.
+- `/raw` es **público** (seguridad por UUID v4 no adivinable, mismo modelo que Notion/Linear). Con `?inline=1` **o** cuando el storage es filesystem (dev) sirve los bytes directamente con CORS y `Cache-Control: public, max-age=86400, immutable` (necesario para que SuperDoc pueda hacer `fetch` al precargar/exportar). Con object storage (S3) y sin `inline` responde 302 a la URL firmada con `Cache-Control: no-store`.
+- Las URLs proxy deben ser `https://` en producción (si no, el navegador las bloquea como contenido mixto): el backend confía en `X-Forwarded-Proto` del ALB (`SECURE_PROXY_SSL_HEADER`, `USE_X_FORWARDED_HOST`) y el cliente además normaliza el esquema en `uploadProjectAsset` y `normalizeMediaMap`.
 - SVG solo se admite cuando lo crea el backend (diagramas); los uploads de usuario no aceptan SVG (riesgo XSS).
 
 ### 11.2 Exportación DOCX
@@ -776,7 +804,7 @@ sequenceDiagram
 1. `inlineMediaForDocxExport(inst)` incrusta temporalmente las imágenes.
 2. `inst.export({triggerDownload:false})` → Blob .docx generado por SuperDoc.
 3. `applyPageNumbersToExportedBlob` inserta el campo de número de página según el formato.
-4. `POST /projects/<id>/exports/docx` (multipart) → `ProjectDocxExport` en storage → URL (firmada si R2) → `window.open`.
+4. `POST /projects/<id>/exports/docx` (multipart) → `ProjectDocxExport` en storage → URL (firmada si hay object storage) → `window.open`.
 5. Se registra en el historial de cambios.
 
 `handleExportWordLocal` hace lo mismo pero descarga localmente sin subir. El route handler Next `POST /api/projects/[id]/export/docx` (layout JSON generado por IA → librería `docx`) es una ruta alternativa no conectada a la UI.
@@ -808,8 +836,8 @@ El frontend consume con `fetch` + `ReadableStream` (no `EventSource`, porque nec
 | `SECRET_KEY` | prod | `django-insecure-dev-key` | Django |
 | `DJANGO_ENV` | | `development` | `production` desactiva DEBUG y CORS abierto |
 | `DJANGO_DEBUG` | | según env | |
-| `DJANGO_ALLOWED_HOSTS` | | `localhost,127.0.0.1,.railway.app` | |
-| `CORS_ALLOWED_ORIGINS` | | `http://localhost:3000,https://herramientaoptimizacionpbm-production.up.railway.app` | |
+| `DJANGO_ALLOWED_HOSTS` | | `localhost,127.0.0.1,.railway.app` (default heredado en `settings.py`) | En AWS: `api.wordy.lat` (task definition) |
+| `CORS_ALLOWED_ORIGINS` | | default heredado en `settings.py` (localhost + dominio viejo) | En AWS: `https://wordy.lat,https://www.wordy.lat` |
 | `CORS_ALLOW_ALL_ORIGINS` | | `1` fuera de prod | |
 | `DATABASE_URL` o `DB_NAME/DB_USER/DB_PASSWORD/DB_HOST/DB_PORT` | sí (no tests) | `pbm/pbm_user/pbm_password@localhost:5432` | PostgreSQL. `DB_SSLMODE`, `DB_CONN_MAX_AGE` (60) |
 | `USE_SQLITE_FOR_TESTS` | | | Forzar SQLite |
@@ -825,10 +853,10 @@ El frontend consume con `fetch` + `ReadableStream` (no `EventSource`, porque nec
 | `AI_TEMPERATURE` | | `0.2` | 0–1 |
 | `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` | para Google | | |
 | `GITHUB_OAUTH_CLIENT_ID` / `_SECRET` | para GitHub | | |
-| `OAUTH_REDIRECT_URIS` | | `http://localhost:3000/auth/callback,https://…railway.app/auth/callback` | Lista blanca exacta |
+| `OAUTH_REDIRECT_URIS` | | default heredado en `settings.py` (localhost + dominio viejo) | Lista blanca exacta. En AWS: `https://wordy.lat/auth/callback,https://www.wordy.lat/auth/callback` |
 | `PUBLIC_API_BASE_URL` | recomendado prod | `http://127.0.0.1:8000` | Base para URLs `/raw` construidas sin `request` (hilos de prepare) |
 | `AWS_*` / `R2_*` | prod | | Ver §3.3 |
-| `GUNICORN_*` | | ver railway.json | |
+| `GUNICORN_*` | | ver `backend/docker/entrypoint.sh` | En AWS: `GunicornWorkers`/`GunicornThreads` en `production.params` |
 
 > `.env.example` incluye variables de referencia que **no** se leen en el código (`JWT_*`, `RATE_LIMIT_*`, `EMAIL_*`, `PASSWORD_RESET_EXPOSE_TOKEN`, `FRONTEND_PUBLIC_URL`). Nunca pongas claves reales en `.env.example`.
 
@@ -836,7 +864,7 @@ El frontend consume con `fetch` + `ReadableStream` (no `EventSource`, porque nec
 
 | Variable | Uso |
 |---|---|
-| `NEXT_PUBLIC_PBM_API_BASE` | Base del backend. Sin ella `pbmFetch` usa el backend de Railway; el route handler `word/media` usa `http://127.0.0.1:8000` |
+| `NEXT_PUBLIC_PBM_API_BASE` | Base del backend. Sin ella `pbmFetch` usa `https://api.wordy.lat`; el route handler `word/media` usa `http://127.0.0.1:8000` |
 | `NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID`, `NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID` | Inicio de OAuth (sin ellas el botón no inicia el flujo) |
 | `NEXT_PUBLIC_OAUTH_REDIRECT_URI` | Redirect URI; por defecto `<origin>/auth/callback`. Debe estar en `OAUTH_REDIRECT_URIS` del backend |
 | `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` | reCAPTCHA en `/login` y `/register` |
@@ -898,7 +926,7 @@ Verificados contra el código en la fecha de revisión. Úsalos como checklist a
 | 8 | 2FA | `exports/docx` usa solo `IsAuthenticated` (sin `Session2FAVerified`) | `project_export_views.py` |
 | 9 | Adjuntos | Extracción de texto de PDF/DOCX es decodificación de bytes (no hay `pypdf`); el autofill no usa IA | `_read_attachment_text`, `_build_autofill_payload` |
 | 10 | Storage | Borrar un proyecto deja huérfanos los archivos de `RequirementAttachment` y `ProjectDocxExport` | `signals.py` solo cubre `ProjectAsset` |
-| 11 | Frontend | Default de API inconsistente: `pbmFetch` → Railway; route `word/media` → `127.0.0.1:8000` | `lib/pbmApi.ts`, `app/(workspace)/projects/[id]/word/media/...` |
+| 11 | Frontend | Default de API inconsistente: `pbmFetch` → `https://api.wordy.lat`; route `word/media` → `127.0.0.1:8000` | `lib/pbmApi.ts`, `app/(workspace)/projects/[id]/word/media/...` |
 | 12 | Frontend | Route handler `/api/projects/[id]/export/docx` no usado por la UI | `frontend/app/api/...` |
 | 13 | Datos | `rebuild_project_content` / `Project.content` es texto plano derivado; no usarlo como fuente de verdad | `projects/views.py` |
 | 14 | Plantillas | Títulos de tesis sin tildes ("INTRODUCCION", "METODOLOGIA"); las comparaciones normalizan acentos y mayúsculas | `templates.py`, `normalize_section_key` |
