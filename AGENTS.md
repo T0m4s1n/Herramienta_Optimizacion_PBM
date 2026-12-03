@@ -129,6 +129,14 @@ python -m coverage html --rcfile=coverage/backend/.coveragerc --data-file=covera
 - Do not rely only on `node_modules/superdoc` for API or product behavior; the official docs are usually more up to date than the minified bundle.
 - Integration in this repo: `frontend/components/SuperDocWorkspaceEditor.tsx`, `frontend/editor/workspace/ProjectEditorWorkspaceV2.tsx`, helpers in `frontend/lib/editor/superdoc*.ts` (media persisted in `_wordyMedia`, assets via `POST /api/projects/<id>/assets`).
 
+## Deployment (AWS — target of the Railway migration)
+
+- Full guide: `infra/aws/README.md`. IaC is CloudFormation: `infra/aws/cloudformation/bootstrap.yaml` (one-off: ECR, Secrets Manager, GitHub OIDC + deploy roles) and `app.yaml` (VPC, ALB, ECS Fargate backend/frontend, RDS PostgreSQL, S3 media).
+- `.github/workflows/deploy-aws.yml` deploys on push to `develop` (AWS deploys go through `develop`, not `main`): backend tests → build/push images to ECR (tag = git SHA) → `manage.py migrate` as a one-off ECS task with the new image → `cloudformation deploy`. Non-secret config lives in `infra/aws/config/production.params`.
+- Images: `backend/Dockerfile` (collectstatic at build, entrypoint `web|migrate`) and `frontend/Dockerfile` (Next standalone, enabled by `NEXT_OUTPUT_STANDALONE=1`; `NEXT_PUBLIC_*` are build args).
+- `backend/backend/middleware.py` answers `/api/health` before host validation (ALB health checks use the task IP as Host). Keep it first in `MIDDLEWARE`.
+- Migrations run before the rolling update while the old code still serves traffic: keep them backward compatible.
+
 ## Deployment (Railway)
 
 - `backend/railway.json` defines prod start: `migrate --noinput && collectstatic --noinput && gunicorn` with gthread workers.

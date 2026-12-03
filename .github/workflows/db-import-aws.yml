@@ -1,0 +1,59 @@
+# Importación ÚNICA de la base de datos de Railway a RDS (manual).
+#
+# Antes de correrlo, guarda la URL de Railway en Secrets Manager:
+#   secreto  wordy/prod/db-import  →  {"SOURCE_DATABASE_URL": "postgresql://..."}
+# (usa la URL pública de Railway: DATABASE_PUBLIC_URL).
+#
+# ⚠ Usa pg_restore --clean: REEMPLAZA las tablas que existan en RDS.
+# Pon Railway en modo mantenimiento (o deja de escribir) mientras corre.
+#
+# GitHub solo muestra workflows manuales que existan en la rama por defecto (main).
+# Mientras esto viva solo en develop, la importación se corre desde local:
+#   bash infra/aws/scripts/ecs-run-task.sh wordy-prod-app <DbImportTaskDefinitionArn>
+
+name: DB import Railway → AWS
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Escribe "importar" para reemplazar los datos de RDS con los de Railway'
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-aws-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  STACK_NAME: wordy-prod-app
+
+jobs:
+  import:
+    if: inputs.confirm == 'importar'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 7200
+
+      - name: pg_dump Railway → pg_restore RDS
+        run: |
+          td="$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='DbImportTaskDefinitionArn'].OutputValue" --output text)"
+          bash infra/aws/scripts/ecs-run-task.sh "$STACK_NAME" "$td" "github-db-import"
+
+      # Aplica migraciones que existan en develop pero no en Railway.
+      - name: Migraciones posteriores
+        run: bash infra/aws/scripts/migrate.sh "$STACK_NAME"

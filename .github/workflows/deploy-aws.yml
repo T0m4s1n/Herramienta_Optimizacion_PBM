@@ -1,0 +1,174 @@
+# Despliegue continuo a AWS (ECS Fargate + RDS) en cada push a develop.
+#
+#   tests backend ─┐
+#                  ├─▶ build+push imágenes (backend, frontend) a ECR
+#                  └─▶ migraciones (tarea ECS con la imagen nueva)
+#                      └─▶ cloudformation deploy (rolling update de ECS)
+#
+# Configuración (Settings → Secrets and variables → Actions → Variables, a nivel de REPO:
+# el `if` de los jobs no ve variables de environment). Requiere admin del repo.
+# Mientras AWS_DEPLOY_ROLE_ARN no exista, solo corren los tests (build/deploy se saltan).
+#   AWS_REGION                  p. ej. us-east-1
+#   AWS_DEPLOY_ROLE_ARN         output GitHubDeployRoleArn del stack bootstrap
+#   AWS_CFN_EXECUTION_ROLE_ARN  output CloudFormationExecutionRoleArn del stack bootstrap
+#   NEXT_PUBLIC_PBM_API_BASE    p. ej. https://api.wordy.lat
+#   NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID / NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID (opcionales)
+#   NEXT_PUBLIC_OAUTH_REDIRECT_URI (opcional)
+# Sin access keys: GitHub asume el rol por OIDC.
+
+name: Deploy AWS
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - backend/**
+      - frontend/**
+      - infra/aws/**
+      - .github/workflows/deploy-aws.yml
+  workflow_dispatch:
+    inputs:
+      skip_migrations:
+        description: Saltar migraciones
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-aws-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  STACK_NAME: wordy-prod-app
+  ECR_PREFIX: wordy-prod
+  PARAMS_FILE: infra/aws/config/production.params
+
+jobs:
+  test-backend:
+    name: Tests backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python manage.py test --noinput
+
+  build:
+    name: Build ${{ matrix.app }}
+    needs: test-backend
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        app: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.app }}
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_PREFIX }}-${{ matrix.app }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          build-args: |
+            NEXT_PUBLIC_PBM_API_BASE=${{ vars.NEXT_PUBLIC_PBM_API_BASE }}
+            NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID=${{ vars.NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID }}
+            NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID=${{ vars.NEXT_PUBLIC_GITHUB_OAUTH_CLIENT_ID }}
+            NEXT_PUBLIC_OAUTH_REDIRECT_URI=${{ vars.NEXT_PUBLIC_OAUTH_REDIRECT_URI }}
+
+  deploy:
+    name: Migrar y desplegar
+    needs: build
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 7200
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Estado del stack
+        id: stack
+        run: |
+          status="$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)"
+          echo "Estado actual: $status"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          case "$status" in
+            *ROLLBACK_COMPLETE|*_FAILED)
+              if [[ "$status" != "UPDATE_ROLLBACK_COMPLETE" ]]; then
+                echo "::error::El stack está en $status; revísalo en la consola de CloudFormation."
+                exit 1
+              fi ;;
+          esac
+
+      # Migraciones ANTES del rolling update: el código nuevo arranca con el
+      # esquema ya aplicado. Mantén las migraciones compatibles hacia atrás
+      # (el código viejo sigue sirviendo mientras corren).
+      - name: Migraciones (pre-deploy)
+        if: steps.stack.outputs.status != 'NONE' && !inputs.skip_migrations
+        run: |
+          bash infra/aws/scripts/migrate.sh "$STACK_NAME" \
+            "${{ steps.ecr.outputs.registry }}/${ECR_PREFIX}-backend:${{ github.sha }}"
+
+      - name: CloudFormation deploy
+        run: |
+          mapfile -t PARAMS < <(grep -vE '^\s*(#|$)' "$PARAMS_FILE")
+          aws cloudformation deploy \
+            --stack-name "$STACK_NAME" \
+            --template-file infra/aws/cloudformation/app.yaml \
+            --role-arn "${{ vars.AWS_CFN_EXECUTION_ROLE_ARN }}" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
+            --tags Project=wordy Environment=prod ManagedBy=github-actions \
+            --parameter-overrides "${PARAMS[@]}" "ImageTag=${{ github.sha }}"
+
+      # Primer despliegue: el stack (y RDS) no existía, migramos ahora.
+      - name: Migraciones (primer despliegue)
+        if: steps.stack.outputs.status == 'NONE' && !inputs.skip_migrations
+        run: bash infra/aws/scripts/migrate.sh "$STACK_NAME"
+
+      - name: Resumen
+        run: |
+          aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query 'Stacks[0].Outputs[?OutputKey==`LoadBalancerDnsName` || OutputKey==`ClusterName` || OutputKey==`MediaBucketName`].[OutputKey,OutputValue]' \
+            --output table
+          {
+            echo "### Desplegado \`${GITHUB_SHA::7}\`"
+            echo "Stack: \`$STACK_NAME\`"
+          } >> "$GITHUB_STEP_SUMMARY"

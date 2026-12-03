@@ -102,6 +102,7 @@ INSTALLED_APPS = [
 # necesita una cuenta de R2/S3 para correr el backend.
 
 MIDDLEWARE = [
+    "backend.middleware.HealthCheckMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     'django.middleware.security.SecurityMiddleware',
     "whitenoise.middleware.WhiteNoiseMiddleware",
@@ -267,8 +268,10 @@ if USE_OBJECT_STORAGE:
     INSTALLED_APPS = [*INSTALLED_APPS, "storages"]
 
     AWS_STORAGE_BUCKET_NAME = _object_bucket
-    AWS_S3_ACCESS_KEY_ID = _env("AWS_S3_ACCESS_KEY_ID", "R2_ACCESS_KEY_ID")
-    AWS_S3_SECRET_ACCESS_KEY = _env("AWS_S3_SECRET_ACCESS_KEY", "R2_SECRET_ACCESS_KEY")
+    # Sin claves explícitas (None) boto3 usa la cadena por defecto: en AWS ECS
+    # eso es el IAM task role, así que no hace falta guardar access keys.
+    AWS_S3_ACCESS_KEY_ID = _env("AWS_S3_ACCESS_KEY_ID", "R2_ACCESS_KEY_ID") or None
+    AWS_S3_SECRET_ACCESS_KEY = _env("AWS_S3_SECRET_ACCESS_KEY", "R2_SECRET_ACCESS_KEY") or None
     AWS_S3_ENDPOINT_URL = (_env("AWS_S3_ENDPOINT_URL", "R2_ENDPOINT") or "").rstrip("/") or None
     AWS_S3_CUSTOM_DOMAIN = _env("AWS_S3_CUSTOM_DOMAIN", "R2_PUBLIC_HOST") or None
     AWS_S3_REGION_NAME = _env("AWS_S3_REGION_NAME") or "auto"

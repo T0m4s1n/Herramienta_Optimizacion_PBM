@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 import { LEGACY_ROUTE_REDIRECTS } from './lib/routes';
 
 const nextConfig: NextConfig = {
+  // Imagen Docker de AWS (frontend/Dockerfile) → servidor standalone.
+  // Railway sigue usando `next start`, por eso es opt-in.
+  output: process.env.NEXT_OUTPUT_STANDALONE === '1' ? 'standalone' : undefined,
   transpilePackages: ['superdoc', '@superdoc-dev/react'],
   // Vue compile-time flags for superdoc (Turbopack + webpack)
   compiler: {

@@ -1,0 +1,40 @@
+# Parámetros NO secretos del stack "wordy-prod-app" (infra/aws/cloudformation/app.yaml).
+# El pipeline los pasa a `aws cloudformation deploy` en cada despliegue: cambiar un
+# valor aquí y hacer push a main aplica el cambio en AWS. Formato: Clave=Valor.
+# Los secretos (AI_API_KEY, SECRET_KEY, OAuth secrets...) van en Secrets Manager.
+
+ProjectName=wordy
+EnvName=prod
+BootstrapStackName=wordy-prod-bootstrap
+
+AppDomain=wordy.lat
+ApiDomain=api.wordy.lat
+# ARN del certificado ACM (us-east-1) que cubre wordy.lat, www.wordy.lat y api.wordy.lat.
+# Vacío = solo HTTP por el DNS del ALB (primer despliegue, antes de validar el cert).
+CertificateArn=
+
+DbInstanceClass=db.t4g.micro
+DbAllocatedStorage=20
+DbEngineVersion=17
+DbMultiAz=false
+DbDeletionProtection=true
+
+BackendCpu=512
+BackendMemory=1024
+BackendDesiredCount=1
+FrontendCpu=256
+FrontendMemory=1024
+FrontendDesiredCount=1
+GunicornWorkers=2
+GunicornThreads=4
+
+AiApiUrl=https://api.openai.com/v1
+AiModelName=gpt-4.1-mini
+AiPrepareReasoningEffort=high
+AiTimeout=60000
+AiRateLimit=60
+AiMaxTokens=1024
+AiTemperature=0.2
+
+GoogleOAuthClientId=
+GitHubOAuthClientId=
