@@ -1,6 +1,6 @@
 # Parámetros NO secretos del stack "wordy-prod-app" (infra/aws/cloudformation/app.yaml).
 # El pipeline los pasa a `aws cloudformation deploy` en cada despliegue: cambiar un
-# valor aquí y hacer push a main aplica el cambio en AWS. Formato: Clave=Valor.
+# valor aquí y hacer push a develop aplica el cambio en AWS. Formato: Clave=Valor.
 # Los secretos (AI_API_KEY, SECRET_KEY, OAuth secrets...) van en Secrets Manager.
 
 ProjectName=wordy
@@ -18,6 +18,9 @@ DbAllocatedStorage=20
 DbEngineVersion=17
 DbMultiAz=false
 DbDeletionProtection=true
+# El Free Plan de AWS limita los backups automáticos de RDS a 1 día.
+# Al pasar al plan Paid, subir a 7.
+DbBackupRetentionDays=1
 
 BackendCpu=512
 BackendMemory=1024

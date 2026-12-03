@@ -39,6 +39,12 @@ Parameters:
   DbEngineVersion: { Type: String, Default: "17" }
   DbMultiAz: { Type: String, Default: "false", AllowedValues: ["true", "false"] }
   DbDeletionProtection: { Type: String, Default: "true", AllowedValues: ["true", "false"] }
+  DbBackupRetentionDays:
+    Type: Number
+    Default: 7
+    MinValue: 1
+    MaxValue: 35
+    Description: Días de backups automáticos de RDS (el Free Plan de AWS solo admite 1).
   DbImportImage:
     Type: String
     Default: public.ecr.aws/docker/library/postgres:17-alpine
@@ -229,7 +235,7 @@ Resources:
       PubliclyAccessible: false
       DBSubnetGroupName: !Ref DbSubnetGroup
       VPCSecurityGroups: [!Ref DbSecurityGroup]
-      BackupRetentionPeriod: 7
+      BackupRetentionPeriod: !Ref DbBackupRetentionDays
       PreferredBackupWindow: "07:00-08:00"
       PreferredMaintenanceWindow: "sun:08:30-sun:09:30"
       AutoMinorVersionUpgrade: true
