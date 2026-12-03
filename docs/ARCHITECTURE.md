@@ -788,7 +788,7 @@ sequenceDiagram
     WS->>WS: inlineUrl = url?inline=1
     WS->>SD: seedMediaOnEditor({"word/media/<file.name>": inlineUrl, "word/media/asset_<hex>.png": inlineUrl}) + hidratación
     WS-->>SD: return inlineUrl  (SuperDoc espera una URL, no una clave)
-    Note over SD,WS: el nodo guarda src="word/media/<file.name>"; autosave guarda PM + `_wordyMedia` (clave → URL proxy)
+    Note over SD,WS: el nodo guarda src="word/media/<file.name>" · autosave guarda PM + `_wordyMedia` (clave → URL proxy)
 ```
 
 - El PM guardado incluye `_wordyMedia` (`WORDY_MEDIA_KEY`): mapa `word/media/...` → URL `/raw`. Al cargar se rehidrata (`hydrateSuperdocMedia`, `preparePmJsonForSuperDoc`, observer de `src`).
