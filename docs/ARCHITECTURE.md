@@ -119,7 +119,7 @@ Principios de diseño que conviene conocer:
 | Componente | Producción | Desarrollo local |
 |---|---|---|
 | Frontend | Railway — `https://herramientaoptimizacionpbm-production.up.railway.app` | `npm run dev` → `http://localhost:3000` |
-| Backend | Railway — `https://impartial-cooperation-production-3e2b.up.railway.app` (default de `DEFAULT_PBM_API_BASE` en `frontend/lib/pbmApi.ts`) | `python manage.py runserver` → `http://localhost:8000` |
+| Backend | AWS (ECS Fargate detrás del ALB) — `https://api.wordy.lat` (default de `DEFAULT_PBM_API_BASE` en `frontend/lib/pbmApi.ts`) | `python manage.py runserver` → `http://localhost:8000` |
 | Base de datos | PostgreSQL (Railway, vía `DATABASE_URL`) | PostgreSQL local (`DB_*`); los **tests** usan SQLite automáticamente |
 | Archivos subidos | Cloudflare R2 (S3-compatible) si `AWS_STORAGE_BUCKET_NAME`/`R2_BUCKET` está definido | `backend/media/` (filesystem) |
 | LLM | Proveedor OpenAI-compatible (en uso: DeepSeek; `AI_PREPARE_MODEL_NAME` default `deepseek-v4-pro`) | igual, desde `.env` |

@@ -127,7 +127,7 @@ The 2FA flow spans several files and must be understood as a whole:
   - `/api/projects/<uuid>/ai/messages?stream=1` — AI chat stream.
   - `/api/projects/<uuid>/prepare/events` — prepare-job progress stream.
 - 2FA endpoints: `POST /api/auth/2fa/{verify,enroll,confirm,recover,disable}`.
-- Backend base URL defaults to a hosted Railway deployment unless `NEXT_PUBLIC_PBM_API_BASE` is set.
+- Backend base URL defaults to the AWS production API (`https://api.wordy.lat`) unless `NEXT_PUBLIC_PBM_API_BASE` is set.
 
 ### Projects app shape
 

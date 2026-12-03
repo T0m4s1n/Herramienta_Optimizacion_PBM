@@ -1,7 +1,7 @@
 const TOKEN_KEY = 'wordy_api_token_v1'
 
 /** Used when `NEXT_PUBLIC_PBM_API_BASE` is unset (e.g. preview/prod without .env). */
-export const DEFAULT_PBM_API_BASE = 'https://impartial-cooperation-production-3e2b.up.railway.app'
+export const DEFAULT_PBM_API_BASE = 'https://api.wordy.lat'
 
 export function getPbmApiBaseUrl(): string {
   const env = process.env.NEXT_PUBLIC_PBM_API_BASE?.trim()

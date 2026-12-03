@@ -106,7 +106,7 @@ python -m coverage html --rcfile=coverage/backend/.coveragerc --data-file=covera
 - Two SSE streaming endpoints power the AI features:
   - `/api/projects/<uuid>/ai/messages?stream=1` — AI chat stream.
   - `/api/projects/<uuid>/prepare/events` — prepare-job progress stream.
-- Backend base URL defaults to a hosted Railway deployment unless `NEXT_PUBLIC_PBM_API_BASE` is set.
+- Backend base URL defaults to the AWS production API (`https://api.wordy.lat`) unless `NEXT_PUBLIC_PBM_API_BASE` is set.
 
 ### Projects app shape
 
